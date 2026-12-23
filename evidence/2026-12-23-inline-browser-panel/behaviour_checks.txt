@@ -1,0 +1,21 @@
+test chat: 26cbb4b7-4ae4-4ff3-b709-79eef4015ef9
+== 1. reload the chat (history rendering path)
+"{\"card\":true,\"under\":\"mcp__4d841633__br_scroll\",\"standalone\":false,\"folded\":false,\"frame\":true,\"status\":\"https://www.iana.org/help/example-domains\",\"oldFloatingButton\":false,\"fixedPanels\":0}"
+== 2. click the card header (fold)
+"{\"card\":true,\"under\":\"mcp__4d841633__br_scroll\",\"standalone\":false,\"folded\":true,\"frame\":true,\"status\":\"https://www.iana.org/help/example-domains\",\"oldFloatingButton\":false,\"fixedPanels\":0}"
+== 3. reload while folded (fold remembered?)
+"{\"card\":true,\"under\":\"mcp__4d841633__br_scroll\",\"standalone\":false,\"folded\":true,\"frame\":false,\"status\":\"https://www.iana.org/help/example-domains\",\"oldFloatingButton\":false,\"fixedPanels\":0}"
+== 4. click header again (unfold)
+"{\"card\":true,\"under\":\"mcp__4d841633__br_scroll\",\"standalone\":false,\"folded\":false,\"frame\":true,\"status\":\"https://www.iana.org/help/example-domains\",\"oldFloatingButton\":false,\"fixedPanels\":0}"
+== 5. click on the frame image: tabs before/after (must not open the URL)
+1
+1
+"{\"card\":true,\"under\":\"mcp__4d841633__br_scroll\",\"standalone\":false,\"folded\":false,\"frame\":true,\"status\":\"https://www.iana.org/help/example-domains\",\"oldFloatingButton\":false,\"fixedPanels\":0}"
+== 6. new chat (no browser calls): card must not show
+"{\"hash\":\"\",\"card\":false,\"inHistory\":false,\"frame\":false,\"btnActive\":false}"
+== 7. click 'Browser' on the message bar: card at the end of this chat
+"{\"hash\":\"\",\"card\":true,\"standalone\":true,\"inHistory\":true,\"frame\":true,\"btnActive\":true}"
+== 8. click 'Browser' again: card hidden
+"{\"hash\":\"\",\"card\":false,\"inHistory\":false,\"frame\":false,\"btnActive\":false}"
+== 9. back to the test chat (opened by URL): card under the tool call again
+"{\"hash\":\"#26cbb4b7-4ae4-4ff3-b709-79eef4015ef9\",\"card\":true,\"standalone\":false,\"inHistory\":true,\"frame\":true,\"btnActive\":true}"

@@ -126,86 +126,170 @@
   const start = () => { document.body.appendChild(bar); poll(); };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
 })();
-// 3. Live preview of the agent's browser (ody-browser): a "Browser" button bottom-left; opens a floating panel
-//    that shows the tab the agent is using, frame by frame (the agent's mouse is drawn in it). View only.
+// 3. Live preview of the agent's browser (ody-browser), INLINE in the chat: a card under the agent's newest
+//    browser tool call (br_open, br_click, ...) in the open chat, styled like Odysseus's own browser preview. It
+//    shows the tab the agent is using, frame by frame (the agent's mouse is drawn in it). View only; the URL is
+//    shown as text and never opened in your browser. "Browser" on the message bar shows the card at the end of a
+//    chat that has no browser call yet (and scrolls to it otherwise). Frames are fetched only while the card is on
+//    the page, unfolded and the tab visible.
 (() => {
   if (window.__titanBrowserView) return;
   window.__titanBrowserView = true;
-  const btn = document.createElement('button');
-  btn.type = 'button';
-  btn.textContent = 'Agent browser';
-  btn.title = 'Show the agent\'s browser live';
-  Object.assign(btn.style, {
-    position: 'fixed', left: '8px', bottom: '8px', zIndex: '2147483646', display: 'none',
-    font: '12px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace', color: '#e6e6e6',
-    background: 'rgba(20,20,24,.88)', border: '1px solid #444', borderRadius: '6px', padding: '3px 8px',
-    cursor: 'pointer'
-  });
-  const panel = document.createElement('div');
-  Object.assign(panel.style, {
-    position: 'fixed', left: '8px', bottom: '40px', width: 'min(720px, 60vw)', zIndex: '2147483646',
-    background: '#0b0d10', border: '1px solid #444', borderRadius: '8px', display: 'none',
-    boxShadow: '0 8px 30px rgba(0,0,0,.5)', overflow: 'hidden', resize: 'both', minWidth: '320px'
-  });
-  panel.innerHTML = `
-    <div id="tb-head" style="display:flex;align-items:center;gap:8px;padding:4px 8px;cursor:move;
-      font:12px/1.4 ui-monospace,monospace;color:#ccc;background:#15181d;border-bottom:1px solid #333">
-      <span id="tb-dot" style="width:8px;height:8px;border-radius:50%;background:#555;flex:none"></span>
-      <span id="tb-url" style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">agent browser</span>
-      <button id="tb-close" type="button" style="background:none;border:0;color:#aaa;cursor:pointer">✕</button>
+  const css = document.createElement('style');
+  css.textContent = `
+    #titan-br-inline { max-height: none; margin: 6px 0 4px; }
+    #titan-br-inline .private-browser-preview-frame { min-height: 90px; }
+    #titan-br-inline .private-browser-preview-frame img { transform: none; animation: none; max-height: min(520px, 55vh);
+      object-fit: contain; cursor: default; }
+    #titan-br-inline .private-browser-preview-empty[hidden] { display: none; }
+    #titan-br-inline .titan-br-dot { width: 8px; height: 8px; border-radius: 50%; background: #666; flex: none; }
+    #titan-br-inline.live .titan-br-dot { background: var(--red, #ff3b6b); box-shadow: 0 0 6px var(--red, #ff3b6b); }
+    #titan-br-inline.titan-br-standalone { margin: 10px 0; }
+    #titan-br-wrap .titan-br-live { color: var(--red, #ff3b6b); }`;
+  document.head.appendChild(css);
+
+  // ---- the inline card (one element, moved to wherever it belongs)
+  const card = document.createElement('div');
+  card.id = 'titan-br-inline';
+  card.className = 'private-browser-preview';
+  card.innerHTML = `
+    <div class="private-browser-preview-header" title="Fold / unfold">
+      <span class="titan-br-dot"></span>
+      <span class="private-browser-preview-title">Agent browser</span>
+      <span class="private-browser-preview-status">no page open yet</span>
+      <button type="button" class="private-browser-preview-fold" title="Fold browser preview" aria-label="Fold browser preview">×</button>
     </div>
-    <img id="tb-img" alt="agent browser" style="display:block;width:100%;height:auto;background:#000">`;
-  const img = panel.querySelector('#tb-img'), url = panel.querySelector('#tb-url'), dot = panel.querySelector('#tb-dot');
-  let open = false, seq = 0, lastFrameAt = 0, objUrl = null, running = false;
+    <div class="private-browser-preview-frame">
+      <div class="private-browser-preview-empty"><span>Waiting for the agent's browser…</span></div>
+      <img class="private-browser-preview-img" alt="agent browser (live)">
+    </div>`;
+  const img = card.querySelector('img'), status = card.querySelector('.private-browser-preview-status');
+  const empty = card.querySelector('.private-browser-preview-empty');
+  // Odysseus's own delegated handler (chat.js) folds .private-browser-preview on header clicks; remember the choice
+  try { if (localStorage.getItem('titanBrFolded') === '1') setFolded(true); } catch (e) { /* storage blocked */ }
+  function setFolded(f) {
+    card.classList.toggle('folded', f);
+    const b = card.querySelector('.private-browser-preview-fold');
+    b.textContent = f ? '+' : '×';
+    b.title = f ? 'Unfold browser preview' : 'Fold browser preview';
+    b.setAttribute('aria-label', b.title);
+  }
+  new MutationObserver(() => {
+    try { localStorage.setItem('titanBrFolded', card.classList.contains('folded') ? '1' : '0'); } catch (e) { /* */ }
+    pull();
+  }).observe(card, { attributes: true, attributeFilter: ['class'] });
 
-  btn.addEventListener('click', () => { open = !open; panel.style.display = open ? 'block' : 'none'; if (open) pull(); });
-  panel.querySelector('#tb-close').addEventListener('click', () => { open = false; panel.style.display = 'none'; });
-  // drag by the header
-  const head = panel.querySelector('#tb-head');
-  head.addEventListener('mousedown', (e) => {
-    if (e.target.id === 'tb-close') return;
-    const r = panel.getBoundingClientRect(), dx = e.clientX - r.left, dy = e.clientY - r.top;
-    const mv = (ev) => { panel.style.left = (ev.clientX - dx) + 'px'; panel.style.top = (ev.clientY - dy) + 'px';
-                         panel.style.bottom = 'auto'; };
-    const up = () => { removeEventListener('mousemove', mv); removeEventListener('mouseup', up); };
-    addEventListener('mousemove', mv); addEventListener('mouseup', up);
+  // ---- where it goes: under the newest br_* tool call of the open chat
+  const BR_TOOL = /(?:^|__)br_[a-z_]+$/;
+  let manual = false;                          // "Browser" clicked in a chat without browser calls
+  let shownSession = location.hash;
+  const brNodes = () => [...document.querySelectorAll('#chat-history .agent-thread-node')].filter(n => {
+    const t = n.querySelector('.agent-thread-tool');
+    return t && BR_TOOL.test(t.textContent.trim());
   });
+  function target() {
+    const nodes = brNodes();
+    if (nodes.length) {
+      const node = nodes[nodes.length - 1];
+      const content = node.querySelector(':scope > .agent-thread-content');
+      return { parent: node, after: content || node.lastElementChild, standalone: false };
+    }
+    const hist = document.getElementById('chat-history');
+    if (manual && hist) return { parent: hist, after: hist.lastElementChild, standalone: true };
+    return null;
+  }
+  function place() {
+    if (location.hash !== shownSession) { shownSession = location.hash; manual = false; }
+    const t = target();
+    if (!t) { if (card.parentElement) card.remove(); updateBtn(); return; }
+    card.classList.toggle('titan-br-standalone', t.standalone);
+    if (t.standalone) {
+      if (card.parentElement !== t.parent) t.parent.appendChild(card);
+    } else if (card.parentElement !== t.parent || card.previousElementSibling !== t.after) {
+      t.after ? t.after.after(card) : t.parent.appendChild(card);
+    }
+    updateBtn();
+    pull();
+  }
 
+  // ---- frames + state
+  let seq = 0, objUrl = null, running = false, live = false, lastSeq = null, okState = false;
+  const visible = () => card.isConnected && !card.classList.contains('folded') && !document.hidden;
   async function pull() {
-    if (running || !open) return;
+    if (running || !visible()) return;
     running = true;
     try {
       const r = await fetch('/__overlay/browser/frame?after=' + seq, { cache: 'no-store', credentials: 'omit' });
       if (r.status === 200) {
         seq = Number(r.headers.get('X-Frame-Seq') || seq + 1);
         const blob = await r.blob();
-        if (objUrl) URL.revokeObjectURL(objUrl);
-        objUrl = URL.createObjectURL(blob);
-        img.src = objUrl;
-        lastFrameAt = Date.now();
+        if (blob.type === 'image/jpeg' || blob.type === 'image/png') {
+          if (objUrl) URL.revokeObjectURL(objUrl);
+          objUrl = URL.createObjectURL(blob);
+          img.src = objUrl;
+          empty.hidden = true;
+        }
       }
     } catch (e) { /* browser not running */ }
     running = false;
-    if (open) setTimeout(pull, document.hidden ? 1500 : 200);
+    if (visible()) setTimeout(pull, 200);
   }
-
   async function state() {
     try {
       const r = await fetch('/__overlay/browser/state', { cache: 'no-store', credentials: 'omit' });
-      if (r.ok) {
-        const s = await r.json();
-        btn.style.display = '';
-        url.textContent = s.url || 'agent browser (no page open yet)';
-        const live = s.seq !== window.__tbLastSeq;           // frames changing = agent is doing something
-        window.__tbLastSeq = s.seq;
-        dot.style.background = live ? '#ff3b6b' : '#555';
-        btn.textContent = live ? '● Agent browser' : 'Agent browser';
-        btn.style.color = live ? '#ff8aa5' : '#e6e6e6';
-      } else { btn.style.display = 'none'; }
-    } catch (e) { btn.style.display = 'none'; }
+      if (!r.ok) throw new Error();
+      const s = await r.json();
+      okState = true;
+      live = lastSeq !== null && s.seq !== lastSeq;         // frames changing = agent is doing something
+      lastSeq = s.seq;
+      status.textContent = s.url || 'no page open yet';
+      status.title = s.url || '';
+      card.classList.toggle('live', live);
+    } catch (e) { okState = false; live = false; status.textContent = 'agent browser not running'; card.classList.remove('live'); }
+    updateBtn();
     setTimeout(state, document.hidden ? 5000 : 1500);
   }
-  const start = () => { document.body.appendChild(panel); document.body.appendChild(btn); state(); };
+
+  // ---- "Browser" on the message bar (next to Auto / Effort)
+  const wrap = document.createElement('div');
+  wrap.id = 'titan-br-wrap';
+  wrap.className = 'reasoning-effort-wrap';
+  wrap.style.cssText = 'position:relative;margin-right:6px;align-self:center;display:none';
+  wrap.innerHTML = `<button type="button" class="reasoning-effort-btn" id="titan-br-btn"
+    title="Show the agent's browser in this chat">Browser</button>`;
+  const bbtn = wrap.querySelector('button');
+  function updateBtn() {
+    wrap.style.display = okState ? '' : 'none';
+    bbtn.innerHTML = live ? '<span class="titan-br-live">●</span> Browser' : 'Browser';
+    bbtn.classList.toggle('active', card.isConnected);
+  }
+  bbtn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    if (card.isConnected && !card.classList.contains('titan-br-standalone')) {
+      setFolded(false);                                     // it's under a tool call: just bring it into view
+    } else {
+      manual = !card.isConnected;
+      if (manual) setFolded(false);
+      place();
+    }
+    if (card.isConnected) card.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  });
+  const placeBtn = () => {
+    const bar = document.querySelector('.chat-input-right');
+    if (!bar) return;
+    const anchor = document.getElementById('titan-gate-wrap') || document.getElementById('reasoning-effort-wrap')
+      || bar.querySelector('.mode-toggle');
+    if (wrap.parentElement !== bar || wrap.nextElementSibling !== anchor) bar.insertBefore(wrap, anchor || null);
+  };
+
+  let pending = false;
+  new MutationObserver(() => {
+    if (pending) return;
+    pending = true;
+    requestAnimationFrame(() => { pending = false; place(); placeBtn(); });
+  }).observe(document.documentElement, { childList: true, subtree: true });
+  document.addEventListener('visibilitychange', pull);
+  const start = () => { place(); placeBtn(); state(); };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
 })();
 // 4. titan's approval gate (gate.py): cards for the agent's clicks / typing / key presses / emails, with

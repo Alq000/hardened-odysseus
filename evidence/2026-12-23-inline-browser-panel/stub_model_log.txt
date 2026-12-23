@@ -1,0 +1,44 @@
+GET /v1/models
+GET /slots
+GET /props
+GET /v1/models
+GET /slots
+GET /props
+GET /v1/models
+GET /slots
+GET /props
+GET /v1/models
+POST /v1/chat/completions stream=True tools=22 -> {"tool": "mcp__4d841633__br_open", "args": {"url": "https://www.iana.org/help/example-domains"}}
+GET /slots
+GET /props
+GET /v1/models
+GET /slots
+GET /props
+GET /v1/models
+POST /v1/chat/completions stream=True tools=22 -> {"tool": "mcp__4d841633__br_scroll", "args": {"direction": "down", "pixels": 500}}
+GET /slots
+GET /props
+GET /v1/models
+GET /slots
+GET /props
+GET /v1/models
+POST /v1/chat/completions stream=True tools=22 -> {"text": "Done: I opened https://www.iana.org/help/example-domains in the agent browser and scrolled down. (stub model)"}
+GET /slots
+GET /props
+GET /v1/models
+GET /slots
+GET /props
+GET /v1/models
+POST /v1/chat/completions stream=None tools=0 -> {"text": "Agent browser test"}
+GET /slots
+GET /props
+GET /v1/models
+GET /slots
+GET /props
+GET /v1/models
+GET /slots
+GET /props
+GET /v1/models
+GET /slots
+GET /props
+GET /v1/models
