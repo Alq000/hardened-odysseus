@@ -1,0 +1,63 @@
+#!/usr/bin/env bash
+# poweroff-at: stop all work gently, then power titan off at a set time (one-time; e.g. before a power cut).
+#
+#   poweroff-at 07:00     schedule it (asks for your sudo password once). The next 07:00 - tonight's run means
+#                         tomorrow morning. 40 min before: Claude Code is told to save its state and notes;
+#                         25 min before: Claude Code, the sandbox, h3img/video work, the models and both Odysseus
+#                         instances are stopped; at the time itself titan powers off (scheduled by systemd as root,
+#                         so it happens even if a step before it fails).
+#   poweroff-at status    what is scheduled
+#   poweroff-at cancel    cancel both the pause and the power-off
+set -euo pipefail
+B=$HOME/.local/bin
+die() { printf 'poweroff-at: %s\n' "$*" >&2; exit 1; }
+say() { printf '\033[1mpoweroff-at:\033[0m %s\n' "$*" >&2; }
+log() { printf '%s %s\n' "$(date '+%F %T')" "$*"; }
+
+pause() {   # runs as your user service at T-40 min
+  log "pause: start"
+  if podman container exists cc-main 2>/dev/null && podman exec cc-main tmux has-session -t claude 2>/dev/null; then
+    podman exec cc-main tmux send-keys -t claude \
+      "IMPORTANT: titan powers off in about 40 minutes (planned power cut). Stop starting new work now. Within 10 minutes: finish or cleanly stop what you are doing, update /work/NOTES.md with exactly where you are and what comes next, and write any evidence so far into /work/evidence/. Then stop and wait." Enter || true
+    log "pause: Claude Code told to wrap up"
+    sleep 900
+    podman exec cc-main tmux send-keys -t claude Escape || true; sleep 5
+    podman exec cc-main tmux send-keys -t claude "/exit" Enter || true; sleep 20
+    log "pause: Claude Code asked to exit"
+  fi
+  [ -x "$B/cc" ] && { "$B/cc" gpu return >/dev/null 2>&1 || true; "$B/cc" stop || true; log "pause: GPUs returned, sandbox and dev Odysseus stopped"; }
+  pkill -INT -f 'h3img auto' 2>/dev/null && log "pause: h3img auto asked to stop (like Ctrl-C)" || true
+  for _ in $(seq 1 60); do pgrep -f 'h3img auto' >/dev/null || break; sleep 2; done
+  for c in h3img glm53 qwen4; do [ -x "$B/$c" ] && { "$B/$c" stop >/dev/null 2>&1 || true; }; done
+  log "pause: models and image server stopped"
+  command -v odysseus >/dev/null && { odysseus stop >/dev/null 2>&1 || true; log "pause: Odysseus stopped"; }
+  sync
+  log "pause: done - waiting for the scheduled power-off"
+}
+
+case "${1:-}" in
+  --pause) pause >> "$HOME/.local/share/poweroff-at.log" 2>&1 ;;
+  status)
+    systemctl --user list-timers poweroff-at-pause.timer --all --no-pager 2>/dev/null || true
+    if [ -f /run/systemd/shutdown/scheduled ]; then
+      u=$(sed -n 's/^USEC=//p' /run/systemd/shutdown/scheduled); [ -n "$u" ] && say "power-off at $(date -d "@$((u / 1000000))" '+%F %T')"
+    else say "no power-off scheduled"; fi ;;
+  cancel)
+    systemctl --user stop poweroff-at-pause.timer 2>/dev/null || true
+    sudo shutdown -c 2>/dev/null || true
+    say "cancelled (pause and power-off)" ;;
+  [0-2][0-9]:[0-5][0-9])
+    T=$1; [ "${T%%:*}" -le 23 ] || die "not a time: $T"
+    when=$(date -d "today $T" +%s); now=$(date +%s)
+    if [ "$when" -le "$now" ]; then when=$(date -d "tomorrow $T" +%s)
+    elif [ "$when" -le $((now + 45 * 60)) ]; then die "$T is less than 45 minutes away - too close for the gentle pause"; fi
+    pause_at=$(date -d "@$((when - 40 * 60))" '+%F %T')
+    systemctl --user stop poweroff-at-pause.timer 2>/dev/null || true
+    systemctl --user reset-failed poweroff-at-pause.service 2>/dev/null || true
+    systemd-run --user --quiet --unit poweroff-at-pause --on-calendar "$pause_at" --timer-property=AccuracySec=1s \
+      --setenv=PATH="$B:/usr/local/bin:/usr/bin:/bin" /bin/bash "$(readlink -f "$0")" --pause
+    sudo shutdown -h "$(date -d "@$when" +%H:%M)" "titan: planned power-off before the power cut"
+    say "pause at $pause_at, power-off at $(date -d "@$when" '+%F %H:%M') (log: ~/.local/share/poweroff-at.log)"
+    say "change your mind: poweroff-at cancel" ;;
+  *) sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
+esac

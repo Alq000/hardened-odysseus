@@ -1,0 +1,274 @@
+#!/usr/bin/env bash
+# qwen4: Qwen4-35B-A3B (Qwen's official FP8 checkpoint) on 2x RTX 3090 with vLLM's official qwen4 image, rootless
+# Podman. It takes glm53's place: same socket, so Odysseus (endpoint 127.0.0.1:8091), the speed bar, h3img and the
+# video tools all use whichever of the two is running. Only one can run at a time (both need both 3090s).
+#
+#   qwen4 build      pull vLLM's official qwen4 image once and pin it by its sha256 (shown; later runs use only that)
+#   qwen4 download   the official checkpoint Qwen/Qwen4-35B-A3B-FP8 (56 GiB) at a pinned revision, every file checked
+#   qwen4 serve      start the server; run it as:  safe-run qwen4 serve     (Ctrl-C stops it)
+#   qwen4 test ["question"]          one prompt, prints decode speed (second terminal, while serve is up)
+#   qwen4 test --image FILE ["q"]    same, with an image
+#   qwen4 test --tools               checks that tool calls come back as real structured calls (what Odysseus uses)
+#   qwen4 test --nothink ["q"]       same as test, thinking off
+#   qwen4 stop       stop the server
+#   qwen4 audit      list the Python files from the model repo that the server runs (tokenizer/processor), with hashes
+#
+# Settings (environment, e.g.  QWEN4_MTP=1 safe-run qwen4 serve):
+#   QWEN4_VISION=1   image/video input (default). =0: text only, more context (~230K instead of ~146K tokens)
+#   QWEN4_MTP=1      multi-token prediction: ~45% faster replies (118 -> 172 tok/s measured on 2x3090, text only).
+#                    Needs a fixed KV cache size (KV_CACHE_MEMORY_BYTES, default 1400000000 per GPU, ~174K tokens).
+#                    Not measured together with vision; if it fails to start, use QWEN4_VISION=0 or leave MTP off.
+#   QWEN4_MAX_SEQS=16  parallel requests (vLLM's default 256 does not fit this model's state cache on 24 GB cards)
+#   GPU_MEMORY_UTILIZATION, MAX_MODEL_LEN, MAX_NUM_BATCHED_TOKENS, KV_CACHE_MEMORY_BYTES, VLLM_*   passed to vLLM
+#
+# Security
+#   * The server container has NO network at all (--network none). It is reached only through a socket file,
+#     ~/.local/share/glm53/sock/glm53.sock (the local-model slot Odysseus reads), written by a tiny socat container.
+#   * Every capability dropped except SYS_PTRACE (the two GPU worker processes share memory through it; namespaced:
+#     it only reaches processes inside this container). no-new-privileges. Model mounted read-only.
+#   * vLLM telemetry and Hugging Face lookups switched off.
+#   * --trust-remote-code: the server runs the tokenizer/processor Python files that ship in the model repo, at the
+#     pinned revision, inside the network-less container ('qwen4 audit' lists them with their hashes).
+#   * Only `build` and `download` use the network. build pulls the image by tag ONCE and records its sha256; every
+#     later start runs exactly that digest. download fetches the pinned revision; large files are checked against
+#     the SHA-256 Hugging Face lists, small ones against their git hash (the revision commits to all of them).
+set -euo pipefail
+
+REPO=Qwen/Qwen4-35B-A3B-FP8
+REV=96ea0a8503cae69ab63ba4710bce595e50d2998e              # 2026-12-08 (includes Qwen's 2026-12-07 MTP update)
+MODEL_NAME=qwen4-35b-a3b                                  # what Odysseus and the image tools see in /v1/models
+TAG=docker.io/vllm/vllm-openai:qwen4                      # vLLM's official image for this model
+APP=$HOME/.local/share/qwen4
+DIGEST_FILE=$APP/image-digest
+G53=$HOME/.local/share/glm53                              # the local-model slot (shared with glm53)
+SOCKDIR=$G53/sock
+SOCK=$SOCKDIR/glm53.sock
+JIT=$HOME/.cache/qwen4-jit                                # compiled kernels, kept so later starts are faster
+MD=${QWEN4_MODEL_DIR:-$HOME/models/Qwen4-35B-A3B-FP8}
+FETCH=$HOME/.local/share/h3img/h3img_fetch.py
+BRIDGE=localhost/ody-bridge:1                             # alpine + socat, already built for Odysseus
+
+die() { printf 'qwen4: %s\n' "$*" >&2; exit 1; }
+say() { printf '\033[1mqwen4:\033[0m %s\n' "$*" >&2; }
+
+image() {   # the pinned image reference, or fail
+  local d; d=$(cat "$DIGEST_FILE" 2>/dev/null) || die "build first: qwen4 build"
+  [[ $d =~ ^sha256:[0-9a-f]{64}$ ]] || die "bad digest in $DIGEST_FILE - run: qwen4 build"
+  printf 'docker.io/vllm/vllm-openai@%s' "$d"
+}
+
+build() {
+  mkdir -p "$APP"
+  local old=""; old=$(cat "$DIGEST_FILE" 2>/dev/null || true)
+  say "pulling $TAG (about 10 GiB the first time)"
+  podman pull "$TAG" >/dev/null
+  local d; d=$(podman image inspect --format '{{.Digest}}' "$TAG")
+  [[ $d =~ ^sha256:[0-9a-f]{64}$ ]] || die "could not read the image digest ($d)"
+  local ref="docker.io/vllm/vllm-openai@$d"
+  podman image exists "$ref" || podman pull "$ref" >/dev/null
+  local v; v=$(podman run --rm --network none --entrypoint python3 "$ref" -c 'import vllm; print(vllm.__version__)') \
+    || die "the image does not start python/vllm"
+  local nq; nq=$(podman run --rm --network none --entrypoint sh "$ref" -c \
+    'grep -rls --include="*.py" -e "qwen4" "$(python3 -c "import vllm,os;print(os.path.dirname(vllm.__file__))")" | wc -l' | tail -1 | tr -dc 0-9) || nq=0
+  [ "${nq:-0}" -gt 0 ] || say "WARNING: found no qwen4 code in this image's vLLM - serve will probably fail"
+  printf '%s\n' "$d" > "$DIGEST_FILE"
+  if [ -n "$old" ] && [ "$old" != "$d" ]; then say "image CHANGED: was $old"; fi
+  say "image pinned: $ref  (vLLM $v)"
+  say "every start uses exactly this digest; 'qwen4 build' again only if you want a newer one"
+}
+
+download() {
+  [ -f "$FETCH" ] || die "missing $FETCH (install titan-browser first)"
+  mkdir -p "$MD"
+  say "downloading $REPO at revision $REV into $MD (resumable: run again if it stops)"
+  python3 -I "$FETCH" --mirror "$REPO" "$MD" "$REV" || die "download stopped - run 'qwen4 download' again to resume"
+  check_model
+  audit
+  say "checkpoint ready"
+}
+
+check_model() {
+  [ -f "$MD/.h3img-mirror.json" ] || die "download first: qwen4 download"
+  python3 -I - "$MD/.h3img-mirror.json" "$REPO" "$REV" <<'PY' || die "the checkpoint in $MD is not the pinned one - run: qwen4 download"
+import json, sys
+m = json.load(open(sys.argv[1]))
+sys.exit(0 if m.get("repo") == sys.argv[2] and m.get("revision") == sys.argv[3] else 1)
+PY
+  local missing; missing=$(cd "$MD" && find . -type f ! -name '*.verified' ! -name '.h3img-mirror.json' ! -name '*.part' \
+    -printf '%P\n' | while IFS= read -r f; do
+      [ "$(cut -d' ' -f1 "$f.verified" 2>/dev/null)" = "$REV" ] || echo "$f"; done)
+  [ -z "$missing" ] || die "unverified files in $MD: $(echo $missing | head -c 300) - run: qwen4 download"
+  [ -f "$MD/config.json" ] && [ -f "$MD/model.safetensors.index.json" ] || die "checkpoint incomplete - run: qwen4 download"
+}
+
+audit() {
+  say "Python files from the model repo that the server runs (revision $REV):"
+  ( cd "$MD" && find . -maxdepth 2 -name '*.py' -printf '%P\n' | sort | while IFS= read -r f; do
+      printf '  %s  %6s lines  %s\n' "$(sha256sum "$f" | cut -c1-16)" "$(wc -l < "$f")" "$MD/$f"; done )
+  say "read them with: less $MD/<file>   (they run with no network, read-only model, inside the container)"
+}
+
+gpus_busy() { nvidia-smi --query-compute-apps=pid --format=csv,noheader 2>/dev/null | grep -q .; }
+
+stop() {
+  podman pod kill qwen4 >/dev/null 2>&1 || true
+  podman pod rm -f qwen4 >/dev/null 2>&1 || true
+  # the shared socket only if it is ours (glm53 is not running: its pod would own it)
+  podman pod exists glm53 2>/dev/null || rm -f "$SOCK"
+}
+
+num() { [[ ${!1} =~ ^[0-9]+(\.[0-9]+)?$ ]] || die "$1 must be a number, got '${!1}'"; }
+
+serve() {
+  local IMG; IMG=$(image)
+  podman image exists "$IMG" || die "the pinned image is gone - run: qwen4 build"
+  check_model
+  podman image exists "$BRIDGE" || die "missing $BRIDGE (it is built by 'odysseus build')"
+  [ -S "$HOME/.local/share/h3img/sock/h3img.sock" ] && die "h3img is running - stop it first (Ctrl-C in its terminal)"
+  podman pod exists glm53 2>/dev/null && die "glm53 is running - stop it first (Ctrl-C in its terminal, or: glm53 stop)"
+  gpus_busy && die "the GPUs are in use (glm53? Maya? qwen-web?). Stop that first."
+  [ "$(nvidia-smi -L | wc -l)" -ge 2 ] || die "this needs both 3090s"
+  local avail; avail=$(awk '/^MemAvailable:/ {print int($2/1048576)}' /proc/meminfo)
+  [ "$avail" -ge 60 ] || say "WARNING: only ${avail} GiB RAM available; each GPU worker pins its own 20.5 GB copy of the n-gram table"
+
+  local ML; ML=$(ulimit -Hl); [ "$ML" = unlimited ] && ML=-1 || ML=$((ML * 1024))
+  [ "$ML" = -1 ] || say "note: memlock hard limit is $(ulimit -Hl) KiB; pinning the n-gram table needs ~41 GB"
+
+  local VIS=${QWEN4_VISION:-1} MTP=${QWEN4_MTP:-0} SEQS=${QWEN4_MAX_SEQS:-16}
+  [[ $VIS =~ ^[01]$ ]] || die "QWEN4_VISION must be 0 or 1"
+  [[ $MTP =~ ^[01]$ ]] || die "QWEN4_MTP must be 0 or 1"
+  [[ $SEQS =~ ^[0-9]+$ ]] && [ "$SEQS" -ge 1 ] || die "QWEN4_MAX_SEQS must be a whole number"
+
+  local args=(/model --served-model-name "$MODEL_NAME" --host 127.0.0.1 --port 8000
+              --trust-remote-code --tensor-parallel-size 2 --max-num-seqs "$SEQS"
+              --kv-cache-dtype fp8 --enable-prefix-caching --disable-flashinfer-autotune
+              --enable-auto-tool-choice --tool-call-parser qwen4 --reasoning-parser qwen4)
+  if [ -n "${MAX_MODEL_LEN:-}" ]; then num MAX_MODEL_LEN; args+=(--max-model-len "$MAX_MODEL_LEN")
+  else args+=(--max-model-len auto); fi
+  [ "$VIS" = 0 ] && args+=(--limit-mm-per-prompt '{"image":0,"video":0}')
+  if [ "$MTP" = 1 ]; then
+    args+=(--speculative-config '{"method":"mtp","num_speculative_tokens":3}')
+    KV_CACHE_MEMORY_BYTES=${KV_CACHE_MEMORY_BYTES:-1400000000}
+  fi
+  if [ -n "${KV_CACHE_MEMORY_BYTES:-}" ]; then num KV_CACHE_MEMORY_BYTES; args+=(--kv-cache-memory-bytes "$KV_CACHE_MEMORY_BYTES"); fi
+  if [ -n "${GPU_MEMORY_UTILIZATION:-}" ]; then num GPU_MEMORY_UTILIZATION; args+=(--gpu-memory-utilization "$GPU_MEMORY_UTILIZATION"); fi
+  if [ -n "${MAX_NUM_BATCHED_TOKENS:-}" ]; then num MAX_NUM_BATCHED_TOKENS; args+=(--max-num-batched-tokens "$MAX_NUM_BATCHED_TOKENS"); fi
+
+  local envs=() n
+  for n in $(compgen -e | grep -E '^VLLM_[A-Z0-9_]+$' || true); do envs+=(-e "$n=${!n}"); done
+
+  stop
+  mkdir -p "$SOCKDIR" "$G53/state" "$G53/ctl" "$JIT/triton" "$JIT/cache"; chmod 700 "$SOCKDIR"
+  rm -f "$G53/ctl/live"                                 
+  echo "$VIS" > "$G53/state/vision"                       # Odysseus sends screenshots/images only when this is 1
+  podman pod create --name qwen4 --network none --shm-size 16g >/dev/null
+
+  podman run -d --pod qwen4 --name qwen4-vllm \
+    --device nvidia.com/gpu=all \
+    --cap-drop ALL --cap-add SYS_PTRACE --security-opt no-new-privileges \
+    --shm-size 16g --ulimit memlock="$ML:$ML" \
+    -e VLLM_NO_USAGE_STATS=1 -e DO_NOT_TRACK=1 -e HF_HUB_OFFLINE=1 -e TRANSFORMERS_OFFLINE=1 \
+    ${envs[@]+"${envs[@]}"} \
+    -v "$MD:/model:ro" -v "$JIT/triton:/root/.triton" -v "$JIT/cache:/root/.cache" \
+    "$IMG" "${args[@]}" >/dev/null
+
+  podman run -d --pod qwen4 --name qwen4-sock --read-only --cap-drop ALL --security-opt no-new-privileges \
+    -v "$SOCKDIR:/sock" "$BRIDGE" \
+    socat UNIX-LISTEN:/sock/glm53.sock,fork,mode=600 TCP:127.0.0.1:8000 >/dev/null
+
+  trap 'say "stopping"; stop; exit 0' INT TERM
+  say "vision $([ "$VIS" = 1 ] && echo on || echo off), MTP $([ "$MTP" = 1 ] && echo on || echo off), up to $SEQS parallel requests"
+  say "starting (first start a few minutes: loads 56 GiB, compiles kernels). Ready when this answers:"
+  say "  curl -s --unix-socket $SOCK http://x/v1/models"
+  podman logs -f qwen4-vllm & LP=$!
+  podman wait qwen4-vllm >/dev/null 2>&1 & WP=$!
+  wait "$WP" || true          # builtin wait, so safe-run's stop signal is handled at once
+  kill "$LP" 2>/dev/null || true
+  say "server exited"; stop
+}
+
+test_run() {
+  [ -S "$SOCK" ] || die "not running: $SOCK"
+  local mode=chat IMGF=""
+  case "${1:-}" in
+    --image) IMGF=$(realpath -- "${2:?--image needs a file}"); shift 2 ;;
+    --tools) mode=tools; shift ;;
+    --nothink) mode=nothink; shift ;;
+  esac
+  python3 -I - "$SOCK" "$mode" "${1:-}" "$IMGF" <<'PY'
+import base64, http.client, json, mimetypes, socket, sys, time
+sock, mode, prompt, img = sys.argv[1:5]
+class C(http.client.HTTPConnection):
+    def connect(self):
+        self.sock = socket.socket(socket.AF_UNIX); self.sock.connect(sock)
+def req(method, path, body=None, timeout=1800):
+    c = C("x", timeout=timeout)
+    c.request(method, path, json.dumps(body) if body is not None else None, {"Content-Type": "application/json"})
+    return c, c.getresponse()
+_, r = req("GET", "/v1/models", timeout=10)
+d = json.loads(r.read())
+if r.status != 200 or not d.get("data"): sys.exit("the server is still starting - wait until /v1/models answers")
+model = d["data"][0]["id"]; ctx = d["data"][0].get("max_model_len")
+print(f"model {model}, context {ctx} tokens")
+if mode == "tools":
+    tools = [{"type": "function", "function": {"name": "get_weather", "description": "Current weather for a city",
+              "parameters": {"type": "object", "properties": {"city": {"type": "string"}}, "required": ["city"]}}}]
+    body = {"model": model, "max_tokens": 4000, "tools": tools, "tool_choice": "auto",
+            "messages": [{"role": "user", "content": "What's the weather in Vienna right now? Use the tool."}]}
+    t0 = time.time(); _, r = req("POST", "/v1/chat/completions", body); d = json.loads(r.read())
+    if r.status != 200: sys.exit(f"HTTP {r.status}: {json.dumps(d)[:500]}")
+    m = d["choices"][0]["message"]; calls = m.get("tool_calls") or []
+    ok = (len(calls) == 1 and calls[0]["function"]["name"] == "get_weather"
+          and json.loads(calls[0]["function"]["arguments"]).get("city", "").lower().startswith("vienna"))
+    print(f"tool calls: {json.dumps(calls)}")
+    print(f"thinking kept separate: {'yes' if (m.get('reasoning_content') or m.get('reasoning')) else 'no thinking this time'}")
+    print(f"text answer next to the call: {(m.get('content') or '')[:200]!r}")
+    print(f"{time.time() - t0:.1f} s")
+    print("OK: structured tool call, as Odysseus needs" if ok else "FAILED: no correct structured tool call")
+    sys.exit(0 if ok else 1)
+default = "Describe this image in detail." if img else \
+          "Write a Python function that checks whether a number is prime, with a short explanation."
+content = prompt or default
+if img:
+    mime = mimetypes.guess_type(img)[0] or "image/png"
+    url = f"data:{mime};base64," + base64.b64encode(open(img, "rb").read()).decode()
+    content = [{"type": "image_url", "image_url": {"url": url}}, {"type": "text", "text": content}]
+body = {"model": model, "stream": True, "max_tokens": 8000, "stream_options": {"include_usage": True},
+        "messages": [{"role": "user", "content": content}]}
+if mode == "nothink":
+    body["chat_template_kwargs"] = {"enable_thinking": False}
+t0 = time.time(); first = None; usage = None; state = None
+_, r = req("POST", "/v1/chat/completions", body)
+if r.status != 200: sys.exit(f"HTTP {r.status}: {r.read()[:500]!r}")
+for line in r:
+    line = line.strip()
+    if not line.startswith(b"data:") or line == b"data: [DONE]": continue
+    d = json.loads(line[5:])
+    if d.get("usage"): usage = d["usage"]
+    for ch in d.get("choices", []):
+        delta = ch.get("delta", {})
+        think = delta.get("reasoning_content") or delta.get("reasoning") or ""
+        txt = delta.get("content") or ""
+        for kind, t in (("think", think), ("answer", txt)):
+            if not t: continue
+            if first is None: first = time.time()
+            if kind != state:
+                sys.stdout.write("\n[thinking]\n" if kind == "think" else "\n[answer]\n"); state = kind
+            sys.stdout.write(t); sys.stdout.flush()
+t1 = time.time()
+out = (usage or {}).get("completion_tokens", 0); inp = (usage or {}).get("prompt_tokens", 0)
+first = first or t1
+print(f"\n\n--- prompt {inp} tok, first token after {first - t0:.1f} s; "
+      f"{out} tok generated in {t1 - first:.1f} s = {out / max(t1 - first, 1e-9):.1f} tok/s decode")
+PY
+}
+
+case "${1:-}" in
+  build) build ;;
+  download) download ;;
+  serve) serve ;;
+  test) shift; test_run "$@" ;;
+  stop) stop ;;
+  audit) check_model; audit ;;
+  *) sed -n '2,25p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
+esac

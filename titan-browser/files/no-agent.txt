@@ -1,0 +1,174 @@
+# no-agent.txt - sites where the agent must NOT have its own account, and sites it must not open at all.
+#
+# One site per line:   <domain>   <rule>   # note
+#   no-account     the agent may read the site logged out, but must not have an account there at all
+#                  (the site wants a human to sign up AND operate the account, or forbids automated use)
+#   human-signup   the agent MAY use an account there, but a human must create it - sign it up yourself with
+#                  'odysseus browser login <signup URL>'; the agent then uses the saved login
+#   block          the agent's browser cannot open the site at all (enforced by the browser's network proxy)
+# A site that is NOT listed: the agent may sign itself up (it checks with br_check_site first; every click and
+# every bit of typing still needs your approval).
+# A domain also covers its subdomains (google.com covers mail.google.com); the most specific line wins.
+# Lines starting with # are ignored. Changes apply within seconds; no restart needed.
+#
+# Starting list: the ~50 most-visited sites (Similarweb, Aug 2026) plus ~50 other big services, compiled from
+# their published terms as of Dec 2026. Conservative on purpose: when a site's terms forbid automated access or
+# bot-run accounts (or only allow bots through a separate developer API), it is listed. Checked against the
+# current terms page: github.com (accounts must be created by a human; one machine account per person is
+# allowed), x.com (bans non-API automation such as scripting the website), google.com (bans automated access
+# against its robots rules).
+
+# ---- agent accounts allowed, but a human creates them
+github.com            human-signup # one free machine account per person, set up by you
+disroot.org           human-signup # the agent's mailbox; manual approval by Disroot
+
+# ---- search, portals, AI assistants
+google.com            no-account   # Google account; automated access limited by its terms
+youtube.com           no-account   # Google; no automated access
+gemini.google.com     no-account   # covered by google.com; listed for clarity
+bing.com              no-account   # Microsoft account
+microsoft.com         no-account   # Microsoft account
+live.com              no-account   # Outlook/Hotmail
+cloud.microsoft       no-account   # Microsoft 365
+yahoo.com             no-account
+yahoo.co.jp           no-account
+baidu.com             no-account
+yandex.ru             no-account
+dzen.ru               no-account
+naver.com             no-account
+mail.ru               no-account
+duckduckgo.com        no-account
+brave.com             no-account
+chatgpt.com           no-account   # use the API, not the consumer app
+openai.com            no-account
+claude.ai             no-account   # use the API, not the consumer app
+perplexity.ai         no-account
+character.ai          no-account
+
+# ---- social, messaging, community
+facebook.com          no-account   # Meta: no fake or automated accounts
+instagram.com         no-account   # Meta
+threads.net           no-account   # Meta
+threads.com           no-account   # Meta
+whatsapp.com          no-account   # Meta
+messenger.com         no-account   # Meta
+x.com                 no-account   # bans non-API automation (scripting the website); bots only via the API
+twitter.com           no-account
+reddit.com            no-account   # bots only through Reddit's API with registration
+tiktok.com            no-account
+linkedin.com          no-account   # bans automated access and non-human profiles
+pinterest.com         no-account
+snapchat.com          no-account
+tumblr.com            no-account
+quora.com             no-account
+discord.com           no-account   # bots only as Discord bot apps; automating user accounts (self-bots) banned
+t.me                  no-account   # Telegram: bots via the Bot API instead
+telegram.org          no-account
+vk.ru                 no-account
+vk.com                no-account
+bilibili.com          no-account
+weibo.com             no-account
+wikipedia.org         no-account   # editing bots need community bot approval
+wikimedia.org         no-account
+stackoverflow.com     no-account   # bans automated/AI-generated posting
+stackexchange.com     no-account
+medium.com            no-account
+fandom.com            no-account
+twitch.tv             no-account
+kick.com              no-account
+roblox.com            no-account
+steampowered.com      no-account
+steamcommunity.com    no-account
+epicgames.com         no-account
+playstation.com       no-account
+xbox.com              no-account
+nintendo.com          no-account
+
+# ---- shopping, travel, marketplaces
+amazon.com            no-account
+amazon.de             no-account
+amazon.co.uk          no-account
+ebay.com              no-account
+aliexpress.com        no-account
+temu.com              no-account
+ozon.ru               no-account
+walmart.com           no-account
+target.com            no-account
+etsy.com              no-account
+shein.com             no-account
+booking.com           no-account
+airbnb.com            no-account
+expedia.com           no-account
+tripadvisor.com       no-account
+uber.com              no-account
+doordash.com          no-account
+craigslist.org        no-account
+indeed.com            no-account
+glassdoor.com         no-account
+zillow.com            no-account
+yelp.com              no-account
+
+# ---- media and streaming
+netflix.com           no-account
+spotify.com           no-account
+disneyplus.com        no-account
+primevideo.com        no-account
+hulu.com              no-account
+max.com               no-account
+imdb.com              no-account
+nytimes.com           no-account
+weather.com           no-account
+globo.com             no-account
+news.yahoo.co.jp      no-account
+bbc.co.uk             no-account
+bbc.com               no-account
+cnn.com               no-account
+patreon.com           no-account
+onlyfans.com          no-account
+
+# ---- tools with personal or company data
+canva.com             no-account
+samsung.com           no-account
+apple.com             no-account   # Apple ID
+icloud.com            no-account
+dropbox.com           no-account
+zoom.us               no-account
+notion.so             no-account
+figma.com             no-account
+proton.me             no-account   # email: no automated signups
+tuta.com              no-account
+outlook.com           no-account
+
+# ---- money and identity (always human, usually ID checks)
+paypal.com            no-account
+venmo.com             no-account
+stripe.com            no-account
+coinbase.com          no-account
+binance.com           no-account
+kraken.com            no-account
+robinhood.com         no-account
+chase.com             no-account
+bankofamerica.com     no-account
+wellsfargo.com        no-account
+irs.gov               no-account
+login.gov             no-account
+id.me                 no-account
+
+# ---- services that fetch pages on their own servers for you (they would see every URL the agent sends)
+r.jina.ai             block   # Jina/Elastic Reader
+s.jina.ai             block
+12ft.io               block
+archive.today         block   # archive-on-demand: also publishes the page
+archive.ph            block
+archive.is            block
+archive.li            block
+archive.md            block
+archive.vn            block
+archive.fo            block
+webcache.googleusercontent.com block
+translate.goog        block   # Google Translate's page proxy
+removepaywall.com     block
+smry.ai               block
+printfriendly.com     block
+
+# ---- your own additions below (use 'block' to stop the agent opening a site at all)

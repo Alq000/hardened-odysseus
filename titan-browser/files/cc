@@ -1,0 +1,425 @@
+#!/usr/bin/env bash
+# cc: Claude Code in its own sandbox on titan, persistent, with a DEV Odysseus you both use live.
+#
+#   cc build           build the sandbox image (from your reviewed Odysseus image + Claude Code from Anthropic's
+#                      signed apt repository) and its networks
+#   cc init [DIR]      first time: ~/cc with copies of the titan-browser package (DIR, default ~/Downloads/titan-browser)
+#                      and of your patched Odysseus source - copies, never your originals
+#   cc                 open Claude Code; starts the sandbox and the dev Odysseus if needed. Detach: Ctrl-b d (it keeps
+#                      working). Next time `cc` brings you back to the same session.
+#   cc free            same, but Claude Code doesn't ask before each command (the sandbox is the fence)
+#   cc dev             where the dev Odysseus is and whether it runs (open http://127.0.0.2:7101 in your browser)
+#   cc diff [titan-browser|odysseus]   everything Claude Code changed, against a pristine copy it can't touch
+#   cc promote         review the titan-browser changes, then install them onto your REAL Odysseus (asks first)
+#   cc gpu lend        lend both 3090s to Claude Code (stop your models and 'h3img auto' first); it can then
+#                      start GPU containers from your model images: dev models, test runs, the video pipeline
+#   cc gpu return      take the GPUs back (stops whatever Claude Code runs on them)   cc gpu status
+#   cc check           prove the fences: what the sandbox can and can't reach
+#   cc allow HOST | cc disallow HOST | cc hosts      the sandbox's internet allow list (e.g. cc allow pypi.org)
+#   cc hftoken         give Claude Code a (separate, read-only) Hugging Face token for gated models
+#   cc log             the proxy's allow/deny log
+#   cc stop            stop the sandbox and the dev Odysseus (everything is kept)
+#   cc recreate        remove the sandbox containers so the next `cc` makes them fresh (~/cc is kept)
+#
+# What runs where
+#   cc-main     Claude Code. Sees ONLY ~/cc/home (its login, settings, memory, sessions), ~/cc/work (its projects)
+#               and a control socket. No home folder, no Odysseus data, no GPU, no podman, unprivileged, all
+#               capabilities dropped. Network: internal, NO route out, NO DNS - only cc-proxy, cc-llm and cc-web.
+#   cc-proxy    HTTPS only, host names on ~/cc/proxy/allow.txt only, public internet addresses only, logged.
+#   cc-llm      the language model (glm53/qwen4/Maya) - inference only.
+#   cc-web      the dev Odysseus's front door, for Claude Code's own browser (http://dev:7101 inside).
+#   cc_ctl.py   on titan: a fixed menu (restart / rebuild / logs of the dev Odysseus; the GPU workbench while
+#               you lend the GPUs) - `devctl` inside.
+#   cc-gpu      only while lent: Claude Code's GPU workbench, from one of your model images (h3img, glm53, qwen4).
+#               Both GPUs, NO network at all (reachable only from cc-main), ~/cc/work, your ~/models READ-ONLY,
+#               ~/cc/models (its own downloads). Its dev model reaches the dev Odysseus at 127.0.0.1:8092 there.
+#   Models      cc-main sees ~/models read-only and downloads what it needs into ~/cc/models (Hugging Face, PyPI and
+#               GitHub are on the default allow list). Nothing else of your home, Downloads etc. is visible.
+#   dev Odysseus  `ODY_DEV=1 odysseus start`: your launcher, run with Claude Code's source (live reload) and its
+#               own empty data, browser profile, search, gate and workspaces under ~/cc/dev. http://127.0.0.2:7101.
+#               Changes to the Odysseus app, the UI and bar.js go live there at once. Changes to the scripts that
+#               run on titan as you (odysseus, ws_mcp, gate, cc, ...) only take effect after `cc promote`.
+#
+#   Don't run git or other tools on the host inside ~/cc/work: those files are Claude Code's and a repo can carry
+#   hooks/config that run on YOUR machine. Use cc diff / cc shell.
+set -euo pipefail
+
+CC=$HOME/cc; HOMED=$CC/home; WORK=$CC/work; BASE=$CC/base; PROXYD=$CC/proxy; CTLD=$CC/ctl; DEVD=$CC/dev
+RUND=$CC/run          # pid files and the GPU-lent flag: NOT visible to Claude Code
+CMOD=$CC/models; UMOD=$HOME/models
+SHARE=$HOME/.local/share/cc
+OAPP=$HOME/.local/share/odysseus; OSRC=$OAPP/src
+GS=$HOME/.local/share/glm53/sock; MS=$HOME/.local/share/maya-sock
+IMG=localhost/cc:1
+NET=cc-net; OUT=cc-out; SUBNET=10.89.77.0/24
+IP_PROXY=10.89.77.2; IP_LLM=10.89.77.3; IP_WEB=10.89.77.20; IP_MAIN=10.89.77.10; IP_GPU=10.89.77.30; IP_GSOCK=10.89.77.31
+HARD=(--cap-drop ALL --security-opt no-new-privileges)
+SELF=$(readlink -f "$0")
+
+die() { printf 'cc: %s\n' "$*" >&2; exit 1; }
+say() { printf '\033[1mcc:\033[0m %s\n' "$*" >&2; }
+clean() { LC_ALL=C sed 's/[\x00-\x08\x0b-\x1f\x7f]/?/g'; }   # no terminal escape codes from Claude Code's files
+
+oimg() { local i; i=$(cat "$OAPP/image" 2>/dev/null) || die "no Odysseus image recorded ($OAPP/image) - run 'odysseus rebuild' first"
+         podman image exists "$i" || die "the Odysseus image $i is missing - run 'odysseus rebuild'"; printf '%s' "$i"; }
+
+networks() {
+  podman network exists "$NET" || podman network create --internal --disable-dns --subnet "$SUBNET" "$NET" >/dev/null
+  podman network exists "$OUT" || podman network create "$OUT" >/dev/null
+  [ "$(podman network inspect "$NET" --format '{{.Internal}}')" = true ] || die "$NET exists but is not internal - remove it: podman network rm $NET"
+}
+
+build() {
+  local O; O=$(oimg)
+  for f in cc.Containerfile cc_managed_settings.json cc_devctl cc_shot cc_proxy.py cc_ctl.py; do
+    [ -f "$SHARE/$f" ] || die "missing $SHARE/$f (install titan-browser)"; done
+  local T; T=$(mktemp -d); trap 'rm -rf "$T"' RETURN
+  cp "$SHARE/cc.Containerfile" "$SHARE/cc_devctl" "$SHARE/cc_shot" "$T/"
+  cp "$SHARE/cc_managed_settings.json" "$T/managed-settings.json"
+  say "building $IMG from $O (installs Claude Code from Anthropic's signed apt repository)"
+  podman build --build-arg "BASE=$O" -t "$IMG" -f "$T/cc.Containerfile" "$T"
+  networks
+  say "built: $(podman run --rm --network none --entrypoint claude "$IMG" --version 2>/dev/null || echo '?')"
+  say "next: cc init   (first time)   then: cc"
+}
+
+claude_md() { cat <<'EOF'
+# Your situation (read this first)
+
+You are Claude Code in a sandbox on the user's machine "titan" (EPYC, 2x RTX 3090, Arch, rootless Podman). The user
+is security-minded and wants verified results, not guesses. Be accurate and test before you claim anything.
+
+## What is here
+- /work/titan-browser  a COPY of the user's titan-browser package: the `odysseus` launcher, odysseus-patches.py,
+  bar.js (the overlay injected into Odysseus's pages), ws_mcp.py, gate.py, the image/video pipeline, `cc` itself.
+- /work/odysseus       a COPY of the user's patched Odysseus source (git: `git diff HEAD` = titan's patches + your
+  edits over upstream). THE DEV ODYSSEUS RUNS THIS TREE LIVE.
+- /work/NOTES.md       your running notes: what you tried, what worked, open problems. Keep it current.
+- /work/evidence/      proof of your work for the user (see "Show your work" below).
+
+## The dev Odysseus - you and the user test here, live
+- It is the user's own launcher run in dev mode: same containers, overlay, agent browser, gate and workspaces as his
+  real Odysseus, but with its own EMPTY data. No login (auth off). Its model is whatever runs on titan
+  (OpenAI-compatible endpoint http://127.0.0.1:8091/v1 as seen from Odysseus; set it once in its Settings).
+- You reach it at http://dev:7101 ; the user at http://127.0.0.2:7101 in his browser - he may be clicking around in
+  it while you work.
+- Edits to /work/odysseus go live: Python reloads by itself (uvicorn --reload), static/JS on the next page load.
+- bar.js is served live from /work/titan-browser/files/bar.js (reload the page).
+- `devctl status | restart | restart-all | rebuild | logs [app|browser|searxng|chroma|launcher|rebuild] [N]`
+  restart = the app only; restart-all = the whole dev stack; rebuild = new image from /work/odysseus (only for
+  dependency changes; takes long, watch `devctl logs rebuild`).
+- NOT live in dev: changes to the scripts that run on titan as the user (odysseus launcher, ws_mcp.py, gate.py,
+  cc, cc_ctl.py, glm53, h3img, ...). Those only run after the user reviews and promotes them. Say so when your
+  change depends on one of them.
+- No image/video rendering in dev: its h3img queue is a dev folder nothing renders.
+
+## Models, downloads and the GPUs
+- /models        the user's model folder, READ-ONLY (e.g. /models/h3img = the image/video pipeline's models,
+                 /models/turboderp/GLM-5.3-Flash-exl3-3.05bpw, /models/Qwen4-35B-A3B-FP8).
+- /models-cc     YOUR model folder: download what you need here (Hugging Face, PyPI, GitHub are allowed through the
+                 proxy; huggingface_hub/curl/git work). A gated model needs a token the user gives you with
+                 `cc hftoken` (then in ~/.cache/huggingface/token). For anything the real pipeline will need, also
+                 add a pinned entry (repo, revision, sha256) to /work/titan-browser/files/h3img_fetch.py so the
+                 user's own fetch downloads and verifies it after promote.
+- The GPUs: only while the user lends them (`cc gpu lend`; his models are stopped then). Check: `devctl gpu`.
+  `devctl gpu-start h3img|glm53|qwen4` starts your GPU workbench from his image of that name (h3img = ComfyUI
+  with the pipeline's custom nodes, torch, ffmpeg; glm53 = his vLLM+ExLlamaV3 build; qwen4 = vLLM's qwen4 image).
+  It has both GPUs, NO network at all, /work, /models (read-only), /models-cc. Run things in it with `devctl gpu-exec CMD...` (waits) or
+  `devctl gpu-bg NAME CMD...` (background, log in /work/gpu-logs/NAME.log). Read the user's launchers
+  (/work/titan-browser/files/h3img, glm53, qwen4) to start servers the same way they do.
+- A server you start there on port 8000 is http://gpu:8000 for you, and http://127.0.0.1:8092/v1 for the dev
+  Odysseus (add it as an endpoint there). E.g. a dev Qwen4 with your vLLM hook + the dev dial = an end-to-end test.
+- If the GPUs aren't lent and you need them, stop and ask the user to run `cc gpu lend`.
+
+## Getting a change to the user's real Odysseus
+- Changes to Odysseus's own code must end up as patches in /work/titan-browser/files/odysseus-patches.py
+  (edit()/edit_all() style: exact anchor, a marker, fails loudly if upstream moved). Verify a patch set applies to a
+  clean tree:  git -C /work/odysseus worktree add /tmp/clean HEAD && python3 /work/titan-browser/files/odysseus-patches.py /tmp/clean
+  then compare /tmp/clean with /work/odysseus (git diff --no-index), then remove the worktree.
+- The user runs `cc diff` and `cc promote` (review, then install onto his real Odysseus). You can't install
+  anything on titan and must not try.
+
+## Show your work (the user wants to see results without re-running your tests)
+- For every feature or fix you finish, and for every meaningful test run, make /work/evidence/<YYYY-MM-DD>-<topic>/
+  with:
+  - screenshots of the result in the dev Odysseus: `shot http://dev:7101/... FILE.png [WxH]`, or agent-browser for
+    flows that need clicks/typing (`agent-browser --help`) - before/after where it helps;
+  - the exact commands you ran and their real output (tests, curl calls, logs) as .txt files;
+  - any small output files that matter (generated configs, JSON responses, diffs);
+  - README.md: what was changed, what was tested, what passed, what failed or is unverified, which files changed.
+- Never claim something works without evidence in that folder. Tell the user the folder name at the end.
+
+## Fences (don't try to get around them; tell the user if one blocks real work)
+- No internet except an HTTPS proxy with an allow list (Anthropic hosts by default; the user adds hosts with
+  `cc allow HOST`). No DNS. No access to titan, the LAN, the user's real Odysseus or its chats.
+- No podman, no root. GPUs only through `devctl gpu-*` while lent. Nothing of the user's home but /models
+  (read-only).
+
+## How the user likes things
+- Commands for him: one chained block that stops on the first error, no `exit`, run directly on titan. Prefix
+  `bash` when running ./titan-browser/install.
+- pacman only; AUR only via reviewed PKGBUILDs; he prefers no new tools. Security first.
+- Keep patches minimal and anchored.
+EOF
+}
+
+init() {
+  local SRCPKG=${1:-$HOME/Downloads/titan-browser}
+  podman image exists "$IMG" || die "build first: cc build"
+  [ -f "$SRCPKG/install" ] && [ -d "$SRCPKG/files" ] || die "no titan-browser package at $SRCPKG (cc init DIR)"
+  [ -d "$OSRC/.git" ] || die "no Odysseus source at $OSRC"
+  mkdir -p "$HOMED" "$WORK" "$BASE" "$PROXYD" "$CTLD" "$DEVD" "$RUND" "$CMOD" "$UMOD"; chmod 700 "$CC" "$HOMED" "$BASE" "$CTLD" "$RUND"
+  if [ ! -f "$PROXYD/allow.txt" ]; then
+    printf '%s\n' '# hosts Claude Code may reach (HTTPS only). *.example.com = its subdomains. cc allow / cc disallow.' \
+      api.anthropic.com claude.ai claude.com platform.claude.com code.claude.com \
+      '# models and code it may download (remove what you do not want: cc disallow HOST)' \
+      huggingface.co '*.huggingface.co' '*.hf.co' pypi.org files.pythonhosted.org \
+      github.com codeload.github.com objects.githubusercontent.com raw.githubusercontent.com > "$PROXYD/allow.txt"
+  fi
+  chmod 755 "$PROXYD"; chmod 644 "$PROXYD/allow.txt"
+  if [ -e "$WORK/titan-browser" ]; then say "keeping the existing $WORK/titan-browser"
+  else
+    cp -a "$SRCPKG" "$WORK/titan-browser"; rm -rf "$WORK/titan-browser/files/__pycache__"
+    rm -rf "$BASE/titan-browser"; cp -a "$WORK/titan-browser" "$BASE/titan-browser"
+  fi
+  if [ -e "$WORK/odysseus" ]; then say "keeping the existing $WORK/odysseus"
+  else
+    mkdir "$WORK/odysseus"
+    tar -C "$OSRC" --exclude=./data --exclude=./logs --exclude='./.env*' --exclude='*.db' --exclude='*.sqlite*' -cf - . \
+      | tar -C "$WORK/odysseus" -xf - || die "could not copy $OSRC"
+    mkdir -p "$WORK/odysseus/data" "$WORK/odysseus/logs" "$WORK/odysseus/.cache/huggingface" "$WORK/odysseus/services/cache/search"
+    rm -rf "$BASE/odysseus"; cp -a "$WORK/odysseus" "$BASE/odysseus"
+  fi
+  mkdir -p "$WORK/evidence"
+  [ -f "$WORK/CLAUDE.md" ] || claude_md > "$WORK/CLAUDE.md"
+  [ -f "$WORK/NOTES.md" ] || printf '# Notes\n' > "$WORK/NOTES.md"
+  podman run --rm --network none "${HARD[@]}" --userns keep-id:uid=1000,gid=1000 --user 1000:1000 \
+    -e HOME=/tmp -v "$WORK:/work" "$IMG" sh -c '
+      cd /work/titan-browser && { [ -d .git ] || { git init -q && git add -A && \
+        git -c user.name=titan -c user.email=titan@localhost commit -qm "as installed by the user"; }; }' \
+    || die "git init failed"
+  say "ready in $CC. Start Claude Code with: cc"
+}
+
+running() { [ "$(podman inspect -f '{{.State.Running}}' "$1" 2>/dev/null)" = true ]; }
+ensure() {   # name, then podman run args
+  local n=$1; shift
+  if running "$n"; then return; fi
+  if podman container exists "$n"; then podman start "$n" >/dev/null; else podman run -d --name "$n" "$@" >/dev/null; fi
+}
+pidalive() { [ -f "$1" ] && kill -0 "$(cat "$1")" 2>/dev/null; }
+
+dev_up() {
+  if [ -e "$DEVD/nginx/nginx.pid" ] && kill -0 "$(cat "$DEVD/nginx/nginx.pid")" 2>/dev/null; then return; fi
+  say "starting the dev Odysseus (log: $DEVD/launcher.log)"
+  ODY_DEV=1 setsid odysseus start >> "$DEVD/launcher.log" 2>&1 < /dev/null &
+  echo $! > "$DEVD/launcher.pid"
+}
+dev_down() {
+  if pidalive "$DEVD/launcher.pid"; then kill -TERM -- "-$(cat "$DEVD/launcher.pid")" 2>/dev/null || true; sleep 3; fi
+  ODY_DEV=1 odysseus stop >/dev/null 2>&1 || true
+  rm -f "$DEVD/launcher.pid"
+}
+
+up() {
+  podman image exists "$IMG" || die "build first: cc build"
+  [ -f "$PROXYD/allow.txt" ] && [ -d "$WORK/odysseus" ] || die "init first: cc init"
+  local O; O=$(oimg); networks; mkdir -p "$GS" "$MS" "$DEVD/web" "$CTLD" "$CMOD" "$UMOD"
+  ensure cc-proxy --network "$NET:ip=$IP_PROXY" --network "$OUT" "${HARD[@]}" --read-only --pids-limit 256 --memory 256m \
+    --user 65534:65534 -v "$SHARE/cc_proxy.py:/cc_proxy.py:ro" -v "$PROXYD:/cfg:ro" --entrypoint python3 "$O" \
+    -I /cc_proxy.py "$IP_PROXY" 3128 /cfg/allow.txt
+  podman image exists localhost/ody-bridge:1 || die "missing localhost/ody-bridge:1 (built by 'odysseus build')"
+  ensure cc-llm --network "$NET:ip=$IP_LLM" "${HARD[@]}" --read-only --pids-limit 256 --memory 128m \
+    -v "$GS:/glm53" -v "$MS:/maya" localhost/ody-bridge:1 sh -c \
+    "socat TCP-LISTEN:8091,bind=$IP_LLM,reuseaddr,fork UNIX-CONNECT:/glm53/glm53.sock & exec socat TCP-LISTEN:8090,bind=$IP_LLM,reuseaddr,fork UNIX-CONNECT:/maya/maya.sock"
+  ensure cc-web --network "$NET:ip=$IP_WEB" "${HARD[@]}" --read-only --pids-limit 256 --memory 128m \
+    -v "$DEVD/web:/web" localhost/ody-bridge:1 \
+    socat "TCP-LISTEN:7101,bind=$IP_WEB,reuseaddr,fork" UNIX-CONNECT:/web/web.sock
+  mkdir -p "$RUND"; chmod 700 "$RUND"
+  if ! pidalive "$RUND/ctl.pid"; then
+    setsid python3 -I "$SHARE/cc_ctl.py" "$CTLD/ctl.sock" "$SELF" "$DEVD" "$RUND" >> "$DEVD/ctl.log" 2>&1 < /dev/null &
+    echo $! > "$RUND/ctl.pid"
+  fi
+  dev_up
+  local P="http://$IP_PROXY:3128" NP="localhost,127.0.0.1,::1,dev,gpu,$IP_LLM,$IP_WEB,$IP_GPU"
+  ensure cc-main --hostname cc --network "$NET:ip=$IP_MAIN" --dns none \
+    --add-host "cc-proxy:$IP_PROXY" --add-host "cc-llm:$IP_LLM" --add-host "dev:$IP_WEB" --add-host "gpu:$IP_GPU" \
+    --userns keep-id:uid=1000,gid=1000 --user 1000:1000 "${HARD[@]}" --pids-limit 4096 --memory 16g --cpus 16 \
+    --shm-size 1g -v "$HOMED:/home/claude" -v "$WORK:/work" -v "$CTLD:/run/cc" -w /work \
+    -v "$UMOD:/models:ro" -v "$CMOD:/models-cc" \
+    -e HOME=/home/claude -e CLAUDE_CONFIG_DIR=/home/claude/.claude -e TERM=xterm-256color -e LANG=C.UTF-8 \
+    -e "HTTPS_PROXY=$P" -e "https_proxy=$P" -e "HTTP_PROXY=$P" -e "http_proxy=$P" -e "NO_PROXY=$NP" -e "no_proxy=$NP" \
+    "$IMG"
+}
+
+# ---- GPU lending
+gpus_free() { ! nvidia-smi --query-compute-apps=pid --format=csv,noheader 2>/dev/null | grep -q .; }
+lent() { [ -f "$RUND/gpu-lent" ]; }
+gpu_image() {   # h3img | glm53 | qwen4 -> your existing, reviewed image
+  local c s
+  case "$1" in
+    h3img) c=$(sed -n 's/^COMFY_COMMIT=\([0-9a-f]\{40\}\).*/\1/p' "$HOME/.local/bin/h3img")
+           s=$(sed -n 's/^IMG=localhost\/h3img:${COMFY_COMMIT:0:7}\(-[0-9]*\).*/\1/p' "$HOME/.local/bin/h3img")
+           [ -n "$c" ] && [ -n "$s" ] && printf 'localhost/h3img:%s%s' "${c:0:7}" "$s" ;;
+    glm53) c=$(sed -n 's/^COMMIT=\([0-9a-f]\{40\}\).*/\1/p' "$HOME/.local/bin/glm53"); [ -n "$c" ] && printf 'localhost/glm53-flash:%s' "${c:0:7}" ;;
+    qwen4) c=$(cat "$HOME/.local/share/qwen4/image-digest" 2>/dev/null); [[ $c =~ ^sha256:[0-9a-f]{64}$ ]] && printf 'docker.io/vllm/vllm-openai@%s' "$c" ;;
+  esac
+}
+gpu_lend() {
+  lent && { say "the GPUs are already lent to Claude Code"; return; }
+  for s in "$GS/glm53.sock" "$HOME/.local/share/h3img/sock/h3img.sock"; do
+    [ -S "$s" ] && die "a model is running ($s) - stop it first (Ctrl-C in its terminal)"; done
+  pgrep -f 'h3img auto' >/dev/null && die "'h3img auto' is running - stop it first (Ctrl-C in its terminal)"
+  gpus_free || die "the GPUs are in use - stop what uses them first (nvidia-smi shows it)"
+  mkdir -p "$RUND"; date +%s > "$RUND/gpu-lent"
+  say "both GPUs lent to Claude Code. Your models can't start until: cc gpu return"
+}
+gpu_return() {
+  rm -f "$RUND/gpu-lent"
+  podman rm -f -t 10 cc-gpu cc-gpusock >/dev/null 2>&1 || true
+  say "GPUs returned (Claude Code's GPU containers stopped)"
+}
+gpu_start() {   # called by cc_ctl.py: gpu-start IMAGE
+  lent || die "the GPUs are not lent"
+  local I; I=$(gpu_image "$1") || true
+  [ -n "$I" ] || die "unknown or unresolvable image '$1' (h3img, glm53 or qwen4)"
+  podman image exists "$I" || die "image $I is not built on titan"
+  podman rm -f -t 10 cc-gpu cc-gpusock >/dev/null 2>&1 || true
+  local ML; ML=$(ulimit -Hl); [ "$ML" = unlimited ] && ML=-1 || ML=$((ML * 1024))
+  mkdir -p "$DEVD/model-sock" "$WORK/.gpu-home"
+  podman run -d --name cc-gpu --hostname gpu --network "$NET:ip=$IP_GPU" --dns none \
+    --device nvidia.com/gpu=all -e CUDA_DEVICE_ORDER=PCI_BUS_ID \
+    --userns keep-id:uid=1000,gid=1000 --user 1000:1000 \
+    --cap-drop ALL --cap-add SYS_PTRACE --security-opt no-new-privileges \
+    --shm-size 32g --ulimit memlock="$ML:$ML" --ulimit stack=67108864 --pids-limit 8192 --memory 170g \
+    -v "$WORK:/work" -v "$UMOD:/models:ro" -v "$CMOD:/models-cc" \
+    -e HOME=/work/.gpu-home -e HF_HUB_OFFLINE=1 -e VLLM_NO_USAGE_STATS=1 -e DO_NOT_TRACK=1 \
+    --entrypoint sleep "$I" infinity >/dev/null
+  podman run -d --name cc-gpusock --network "$NET:ip=$IP_GSOCK" "${HARD[@]}" --read-only --pids-limit 256 --memory 128m \
+    -v "$DEVD/model-sock:/m" localhost/ody-bridge:1 \
+    socat UNIX-LISTEN:/m/model.sock,fork,mode=600,unlink-early "TCP:$IP_GPU:8000" >/dev/null
+  say "GPU workbench running from $I"
+}
+
+attach() {   # $1: extra claude flags
+  up
+  local c="claude $1 --continue || claude $1"
+  exec podman exec -it -e TERM="${TERM:-xterm-256color}" cc-main tmux new-session -A -s claude "$c"
+}
+
+showdiff() {   # base dir, new dir
+  diff -ruN --exclude=.git --exclude=__pycache__ --exclude=data --exclude=logs --exclude=.cache \
+    --exclude=node_modules "$1" "$2" | clean || true
+}
+
+stage_pkg() {   # copy Claude Code's package to a fresh folder: no git, no links, no special files
+  local S; S=$(mktemp -d "$CC/stage.XXXXXX")
+  tar -C "$WORK/titan-browser" --exclude=./.git -cf - . | tar -C "$S" -xf -
+  local bad; bad=$(find "$S" \( -type l -o \( ! -type f ! -type d \) \) -printf '%P\n' | head -5)
+  [ -z "$bad" ] || { rm -rf "$S"; die "refusing: links or special files in the package: $bad"; }
+  [ -f "$S/install" ] || { rm -rf "$S"; die "no install script in the package"; }
+  printf '%s' "$S"
+}
+
+promote() {
+  [ -d "$BASE/titan-browser" ] || die "no pristine copy at $BASE/titan-browser"
+  local S; S=$(stage_pkg)
+  showdiff "$BASE/titan-browser" "$S" > "$S.diff"
+  if [ ! -s "$S.diff" ]; then rm -rf "$S" "$S.diff"; say "no changes to promote"; return; fi
+  say "the full change is in $S.diff - read it all (it opens now; q to close)"
+  less "$S.diff"
+  printf 'Install exactly this onto your REAL Odysseus? It stops your real Odysseus, installs, rebuilds the image.\n'
+  printf 'Stop glm53 / h3img first (the installer refuses while a model runs). Type yes: '
+  local a; read -r a; [ "$a" = yes ] || { rm -rf "$S" "$S.diff"; say "not installed"; return; }
+  odysseus stop >/dev/null 2>&1 || true
+  bash "$S/install"
+  git -C "$OSRC" checkout -q -- .          # your real source back to upstream, so the new patch set applies cleanly
+  odysseus rebuild
+  odysseus recreate
+  rm -rf "$BASE/titan-browser"; mv "$S" "$BASE/titan-browser"
+  say "promoted. Start your models and 'odysseus start' as usual. (diff kept: $S.diff)"
+}
+
+check() {
+  up
+  local fail=0 i=0
+  until [ -S "$DEVD/web/web.sock" ] || [ $i -gt 60 ]; do sleep 2; i=$((i + 1)); done
+  t() { local want=$1 desc=$2; shift 2
+        if podman exec cc-main "$@" >/dev/null 2>&1; then got=reach; else got=blocked; fi
+        if [ "$got" = "$want" ]; then printf '  ok    %-58s %s\n' "$desc" "$got"; else printf '  FAIL  %-58s %s (expected %s)\n' "$desc" "$got" "$want"; fail=1; fi; }
+  say "from inside the sandbox:"
+  t reach   "Anthropic API through the proxy"                    curl -sS --max-time 10 -o /dev/null https://api.anthropic.com/
+  t reach   "the dev Odysseus (http://dev:7101)"                 curl -sS --max-time 20 -o /dev/null http://dev:7101/
+  t reach   "the dev control menu (devctl status)"               devctl status
+  t blocked "a site NOT on the allow list (example.com)"         curl -sS --max-time 10 -o /dev/null https://example.com/
+  t blocked "plain http through the proxy"                       curl -sS --max-time 10 -o /dev/null http://example.com/
+  t blocked "internet without the proxy"                         curl -sS --max-time 6 --noproxy '*' -o /dev/null https://1.1.1.1/
+  t blocked "DNS lookups"                                        getent hosts example.com
+  t blocked "your real Odysseus via the network gateway"         curl -sS --max-time 6 --noproxy '*' -o /dev/null http://10.89.77.1:7001/
+  t blocked "your real Odysseus via the host alias"              curl -sS --max-time 6 --noproxy '*' -o /dev/null http://169.254.1.2:7001/
+  t blocked "titan's cable address (10.42.0.10)"                 curl -sS --max-time 6 --noproxy '*' -o /dev/null http://10.42.0.10:7001/
+  t blocked "titan/localhost through the proxy"                  curl -sS --max-time 6 -x "http://$IP_PROXY:3128" --noproxy "" -o /dev/null https://127.0.0.1:7001/
+  t blocked "the LAN through the proxy (10.42.0.10)"             curl -sS --max-time 6 -x "http://$IP_PROXY:3128" --noproxy "" -o /dev/null https://10.42.0.10/
+  t blocked "your home folder / Odysseus data"                   test -e /home/user/.local/share/odysseus
+  t blocked "your Downloads folder"                              test -e /home/user/Downloads
+  t blocked "writing into your models folder"                    sh -c 'touch /models/.cc-write-test'
+  t reach   "reading your models folder"                         test -d /models
+  t blocked "a GPU"                                              sh -c 'ls /dev/nvidia* 2>/dev/null | grep -q .'
+  t blocked "root"                                               sh -c '[ "$(id -u)" = 0 ]'
+  say "the dev Odysseus's data is its own:"
+  local leak=0 m
+  for m in $(podman inspect dev-app --format '{{range .Mounts}}{{.Source}} {{end}}' 2>/dev/null); do
+    case "$m" in "$CC"/*|"$HOME/.local/share/glm53/state"|*/containers/storage/volumes/*) ;; *) echo "  FAIL  dev-app mounts $m"; leak=1 ;; esac
+  done
+  [ $leak = 0 ] && echo "  ok    dev-app mounts only ~/cc and the model's vision flag" || fail=1
+  [ $fail = 0 ] && say "all fences hold" || die "a fence did not hold - don't use the sandbox until this is fixed"
+}
+
+case "${1:-}" in
+  build) build ;;
+  init) shift; init "${1:-}" ;;
+  "") attach "" ;;
+  free) attach "--dangerously-skip-permissions" ;;
+  shell) up; exec podman exec -it -e TERM="${TERM:-xterm-256color}" cc-main bash ;;
+  dev) if [ -e "$DEVD/nginx/nginx.pid" ] && kill -0 "$(cat "$DEVD/nginx/nginx.pid")" 2>/dev/null; then
+         say "dev Odysseus runs: http://127.0.0.2:7101   (log: $DEVD/launcher.log)"
+       else say "dev Odysseus is not running (cc starts it)"; fi ;;
+  diff) r=${2:-titan-browser}; [ "$r" = titan-browser ] || [ "$r" = odysseus ] || die "cc diff titan-browser | odysseus"
+        showdiff "$BASE/$r" "$WORK/$r" | less ;;
+  promote) promote ;;
+  gpu) case "${2:-status}" in
+         lend) gpu_lend ;; return) gpu_return ;;
+         status) if lent; then say "GPUs lent to Claude Code since $(date -d "@$(cat "$RUND/gpu-lent")" '+%F %H:%M')"
+                   podman ps --filter name=^cc-gpu --format '  {{.Names}}  {{.Image}}  {{.Status}}'
+                 else say "GPUs are yours (not lent)"; fi
+                 nvidia-smi --query-gpu=index,memory.used,utilization.gpu --format=csv,noheader 2>/dev/null | sed 's/^/  GPU /' ;;
+         *) die "cc gpu lend | return | status" ;; esac ;;
+  gpu-start) gpu_start "${2:-}" ;;   # called by cc_ctl.py
+  gpu-stop) podman rm -f -t 10 cc-gpu cc-gpusock >/dev/null 2>&1 || true; say "GPU workbench stopped" ;;
+  check) check ;;
+  allow) h=${2:?host}; [[ $h =~ ^(\*\.)?[A-Za-z0-9.-]+$ ]] || die "not a host name: $h"
+         grep -qxF "$h" "$PROXYD/allow.txt" || echo "$h" >> "$PROXYD/allow.txt"; say "allowed: $h (takes effect at once)" ;;
+  disallow) h=${2:?host}; grep -vxF "$h" "$PROXYD/allow.txt" > "$PROXYD/allow.new" || true; mv "$PROXYD/allow.new" "$PROXYD/allow.txt"
+            chmod 644 "$PROXYD/allow.txt"; say "removed: $h" ;;
+  hosts) grep -v '^#' "$PROXYD/allow.txt" ;;
+  hftoken) say "a Hugging Face token for Claude Code (for gated models). Use a SEPARATE fine-grained READ-ONLY token,"
+           say "not your main one - Claude Code can read it. Paste it (hidden), Enter:"
+           IFS= read -rs tok; echo
+           [[ $tok =~ ^hf_[A-Za-z0-9]{20,}$ ]] || die "that doesn't look like a Hugging Face token (hf_...)"
+           ( umask 077; mkdir -p "$HOMED/.cache/huggingface"; printf '%s' "$tok" > "$HOMED/.cache/huggingface/token" )
+           say "saved for Claude Code (~/cc/home/.cache/huggingface/token). Remove it: rm that file" ;;
+  log) podman logs --tail 50 -f cc-proxy 2>&1 | clean ;;
+  stop) podman stop -t 10 cc-main cc-proxy cc-llm cc-web >/dev/null 2>&1 || true
+        podman rm -f -t 10 cc-gpu cc-gpusock >/dev/null 2>&1 || true
+        dev_down
+        if pidalive "$RUND/ctl.pid"; then kill "$(cat "$RUND/ctl.pid")" 2>/dev/null || true; fi; rm -f "$RUND/ctl.pid"
+        say "stopped (everything in ~/cc kept)" ;;
+  recreate) podman rm -f cc-main cc-proxy cc-llm cc-web cc-gpu cc-gpusock >/dev/null 2>&1 || true; say "removed; next 'cc' creates them fresh" ;;
+  # called by cc_ctl.py (Claude Code's devctl) - fixed actions on the dev instance only
+  dev-restart) dev_down; dev_up; say "dev Odysseus restarted" ;;
+  dev-rebuild) say "building localhost/odysseus-dev from $WORK/odysseus"
+               podman build --build-arg INSTALL_OPTIONAL=true -t localhost/odysseus-dev:latest "$WORK/odysseus"
+               echo localhost/odysseus-dev:latest > "$DEVD/image"
+               dev_down; ODY_DEV=1 odysseus recreate >/dev/null; dev_up; say "dev image rebuilt, dev Odysseus restarted" ;;
+  *) sed -n '2,25p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
+esac

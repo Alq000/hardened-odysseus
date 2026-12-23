@@ -1,0 +1,27 @@
+#!/bin/sh
+# devctl: Claude Code's handle on the dev Odysseus (asks titan's cc_ctl over /run/cc/ctl.sock - a fixed menu only)
+#   devctl status | restart | restart-all | rebuild | logs [app|browser|searxng|chroma|launcher|rebuild] [N]
+#   devctl gpu                      lent? workbench? GPU memory/use
+#   devctl gpu-start h3img|glm53|qwen4      GPU workbench from that image (only while the user lends the GPUs)
+#   devctl gpu-exec CMD [ARGS...]           run inside the workbench and wait (GPU_TIMEOUT=seconds, default 600)
+#   devctl gpu-bg NAME CMD [ARGS...]        run in the background, output -> /work/gpu-logs/NAME.log
+#   devctl gpu-stop
+S=/run/cc/ctl.sock
+[ -S "$S" ] || { echo "devctl: no control socket ($S) - ask the user to run 'cc' again"; exit 1; }
+c() { curl -sS --max-time "${T:-130}" --noproxy '*' --unix-socket "$S" "$@"; }
+case "${1:-}" in
+  status) c http://x/status | jq -r '.containers[], ("busy: " + (.busy|tostring))' ;;
+  restart) c -X POST http://x/restart | jq -r '"ok: \(.ok)", (.out // "")' ;;
+  restart-all) c -X POST http://x/restart-all | jq -r '.note' ;;
+  rebuild) c -X POST http://x/rebuild | jq -r '.note' ;;
+  logs) c "http://x/logs?what=${2:-app}&n=${3:-200}" | jq -r '.log // .error' ;;
+  gpu) c http://x/gpu | jq . ;;
+  gpu-start) c -X POST -H 'Content-Type: application/json' -d "$(jq -nc --arg i "${2:?image}" '{image:$i}')" http://x/gpu/start | jq -r '.error // .out' ;;
+  gpu-stop) c -X POST -d '{}' http://x/gpu/stop | jq -r '.error // .out' ;;
+  gpu-exec) shift; T=$(( ${GPU_TIMEOUT:-600} + 10 )) c -X POST -H 'Content-Type: application/json' \
+              -d "$(jq -nc --argjson t "${GPU_TIMEOUT:-600}" '{argv:$ARGS.positional, timeout:$t}' --args "$@")" http://x/gpu/exec \
+              | jq -r 'if .error then .error else (.out + "\n[exit code \(.rc)]") end' ;;
+  gpu-bg) n=${2:?name}; shift 2; c -X POST -H 'Content-Type: application/json' \
+              -d "$(jq -nc --arg n "$n" '{argv:$ARGS.positional, detach:$n}' --args "$@")" http://x/gpu/exec | jq -r '.error // .log' ;;
+  *) sed -n '2,8p' "$0" | sed 's/^# //'; exit 2 ;;
+esac

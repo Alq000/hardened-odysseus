@@ -1,0 +1,2 @@
+workflows/advanced.api.json from https://github.com/D3voz/openjutsu at commit 7fe118bb5a61fcfac0148e1bfea3dd29884dbf26 (MIT, see LICENSE-openjutsu.txt), unmodified.
+h3vid.py applies the same per-job changes as openjutsu lib/advanced.ts, lib/simple.ts, lib/model.ts and lib/comfy.ts (silenceWhenSoundless).

@@ -1,0 +1,446 @@
+#!/bin/sh
+# odysseus: Odysseus + SearXNG + ChromaDB in a rootless Podman pod, Maya as the model, one container per chat for
+# the agent's code, and a speed bar - in one tab: http://127.0.0.1:7001
+#
+#   odysseus build     build the small images (workspace base, socket bridge)
+#   odysseus init      first time: lock down the settings and create your login
+#   odysseus start     run everything (Ctrl+C stops everything)
+#   odysseus stop      stop everything (if the start terminal is gone)
+#   odysseus update    show what changed upstream, switch only if you say yes, re-apply the patches, rebuild
+#   odysseus ws        list the chats' environments (keep one: touch ~/odysseus-work/<env>/.keep)
+#   odysseus rebuild   re-apply the patches to the current source and rebuild the image (after a patch update)
+#   odysseus recreate  remove the pod so the next start creates its containers fresh (data and chats stay)
+#   odysseus browser login [URL]   open the agent's browser as a window on your desktop to sign its accounts in
+#   odysseus browser check         test the agent's browser (sandbox, uBlock Origin Lite, public-internet-only)
+#   odysseus browser reset         delete the agent browser's profile (all its logins and cookies)
+#
+# Pieces:
+#   pod "odysseus" (network for web search; only 127.0.0.1:7011 published):
+#     ody-app      Odysseus (built here from the reviewed commit; runs as a container user = an unprivileged id
+#                  on titan; all capabilities dropped but the four its start needs; no-new-privileges)
+#     ody-searxng  SearXNG (pinned by digest)     ody-chroma  ChromaDB (pinned by digest)
+#     ody-bridge   socat: Maya at 127.0.0.1:8090, vLLM (glm53) at 127.0.0.1:8091, the workspace runner at
+#                  127.0.0.1:8099, all via socket files
+#   ws_mcp.py      the workspace runner (on titan, as you): one container per chat from localhost/ws-base,
+#                  no network, ~/odysseus-work/<env> at /work
+#   gate.py        titan's approval gate: br_click / br_type / br_press / mail_send wait for your OK on a card in
+#                  the overlay (once / always in this chat / deny); per-chat auto-approve switches, and new chats
+#                  start with your latest choice
+#   mail_mcp.py    the agent's own mailbox (mail_list / mail_read read-only, mail_send through the gate) at
+#                  127.0.0.1:8097; settings in
+#                  ~/.config/odysseus/agent-mail.conf (address=, password=, imap_host=, imap_port=; chmod 600)
+#   ~/odysseus-browser/no-agent.txt   your list: sites where the agent may not have an account, must leave the
+#                  signup to you, or may not go at all
+#   ody-browser    the agent's browser (Chromium + uBlock Origin Lite, Playwright): its own container, all
+#                  capabilities dropped, seccomp, Chromium's own sandbox on, read-only image; sees only its profile
+#                  (~/.local/share/odysseus-browser/profile) and a socket folder; every request goes through a proxy
+#                  inside it that allows only public internet addresses (no localhost, LAN or titan). Tools br_* at
+#                  127.0.0.1:8098 (via the bridge); live preview for the overlay. ODY_BROWSER_RUNTIME=krun runs it
+#                  in a small VM (needs the krun package).
+#   nginx          127.0.0.1:7001 -> the pod, plus the overlay: speed bar (Maya's or vLLM's /metrics)
+set -eu
+SHARE=/usr/local/share/odysseus
+APP="$HOME/.local/share/odysseus"; SRC="$APP/src"; DATA="$APP/data"; LOGS="$APP/logs"
+NGX="$HOME/.local/share/odysseus-nginx"
+WSD="$HOME/.local/share/odysseus-ws"; WSS="$WSD/sock"
+MS="$HOME/.local/share/maya-sock"
+GS="$HOME/.local/share/glm53/sock"
+BRD="$HOME/.local/share/odysseus-browser"; BRS="$BRD/sock"; BRP="$BRD/profile"; BRV="$BRD/vault"
+BR_IMG=localhost/ody-browser:1
+NOAG="$HOME/odysseus-browser"          # no-agent.txt lives here: YOUR list of sites (read-only for the agent)
+MLS="$HOME/.local/share/odysseus-mail/sock"; MAILCONF="$HOME/.config/odysseus/agent-mail.conf"
+GATED="$HOME/.local/share/odysseus-gate"; GASK="$GATED/ask"; GUI_SOCK="$NGX/gate.sock"
+PORT=7001; APP_PORT=7011
+REPO=https://github.com/odysseus-dev/odysseus.git
+CHROMA=docker.io/chromadb/chroma:1.5.9@sha256:1e0b73a187a28757c572acba508c46f48c9e8b0acaf5c20e6d95cdedce1acdf6
+SEARXNG=docker.io/searxng/searxng:2026.10.24-ef0ec03da@sha256:7c7cbe509429e82755104b2a95f52085a98633c95d53f44e4e905fa3a59f08c8
+IMG=$(cat "$APP/image" 2>/dev/null || echo localhost/odysseus:9d0d372)
+# The tools every agent turn offers (patch 8). Names or patterns, matched against the full tool name and the part
+# after the last "__". Odysseus's disabled tools still apply on top. Change here, then 'odysseus recreate'.
+FIXED_TOOLS="web_search,web_fetch,private_browser,mcp__builtin_browser__*,trigger_research,youtube_tool,pdf_extract,extract_text,inspect_media,ws_*,br_*,mail_*,manage_memory,search_chats,create_document,update_document,ask_user,update_plan"
+EXTRACT_IDLE_S=90   # memory extraction waits until no chat has streamed for this long (patch 9)
+die() { printf 'odysseus: %s\n' "$*" >&2; exit 1; }
+
+# ---- instance: your real Odysseus, or (ODY_DEV=1, started by 'cc') the DEV Odysseus for Claude Code's sandbox:
+# Claude Code's working copy of the source (live), its own empty data, browser profile, search, gate and workspaces
+# under ~/cc/dev, at http://127.0.0.2:7101. Never your data: nothing below points the dev instance at it.
+DEV=0; POD=odysseus; CN=ody; BRN=ody-browser; BIND=127.0.0.1; WORKROOT="$HOME/odysseus-work"
+BARJS="$NGX/bar.js"; ORIGINS="http://127.0.0.1:$PORT"; AUTH=true
+if [ "${ODY_DEV:-0}" = 1 ]; then
+  DEV=1; CCD="$HOME/cc"; D="$CCD/dev"
+  [ -d "$CCD/work/odysseus" ] || die "no dev source at $CCD/work/odysseus (run 'cc init')"
+  APP="$D/app"; SRC="$CCD/work/odysseus"; DATA="$D/data"; LOGS="$D/logs"
+  NGX="$D/nginx"; WSD="$D/ws"; WSS="$WSD/sock"; WORKROOT="$D/work"
+  BRD="$D/browser"; BRS="$BRD/sock"; BRP="$BRD/profile"; BRV="$BRD/vault"; NOAG="$D/no-agent"
+  MLS="$D/mail/sock"; MAILCONF=/nonexistent
+  GATED="$D/gate"; GASK="$GATED/ask"; GUI_SOCK="$NGX/gate.sock"
+  PORT=7101; APP_PORT=7111; BIND=127.0.0.2
+  POD=ody-dev; CN=dev; BRN=dev-browser
+  IMG=$(cat "$D/image" 2>/dev/null || cat "$HOME/.local/share/odysseus/image" 2>/dev/null || echo localhost/odysseus:9d0d372)
+  BARJS="$CCD/work/titan-browser/files/bar.js"
+  ORIGINS="http://127.0.0.2:7101,http://dev:7101"; AUTH=false
+  mkdir -p "$D/web" "$D/h3img" "$D/pictures" "$WSD/jobs" "$WSD/state" "$D/model-sock"
+  case "${1:-}" in start|stop|recreate|ws) ;; *) die "the dev instance only knows start, stop, recreate, ws (use 'cc')" ;; esac
+fi
+mkdir -p "$APP" "$DATA" "$DATA/huggingface" "$LOGS" "$NGX/tmp" "$WSD" "$WSD/show" "$WSD/inbox" "$WSS" "$MS" "$GS" "$WORKROOT" \
+  "$BRS" "$BRP" "$BRV" "$NOAG" "$MLS" "$GASK" "$GATED/state"
+chmod 700 "$WSS" "$BRD" "$BRS" "$BRP" "$BRV" "$MLS" "$GATED" "$GASK"
+chmod 755 "$WSD/show"   # finished pictures of chat jobs, for the app (read-only there, at /titan-show)
+chmod 1733 "$WSD/inbox" # videos attached in chats: the app (another uid) may only add files, not list or delete others
+[ -f "$NOAG/no-agent.txt" ] || cp "$SHARE/no-agent.txt" "$NOAG/no-agent.txt"
+
+# titan's patches to the reviewed source (see /usr/local/share/odysseus/odysseus-patches.py): no cdn.jsdelivr.net,
+# the chat id for the ws_* tools, per-chat effort for GLM-5.x. Stops if upstream moved code a patch relies on.
+patch_src() { python3 "$SHARE/odysseus-patches.py" "$SRC"; }
+
+# build the image from $SRC (patched); the tag names the commit and the patch set
+build_img() {
+  TAG="localhost/odysseus:$(git -C "$SRC" rev-parse --short=7 HEAD)-p$(sha256sum "$SHARE/odysseus-patches.py" | cut -c1-6)"
+  podman build --build-arg INSTALL_OPTIONAL=true -t "$TAG" "$SRC"   # optional deps: PDF viewer/pages, OCR, Office files
+  echo "$TAG" > "$APP/image"
+  podman pod rm -f odysseus >/dev/null 2>&1 || true
+  echo "odysseus: built $TAG. Run 'odysseus start' (stop it first if running). Old image: podman rmi $IMG"
+}
+
+HARD="--cap-drop ALL --security-opt no-new-privileges"
+
+# ---- the agent's browser
+# seccomp: podman's own default profile plus the namespace calls Chromium's sandbox needs (unprivileged user
+# namespaces; the kernel still decides). Regenerated each start from the installed containers-common.
+br_seccomp() {
+  python3 - /usr/share/containers/seccomp.json "$BRD/seccomp.json" <<'PY'
+import json, sys
+d = json.load(open(sys.argv[1]))
+need = {"clone", "clone3", "unshare", "setns", "chroot"}
+for r in d["syscalls"]:     # podman's profile answers EPERM for chroot/setns without the capability: lift that
+    if r.get("action") == "SCMP_ACT_ERRNO":
+        r["names"] = [n for n in r.get("names", []) if n not in need]
+d["syscalls"] = [r for r in d["syscalls"] if r.get("names")]
+d["syscalls"].append({"names": sorted(need), "action": "SCMP_ACT_ALLOW", "args": []})
+json.dump(d, open(sys.argv[2], "w"))
+PY
+}
+br_uid() { podman run --rm --network none --entrypoint id "$BR_IMG" -u pwuser; }
+br_run() {   # br_run <name> <extra podman args...> -- <br_server args...>
+  name=$1; shift
+  [ -f /usr/share/containers/seccomp.json ] || die "missing /usr/share/containers/seccomp.json (containers-common)"
+  br_seccomp
+  U=$(br_uid)
+  RT=""; [ "${ODY_BROWSER_RUNTIME:-}" = krun ] && RT="--runtime krun"
+  extra=""
+  while [ "$1" != "--" ]; do extra="$extra $1"; shift; done; shift
+  # shellcheck disable=SC2086
+  podman run $RT --name "$name" --userns "keep-id:uid=$U,gid=$U" $HARD --security-opt "seccomp=$BRD/seccomp.json" \
+    --read-only --tmpfs "/tmp:rw,size=512m,mode=1777" --tmpfs "/home/pwuser:rw,size=256m,mode=1777" \
+    --shm-size 1g --memory 4g --memory-swap 4g --pids-limit 2048 --cpus 4 --network pasta \
+    -v "$BRP:/profile" -v "$NOAG:/config:ro" $extra "$BR_IMG" "$@"
+}
+br_start() { br_launch; br_wait; }
+br_launch() {   # returns as soon as the container is started; br_wait waits for it to be ready
+  # the profile belongs to one browser at a time ('browser login' window open = it has the profile)
+  podman container exists ody-browser-login && die "the 'odysseus browser login' window is still open - close it first"
+  podman rm -f "$BRN" >/dev/null 2>&1 || true
+  rm -f "$BRS/br.sock" "$BRS/view.sock"
+  br_run "$BRN" -d -v "$BRS:/run/br" -v "$BRV:/vault" -v "$GASK:/run/gate" -- serve >/dev/null
+}
+br_wait() {
+  i=0
+  until [ -S "$BRS/br.sock" ] && [ -S "$BRS/view.sock" ]; do
+    i=$((i + 1)); [ $i -gt 90 ] && { podman logs --tail 30 "$BRN"; die "the agent's browser did not start (log above)"; }
+    sleep 1
+  done
+}
+br_stop() { podman rm -f -t 5 "$BRN" >/dev/null 2>&1 || true; rm -f "$BRS/br.sock" "$BRS/view.sock"; }
+
+case "${1:-}" in
+  build)
+    podman build -t localhost/ws-base:1 -f "$SHARE/ws-base.Containerfile" "$SHARE"
+    podman build -t localhost/ody-bridge:1 -f "$SHARE/bridge.Containerfile" "$SHARE"
+    podman build -t "$BR_IMG" -f "$SHARE/browser.Containerfile" "$SHARE"
+    podman image exists "$IMG" || die "the Odysseus image $IMG isn't built yet (podman build -t $IMG $SRC)"
+    echo "odysseus: images ready" ;;
+
+  init)
+    podman image exists "$IMG" || die "build the Odysseus image first"
+    if [ ! -f "$DATA/settings.json" ]; then
+      # Off, whatever a web page tells the agent: Odysseus's own shell/code/file tools (they would run in the
+      # container that has internet and your chats - code goes to the ws_* tools instead), the host shell, and
+      # anything that could change Odysseus's settings, endpoints, tokens, webhooks or MCP servers.
+      cat > "$DATA/settings.json" <<'JSON'
+{
+  "disabled_tools": ["bash", "python", "host_shell", "manage_bg_jobs", "read_file", "write_file", "edit_file",
+                     "apply_patch", "grep", "glob", "ls", "get_workspace",
+                     "manage_settings", "manage_endpoints", "manage_mcp", "manage_tokens", "manage_webhooks",
+                     "api_call", "app_api"]
+}
+JSON
+      echo "odysseus: settings.json written (built-in code/file tools and self-modifying tools off)"
+    fi
+    echo "odysseus: create your login (username, then password twice):"
+    podman run --rm -it --network none $HARD --cap-add CHOWN,SETUID,SETGID,DAC_OVERRIDE,FOWNER \
+      -v "$DATA:/app/data" -v "$LOGS:/app/logs" -e PUID=1000 -e PGID=1000 "$IMG" true
+    touch "$APP/initialized"
+    echo "odysseus: ready - run 'odysseus start'" ;;
+
+  start)
+    for i in "$IMG" localhost/ws-base:1 localhost/ody-bridge:1 "$BR_IMG"; do
+      podman image exists "$i" || die "image $i missing: run 'odysseus build'"
+    done
+    if [ $DEV = 1 ] && [ ! -f "$APP/initialized" ]; then   # the dev instance: same tool lockdown, no login
+      mkdir -p "$APP" "$DATA"; [ -f "$NOAG/no-agent.txt" ] || cp "$SHARE/no-agent.txt" "$NOAG/no-agent.txt"
+      [ -f "$DATA/settings.json" ] || cat > "$DATA/settings.json" <<'JSON'
+{
+  "disabled_tools": ["bash", "python", "host_shell", "manage_bg_jobs", "read_file", "write_file", "edit_file",
+                     "apply_patch", "grep", "glob", "ls", "get_workspace",
+                     "manage_settings", "manage_endpoints", "manage_mcp", "manage_tokens", "manage_webhooks",
+                     "api_call", "app_api"]
+}
+JSON
+      touch "$APP/initialized"
+    fi
+    [ -f "$APP/initialized" ] || die "run 'odysseus init' first"
+    [ -f "$BARJS" ] || die "speed bar missing: $BARJS"
+    if [ -e "$NGX/nginx.pid" ] && kill -0 "$(cat "$NGX/nginx.pid")" 2>/dev/null; then die "already running"; fi
+
+    if [ $DEV = 1 ]; then
+      WS_WORK="$WORKROOT" WS_STATE="$WSD/state" WS_H3="$D/h3img" WS_PICS="$D/pictures" WS_JOBS="$WSD/jobs" \
+        WS_SHOW="$WSD/show" WS_INBOX="$WSD/inbox" WS_NAME_PREFIX=wsdev- \
+        python3 "$SHARE/ws_mcp.py" "$WSS/ws.sock" "$GASK/ask.sock" & WS=$!
+    else
+      python3 "$SHARE/ws_mcp.py" "$WSS/ws.sock" "$GASK/ask.sock" & WS=$!
+    fi
+    GATE_ORIGINS="$ORIGINS" python3 -I "$SHARE/gate.py" "$GASK/ask.sock" "$GUI_SOCK" "$GATED/state" & GT=$!
+    NGX_DEV_MAP=""; NGX_DEV_LISTEN=""; NGX_DEV_CHECK=""
+    if [ $DEV = 1 ]; then   # also on a socket for Claude Code's sandbox; refuse requests from any other site
+      rm -f "$D/web/web.sock"
+      NGX_DEV_LISTEN="listen unix:$D/web/web.sock;"
+      NGX_DEV_MAP="map \$http_origin \$ody_bad_origin { default 1; '' 0; 'http://127.0.0.2:7101' 0; 'http://dev:7101' 0; }"
+      NGX_DEV_CHECK="if (\$ody_bad_origin) { return 403; }"
+    fi
+    MA=""
+    if [ -f "$MAILCONF" ]; then python3 -I "$SHARE/mail_mcp.py" "$MLS/mail.sock" "$GASK/ask.sock" & MA=$!
+    else echo "odysseus: no agent mailbox configured ($MAILCONF) - the mail_* tools stay off"; fi
+    cat > "$NGX/nginx.conf" <<NGINX
+worker_processes 1;
+pid $NGX/nginx.pid;
+error_log $NGX/error.log;
+events { worker_connections 512; }
+http {
+  include /etc/nginx/mime.types;
+  access_log off;
+  server_tokens off;
+  client_body_temp_path $NGX/tmp/body;
+  proxy_temp_path $NGX/tmp/proxy;
+  fastcgi_temp_path $NGX/tmp/fastcgi;
+  uwsgi_temp_path $NGX/tmp/uwsgi;
+  scgi_temp_path $NGX/tmp/scgi;
+  client_max_body_size 4200m;   # chat uploads up to 4 GB (videos for the workspace)
+  map \$http_upgrade \$connection_upgrade { default upgrade; '' close; }
+  $NGX_DEV_MAP
+  server {
+    listen $BIND:$PORT;
+    $NGX_DEV_LISTEN
+    $NGX_DEV_CHECK
+    location = /__overlay/bar.js {
+      alias $BARJS;
+      default_type application/javascript;
+      add_header Cache-Control "no-store";
+    }
+    location = /__overlay/metrics {
+      proxy_pass http://127.0.0.1:8090/metrics;
+      proxy_connect_timeout 2s;
+      proxy_read_timeout 5s;
+      add_header Cache-Control "no-store";
+    }
+    location = /__overlay/vmetrics {
+      proxy_pass http://unix:$GS/glm53.sock:/metrics;
+      proxy_connect_timeout 2s;
+      proxy_read_timeout 5s;
+      add_header Cache-Control "no-store";
+    }
+    location = /__overlay/browser/frame {
+      proxy_pass http://unix:$BRS/view.sock:/frame\$is_args\$args;
+      proxy_connect_timeout 2s;
+      proxy_read_timeout 10s;
+    }
+    location = /__overlay/browser/state {
+      proxy_pass http://unix:$BRS/view.sock:/state;
+      proxy_connect_timeout 2s;
+      proxy_read_timeout 5s;
+    }
+    location ~ ^/__overlay/gate/(pending|decide|policy)$ {
+      proxy_pass http://unix:$GUI_SOCK:/\$1\$is_args\$args;
+      proxy_connect_timeout 2s;
+      proxy_read_timeout 5s;
+    }
+    location / {
+      proxy_pass http://127.0.0.1:$APP_PORT;
+      proxy_http_version 1.1;
+      proxy_set_header Host \$http_host;
+      proxy_set_header X-Forwarded-For \$remote_addr;
+      proxy_set_header X-Forwarded-Proto http;
+      proxy_set_header Upgrade \$http_upgrade;
+      proxy_set_header Connection \$connection_upgrade;
+      proxy_set_header Accept-Encoding "";
+      proxy_buffering off;
+      proxy_request_buffering off;
+      proxy_read_timeout 3600s;
+      proxy_send_timeout 3600s;
+      sub_filter '</head>' '<script src="/__overlay/bar.js" defer></script></head>';
+      sub_filter_once on;
+    }
+  }
+}
+NGINX
+    nginx -e "$NGX/error.log" -p "$NGX" -c "$NGX/nginx.conf" -g 'daemon off;' & NG=$!
+    trap 'echo; echo "odysseus: stopping"; podman pod stop -t 10 "$POD" >/dev/null 2>&1; kill "$NG" "$WS" "$GT" $MA 2>/dev/null; br_stop' EXIT INT TERM
+    br_launch        # the browser loads while the pod starts; br_wait below
+
+    if podman pod exists "$POD"; then
+      podman pod start "$POD" >/dev/null
+    else
+    mkdir -p "$HOME/.local/share/glm53/state"
+    DEV_APP=""; APP_CMD=""
+    if [ $DEV = 1 ]; then   # Claude Code's source, live: same user id as the sandbox, Python reloads on change
+      DEV_APP="--userns keep-id:uid=1000,gid=1000 -v $SRC:/app"
+      APP_CMD="uvicorn app:app --host 0.0.0.0 --port 7000 --reload --reload-dir /app/src --reload-dir /app/routes --reload-dir /app/core --reload-dir /app/services --reload-dir /app/integrations --reload-dir /app/mcp_servers"
+    fi
+    podman pod create --name "$POD" --network pasta -p "127.0.0.1:$APP_PORT:7000" >/dev/null
+    podman run -d --pod "$POD" --name "$CN-chroma" $HARD --pids-limit 1024 \
+      -v "$CN-chroma-data":/data -e ANONYMIZED_TELEMETRY=FALSE "$CHROMA" >/dev/null
+    podman run -d --pod "$POD" --name "$CN-searxng" $HARD --cap-add CHOWN,SETGID,SETUID,DAC_OVERRIDE \
+      --pids-limit 1024 -v "$CN-searxng-data":/etc/searxng \
+      -v "$SRC/config/searxng/settings.yml:/tmp/searxng-settings.yml.template:ro" \
+      -v "$SRC/scripts/migrate_searxng_settings.py:/tmp/migrate-searxng-settings.py:ro" \
+      -v "$SHARE/searxng-entry.sh:/tmp/entry.sh:ro" -e SEARXNG_BASE_URL=http://localhost:8080/ \
+      --entrypoint /bin/sh "$SEARXNG" /tmp/entry.sh >/dev/null
+    podman run -d --pod "$POD" --name "$CN-bridge" $HARD --read-only --pids-limit 256 \
+      -v "$MS:/maya" -v "$GS:/glm53" -v "$WSS:/ws" -v "$BRS:/br" -v "$MLS:/mail" localhost/ody-bridge:1 sh -c \
+      'socat TCP-LISTEN:8090,bind=127.0.0.1,reuseaddr,fork UNIX-CONNECT:/maya/maya.sock & socat TCP-LISTEN:8091,bind=127.0.0.1,reuseaddr,fork UNIX-CONNECT:/glm53/glm53.sock & socat TCP-LISTEN:8098,bind=127.0.0.1,reuseaddr,fork UNIX-CONNECT:/br/br.sock & socat TCP-LISTEN:8097,bind=127.0.0.1,reuseaddr,fork UNIX-CONNECT:/mail/mail.sock & exec socat TCP-LISTEN:8099,bind=127.0.0.1,reuseaddr,fork UNIX-CONNECT:/ws/ws.sock' >/dev/null
+    if [ $DEV = 1 ]; then   # Claude Code's dev model (on the lent GPUs), if it runs one: 127.0.0.1:8092 in the pod
+      podman run -d --pod "$POD" --name dev-modelbr $HARD --read-only --pids-limit 256 -v "$D/model-sock:/m" \
+        localhost/ody-bridge:1 socat TCP-LISTEN:8092,bind=127.0.0.1,reuseaddr,fork UNIX-CONNECT:/m/model.sock >/dev/null
+    fi
+    # shellcheck disable=SC2086
+    podman run -d --pod "$POD" --name "$CN-app" $HARD --cap-add CHOWN,SETUID,SETGID,DAC_OVERRIDE,FOWNER \
+      --pids-limit 4096 --memory 12g $DEV_APP \
+      -v "$DATA:/app/data" -v "$LOGS:/app/logs" -v "$DATA/huggingface:/app/.cache/huggingface" \
+      -v "$HOME/.local/share/glm53/state:/titan-glm53:ro" -v "$WSD/show:/titan-show:ro" -v "$WSD/inbox:/titan-inbox" \
+      -e "TITAN_TEXT_ONLY_ENDPOINTS=${TITAN_TEXT_ONLY_ENDPOINTS-127.0.0.1:8091}" -e PUID=1000 -e PGID=1000 -e "AUTH_ENABLED=$AUTH" -e LOCALHOST_BYPASS=false -e ODYSSEUS_TOOL_APPROVAL_GATE=1 -e ODYSSEUS_CHAT_UPLOAD_MAX_BYTES=4294967296 \
+      -e LLM_HOST=127.0.0.1 -e "ALLOWED_ORIGINS=$ORIGINS" \
+      -e SEARXNG_INSTANCE=http://127.0.0.1:8080 -e CHROMADB_HOST=127.0.0.1 -e CHROMADB_PORT=8000 \
+      -e DATABASE_URL=sqlite:///./data/app.db -e ODYSSEUS_INPROCESS_POLLERS=1 -e ODYSSEUS_INPROCESS_TASKS=1 \
+      -e "ODYSSEUS_FIXED_TOOLS=$FIXED_TOOLS" -e "ODYSSEUS_EXTRACT_IDLE_S=$EXTRACT_IDLE_S" \
+      "$IMG" $APP_CMD >/dev/null
+    fi
+
+    br_wait
+    [ -S "$MS/maya.sock" ] || [ -S "$GS/glm53.sock" ] \
+      || echo "odysseus: no model running - start one in another terminal ('safe-run h3img auto', 'safe-run qwen4 serve', 'safe-run glm53 serve' or 'safe-run maya start')"
+    echo "odysseus: open http://$BIND:$PORT   (Ctrl+C here stops everything)"
+    echo "  first time, in Settings:  endpoint (OpenAI-compatible)  http://127.0.0.1:8090/v1   (Maya)"
+    echo "                            endpoint (OpenAI-compatible)  http://127.0.0.1:8091/v1   (vLLM: glm53 or qwen4)"
+    echo "                            MCP server 'workspace' (Streamable HTTP)  http://127.0.0.1:8099/mcp"
+    echo "                            MCP server 'browser'   (Streamable HTTP)  http://127.0.0.1:8098/mcp"
+    echo "                            MCP server 'mail'      (Streamable HTTP)  http://127.0.0.1:8097/mcp"
+    echo "  the agent's site list: $NOAG/no-agent.txt"
+    echo "  the chats' files: $WORKROOT/<env>     (odysseus ws lists them)"
+    podman logs -f "$CN-app" ;;
+
+  update)
+    [ -d "$SRC/.git" ] || die "no source at $SRC"
+    git -C "$SRC" fetch -q origin main
+    git -C "$SRC" checkout -q -- .                                     # patches off: a clean comparison
+    OLD=$(git -C "$SRC" rev-parse HEAD); NEW=$(git -C "$SRC" rev-parse origin/main)
+    if [ "$OLD" = "$NEW" ]; then patch_src; echo "odysseus: already at the newest main ($NEW)"; exit 0; fi
+    echo "== commits since yours";  git -C "$SRC" log --oneline "$OLD..$NEW" | head -60
+    echo "== files changed";        git -C "$SRC" diff --stat "$OLD" "$NEW" | tail -30
+    echo "== dependency/image changes"
+    git -C "$SRC" diff "$OLD" "$NEW" -- 'requirements*.txt' pyproject.toml Dockerfile docker/ docker-compose.yml
+    echo "== added lines touching the network, shells, downloads or eval (read these)"
+    git -C "$SRC" diff "$OLD" "$NEW" -- '*.py' '*.js' '*.html' '*.sh' | grep -E '^\+[^+]' \
+      | grep -E 'https?://|subprocess|os\.system|urlopen|httpx\.|requests\.|socket\.|eval\(|exec\(|telemetry|analytics' \
+      | head -80 || true
+    printf 'Switch to %s and rebuild? [y/N] ' "$NEW"; read -r a
+    case "$a" in y|Y) ;; *) patch_src; echo "odysseus: unchanged"; exit 0 ;; esac
+    git -C "$SRC" -c advice.detachedHead=false checkout -q "$NEW"
+    patch_src
+    build_img ;;
+
+  rebuild)
+    patch_src
+    build_img ;;
+
+  stop)
+    podman pod stop -t 10 "$POD" >/dev/null 2>&1 || true
+    [ -e "$NGX/nginx.pid" ] && kill "$(cat "$NGX/nginx.pid")" 2>/dev/null || true
+    # only this instance's helpers (matched by their socket paths), never the other instance's
+    pkill -f "$SHARE/ws_mcp.py $WSS/ws.sock" 2>/dev/null || true
+    pkill -f "$SHARE/mail_mcp.py $MLS/mail.sock" 2>/dev/null || true
+    pkill -f "$SHARE/gate.py $GASK/ask.sock" 2>/dev/null || true
+    br_stop
+    echo "odysseus: stopped" ;;
+
+  recreate)
+    podman pod rm -f "$POD" >/dev/null 2>&1 || true
+    echo "odysseus: pod removed; 'odysseus start' creates it fresh (your data, chats and environments stay)" ;;
+
+  ws)
+    python3 - "$WSD/state" "$WORKROOT" <<'PY'
+import json, os, sys, time
+state, work = sys.argv[1], sys.argv[2]
+rows = []
+for fn in sorted(os.listdir(state)) if os.path.isdir(state) else []:
+    if not fn.endswith(".json"):
+        continue
+    env = fn[:-5]
+    st = json.load(open(os.path.join(state, fn)))
+    d = os.path.join(work, env)
+    size = sum(os.path.getsize(os.path.join(r, f)) for r, _, fs in os.walk(d) for f in fs) if os.path.isdir(d) else 0
+    rows.append((st.get("last_used", 0), env, size, os.path.exists(os.path.join(d, ".keep")), len(st.get("installs", []))))
+print(f"{'environment':16} {'last used':17} {'files':>10} {'installs':>8}  keep")
+for last, env, size, keep, inst in sorted(rows, reverse=True):
+    print(f"{env:16} {time.strftime('%Y-%m-%d %H:%M', time.localtime(last)):17} {size/1e6:9.1f}M {inst:8}  {'yes' if keep else ''}")
+PY
+    ;;
+
+  browser)
+    podman image exists "$BR_IMG" || die "the browser image isn't built: run 'odysseus build'"
+    case "${2:-}" in
+      login)
+        url=${3:-https://github.com/login}
+        case "$url" in http://*|https://*) ;; *) die "give a full http(s) address" ;; esac
+        [ -n "${WAYLAND_DISPLAY:-}" ] && [ -S "${XDG_RUNTIME_DIR:-/nonexistent}/$WAYLAND_DISPLAY" ] \
+          || die "run this from your desktop session (needs WAYLAND_DISPLAY)"
+        running=0; podman container exists ody-browser && running=1
+        br_stop
+        echo "odysseus: the agent's browser opens as a window (same profile). Sign in, then CLOSE the window."
+        br_run ody-browser-login --rm -v "$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY:/run/wl/wayland-0" \
+          -e XDG_RUNTIME_DIR=/run/wl -e WAYLAND_DISPLAY=wayland-0 -- login "$url" || true
+        if [ $running = 1 ]; then br_start; echo "odysseus: agent browser running again (with the new logins)"; fi ;;
+      check)
+        [ -S "$BRS/view.sock" ] || die "the agent's browser isn't running (start Odysseus first)"
+        curl -s --max-time 150 --unix-socket "$BRS/view.sock" http://x/selftest | python3 -c '
+import json, sys
+r = json.load(sys.stdin)
+names = {"chromium_sandbox": "Chromium sandbox on", "ublock_lite": "uBlock Origin Lite loaded",
+         "normal_browser_id": "no automation flag, normal browser ID",
+         "public_site": "public site (example.com) loads", "blocked_localhost": "localhost blocked",
+         "blocked_titan_lan": "LAN (192.168.1.1) blocked", "blocked_metadata_ip": "link-local (169.254...) blocked"}
+bad = 0
+for k, label in names.items():
+    v = r.get(k); good = v is True or v == "ok"
+    bad += not good
+    mark = "ok  " if good else "FAIL"
+    print("  " + mark + "  " + label + ("" if good else "   (" + str(v) + ")"))
+print("odysseus: browser check " + ("passed" if not bad else f"FAILED ({bad})"))
+sys.exit(1 if bad else 0)' ;;
+      reset)
+        printf 'Delete the agent browser profile (all its logins and cookies)? [y/N] '; read -r a
+        case "$a" in y|Y) br_stop; rm -rf "$BRP"; mkdir -p "$BRP"; chmod 700 "$BRP"; echo "odysseus: profile deleted" ;;
+          *) echo "odysseus: unchanged" ;; esac ;;
+      *) die "usage: odysseus browser login [URL] | check | reset" ;;
+    esac ;;
+
+  *) die "usage: odysseus build | init | start | stop | update | rebuild | ws | recreate | browser" ;;
+esac

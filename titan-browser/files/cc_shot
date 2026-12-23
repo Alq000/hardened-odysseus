@@ -1,0 +1,14 @@
+#!/bin/sh
+# shot URL FILE.png [WIDTHxHEIGHT]   - a screenshot with headless Chromium (default 1440x900), e.g.
+#   shot http://dev:7101/ /work/evidence/2026-12-22-dial/home.png
+# For clicking/typing first, use agent-browser (agent-browser --help; executable already set).
+[ $# -ge 2 ] || { sed -n '2,4p' "$0" | sed 's/^# //'; exit 2; }
+url=$1; out=$2; size=${3:-1440x900}
+case "$size" in *x*) ;; *) echo "size must be WIDTHxHEIGHT"; exit 2 ;; esac
+mkdir -p "$(dirname "$out")"
+prof=$(mktemp -d)
+chromium --headless=new --no-sandbox --disable-gpu --hide-scrollbars --user-data-dir="$prof" \
+  --proxy-server="http://10.89.77.2:3128" --proxy-bypass-list="dev;10.89.77.20;localhost;127.0.0.1" \
+  --window-size="$(echo "$size" | tr x ,)" --virtual-time-budget=8000 --screenshot="$out" "$url" >/dev/null 2>&1
+rc=$?; rm -rf "$prof"
+[ -s "$out" ] && echo "saved $out" || { echo "shot: no screenshot (chromium exit $rc)"; exit 1; }

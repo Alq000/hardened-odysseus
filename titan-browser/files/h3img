@@ -1,0 +1,1135 @@
+#!/usr/bin/env bash
+# h3img: pictures and video on titan's two RTX 3090s with ComfyUI, rootless Podman: Qwen-Image-2.1 (default
+# picture engine, with its prompt enhancer and editing), MiniMax H3 base (pictures, video with sound), H3-Image.
+#
+#   h3img build     clone ComfyUI at the pinned release and build the image                (needs network, ~10 min)
+#   h3img fetch [SET]  download model files, verified by SHA-256, licence shown first: h3image (H3-Image, 46 GiB),
+#                   qwen21 (Qwen-Image-2.1 + prompt enhancer, 27 GiB), h3 (H3 base: images + video, 47 GiB), all
+#   h3img smoke     one small render through every model and graph (GLM stopped): safe-run h3img smoke
+#   h3img engine-set qwen|h3|h3fast    which model makes the pictures (default qwen; 'eval' compares them)
+#   h3img llm-set glm53|qwen4          which language model 'auto' runs between picture jobs (default glm53)
+#   h3img auto      run glm53 as usual and render Odysseus' picture jobs in between:  safe-run h3img auto
+#   h3img serve     start the image server by hand; run it as:  safe-run h3img serve   (Ctrl-C stops it)
+#   h3img gen "a prompt" [--ar 16:9] [--mp 16] [--size WxH] [--seed N] [--single] [-o FILE]   (second terminal)
+#   h3img bench     speed test: both GPUs vs one, 4 MP and 16 MP (needs 'h3img serve' running)
+#   h3img refine-test IMAGE [PROMPT]   try the automatic detail-repair pass on IMAGE at two strengths
+#                   (GLM stopped): safe-run h3img refine-test ~/Pictures/h3img/bench-8-single-4096x4096.png
+#   h3img refine-set 0.35|0.5|off      use that strength for every picture 'auto' makes (default: off)
+#   h3img text-test IMAGE [PROMPT]     fix misspelled requested text and remove gibberish in IMAGE (GLM stopped)
+#   h3img text-set on|off              text repairs in every picture 'auto' makes (default: on)
+#   h3img face-set on|off              face repairs in every picture 'auto' makes (default: on)
+#   h3img eval      test set: 6 scenes raw from each engine and through the full pipeline, plus one video - runs
+#                   like 'auto' (GLM included) and stops when done:  GLM53_VISION=1 safe-run h3img eval
+#   h3img bench-parallel   batches of 4 pictures: one server on both GPUs vs one server per GPU. Decides whether
+#                   'auto' renders jobs of 2+ pictures in parallel. Run alone (GLM stopped): safe-run h3img bench-parallel
+#   h3img done      finish now: stop the image server and bring glm53 back
+#   h3img stop      stop the server (glm53 is NOT brought back)
+# Video (jobs come from Odysseus' ws_video_* tools and render in 'auto' like pictures; h3vid.py):
+#   h3img fetch video  the video models: SAM 3.1, Wan 2.1 encoders, SCAIL-2, Bernini-R, SeedVR2 7B, H3 Ref2VA, DMAD, LVFace
+#   h3img vcheck    every video graph checked against the server (nodes, inputs, model files); renders nothing
+#   h3img remember NAME JOB C2   remember a person found by 'vrun cast' (e.g. you: NAME = me); replace jobs then find
+#                   them by face in any video, wherever they are and however they move
+#   h3img vrun KIND ...   run one video job from this terminal (GLM stopped), e.g.
+#                   safe-run h3img vrun cast ~/Videos/test-clip.mp4        (people and shots found)
+#                   safe-run h3img vrun replace ~/Videos/test-clip.mp4 CAT.png "the man in the black hoodie"
+#                   (also: swap VIDEO "instruction" [REF.png] | upscale VIDEO [2k|4k] | picedit IMAGE "instruction"
+#                    | story REF.png - see 'h3img vrun' for all arguments)
+#
+# auto (use it instead of 'safe-run glm53 serve'): glm53 runs as normal. When GLM in Odysseus calls ws_make_images
+# (after you approve, or with its Auto switch on), the job is queued; once glm53 has been idle for 30 s
+# (H3IMG_AUTO_IDLE), auto stops it, starts the image server, renders every queued job into ~/Pictures/h3img/<job>/
+# and the chat's workspace (images/<job>/), stops the image server and starts glm53 again with the same settings.
+# Ctrl-C (or safe-run's heat stop) ends both.
+#
+# serve, swapping with glm53 (both use the two 3090s):
+#   * If glm53 is running, 'serve' first waits until it has been idle for 2 minutes (no request running or queued,
+#     no tokens produced), so a long agent task is not cut off; then stops it. 'serve --now' skips the wait.
+#   * When no image job has run for 10 minutes, after 'h3img done', or if the image server crashes, it stops and glm53
+#     starts again in the same terminal, with the same settings as before (vision on/off),
+#     under the same safe-run. Ctrl-C, 'h3img stop' or safe-run's heat stop end everything; glm53 is NOT restarted.
+#   * H3IMG_GLM_IDLE=seconds (default 120) and H3IMG_RETURN_AFTER=minutes (default 10, 0 = never) change the timings.
+#
+# Both GPUs (default): the diffusion model has GPU 1 to itself (not the hot-core card); the text encoder and the VAE
+# run on GPU 0. H3IMG_SPLIT=0 (or gen --single) keeps everything on GPU 1.
+#
+# Security
+#   * The server container has NO network (--network none). It is reached only through a socket file,
+#     ~/.local/share/h3img/sock/h3img.sock, written by a tiny socat container in the same pod.
+#   * All capabilities dropped, no-new-privileges, read-only root filesystem. Models mounted read-only; it can write
+#     only its output folder, its own state folder and a kernel cache.
+#   * ComfyUI runs with --offline, custom nodes disabled, the assets scanner off, listening on 127.0.0.1 in the pod.
+#   * Only `build` and `fetch` use the network: build pulls python:3.12-slim, PyTorch from download.pytorch.org and
+#     ComfyUI's pinned requirements from PyPI; fetch downloads from Hugging Face in plain GET requests, no token.
+set -euo pipefail
+
+COMFY_TAG=v0.47.3
+COMFY_COMMIT=e99239bf30d448c613b640a05e352dfe41d3834f     # Comfy-Org/ComfyUI v0.47.3 (2026-12-05), reviewed
+COMFY_REPO=https://github.com/Comfy-Org/ComfyUI.git
+# Custom nodes for the H3 character swap (the openjutsu pipeline), each pinned to a reviewed commit and baked into the
+# image read-only; the server loads ONLY these (--disable-all-custom-nodes + --whitelist-custom-nodes) and still has no
+# network. NAME URL COMMIT per line.
+NODE_PACKS="ComfyUI-MiniMaxH3-Context-Loop https://github.com/ethanfel/ComfyUI-MiniMaxH3-Context-Loop 43afeffcc570beb5f7382593e79e4b211c7e02f6
+ComfyUI-Fantastic-MiniMaxH3-PromptBuilder https://github.com/Adudeguyman/ComfyUI-Fantastic-MiniMaxH3-PromptBuilder 01b6d8d91180c6994840e34312a65febe02cc4f5
+ComfyUI-VideoHelperSuite https://github.com/Kosinkadink/ComfyUI-VideoHelperSuite 115de7a9d9e34410cffb9ecfd268e993b11a50fb
+comfyui-h3-oneclick-swap https://github.com/D3voz/comfyui-h3-oneclick-swap e44a56e92920000e675d14be484aea0d7498d63e"
+APP=$HOME/.local/share/h3img
+SRC=$APP/src
+# MatAnyone 2 (video matting, CVPR 2026; S-Lab License 1.0, non-commercial) - code pinned and baked into the image,
+# weights from the official v1.0.0 release, checked by sha256 and converted to safetensors in a sandbox
+MA2_REPO=https://github.com/pq-yang/MatAnyone2
+MA2_COMMIT=0079197acd6d16a741f71558809c06c586c579e0
+MA2_URL=https://github.com/pq-yang/MatAnyone2/releases/download/v1.0.0/matanyone2.pth
+MA2_PTH_SHA=5e9821e4087231427376b437c85bb6e072b41e582314f06fd524f75bc4af5914
+MA2_ST_SHA=d23c216aeec61bae81f21e99c189c268776b6af559742e476b1d9fc2d677ede3
+MA2=$APP/ma2                                              # build context: the matanyone2 package (exported, no .git)
+NODES=$APP/nodes                                          # build context of the custom nodes (exported, no .git)
+SOCKDIR=$APP/sock
+SOCK=$SOCKDIR/h3img.sock
+SRVOUT=$APP/out                                           # where the server writes (read by the client)
+STATE=$APP/state                                          # ComfyUI user dir, database, temp, input
+JIT=$HOME/.cache/h3img-jit                                # compiled Triton kernels, kept between starts
+SOCK_B=$APP/sock/h3img-b.sock                             # parallel mode: a second server, one per card
+SRVOUT_B=$APP/out-b
+STATE_B=$APP/state-b
+JIT_B=$HOME/.cache/h3img-jit-b
+PARALLEL_FILE=$APP/parallel                               # written by 'h3img bench-parallel': 1 = it was faster
+REFINE_FILE=$APP/refine                                   # 'h3img refine-set': detail-repair strength, or off
+TEXT_FILE=$APP/text                                       # 'h3img text-set': on / off
+TEXTWORK=$APP/textwork                                    # scratch space for the text check
+FACE_FILE=$APP/faces                                      # 'h3img face-set': on / off
+LETTERQ=$APP/letters                                      # pictures whose signs GLM letters once it is back
+REVIEWQ=$APP/review                                       # rendered best-quality jobs waiting for GLM's review
+ENGINE_FILE=$APP/engine                                   # 'h3img engine-set': qwen (default) / h3 / h3fast
+MD=${H3IMG_MODEL_DIR:-$HOME/models/h3img}
+OUT=${H3IMG_OUT:-$HOME/Pictures/h3img}
+GPU=${H3IMG_GPU:-1}                                       # the diffusion model's 3090 (nvidia-smi index); 1 = not the hot-core card
+IMG=localhost/h3img:${COMFY_COMMIT:0:7}-8                 # -2: C compiler for Triton; -3: text check (docTR); -4: all OCR models; -5: face detector; -6: ffmpeg + ONNX Runtime (video); -7: H3 swap custom nodes; -8: MatAnyone 2
+BRIDGE=localhost/ody-bridge:1                             # alpine + socat, already built for Odysseus
+# the text check runs h3text.py in a throwaway container from the same image: no network, read-only, no capabilities
+H3TEXT_CMD=$(printf '["podman","run","--rm","--network","none","--cap-drop","ALL","--security-opt","no-new-privileges","--read-only","--tmpfs","/tmp","-e","HOME=/tmp","-e","H3TEXT_THREADS=16","-v","{WD}:/w","-v","%s/h3text.py:/opt/h3text.py:ro","--entrypoint","python3","%s","/opt/h3text.py"]' "$APP" "$IMG")
+export H3TEXT_CMD H3IMG_TEXTWORK=$TEXTWORK
+# the video helper (h3vid_tool.py) the same way: no network, read-only; it sees only the job's work folder (/w) and,
+# read-only, the face-identity model
+mkdir -p "$MD/faceid"
+H3VID_CMD=$(printf '["podman","run","--rm","--network","none","--cap-drop","ALL","--security-opt","no-new-privileges","--read-only","--tmpfs","/tmp","-e","HOME=/tmp","-e","H3VID_THREADS=16","-v","{WD}:/w","-v","%s/faceid:/faceid:ro","-v","%s/h3vid_tool.py:/opt/h3vid_tool.py:ro","--entrypoint","python3","%s","/opt/h3vid_tool.py"]' "$MD" "$APP" "$IMG")
+H3VID_GPU_CMD=$(printf '["podman","run","--rm","--network","none","--cap-drop","ALL","--security-opt","no-new-privileges","--read-only","--tmpfs","/tmp","-e","HOME=/tmp","-e","H3VID_THREADS=16","--device","nvidia.com/gpu=all","-e","CUDA_DEVICE_ORDER=PCI_BUS_ID","-e","CUDA_VISIBLE_DEVICES=1","-v","{WD}:/w","-v","%s/matting:/matting:ro","-v","%s/h3vid_tool.py:/opt/h3vid_tool.py:ro","--entrypoint","python3","%s","/opt/h3vid_tool.py"]' "$MD" "$APP" "$IMG")
+[ -f "$MD/matting/matanyone2.safetensors.verified" ] && export H3VID_GPU_CMD   # matting only once it is set up
+[ -f "$MD/loras/h3/h3remover_comfy.safetensors.verified" ] && export H3VID_REMOVER=1   # clean plates once set up
+export H3VID_CMD
+G53=$HOME/.local/share/glm53
+G53SOCK=$G53/sock/glm53.sock
+LLM_FILE=$APP/llm                                         # 'h3img llm-set': the language model auto runs (glm53 / qwen4)
+LLM=${H3IMG_LLM:-$(cat "$LLM_FILE" 2>/dev/null || echo glm53)}
+case "$LLM" in glm53|qwen4) ;; *) LLM=glm53 ;; esac
+GLM53=$HOME/.local/bin/$LLM                               # (the variable keeps its old name: it is the language model)
+RESUME=$APP/glm53-resume.env                              # how the language model was running, to start it the same way
+DONEFLAG=$APP/return-now
+GLM_IDLE=${H3IMG_GLM_IDLE:-120}
+RETURN_AFTER=${H3IMG_RETURN_AFTER:-10}
+RETURN_S=${H3IMG_RETURN_AFTER_S:-$((RETURN_AFTER * 60))}     # (seconds; for testing)
+[ $((RETURN_S % 60)) = 0 ] && RETURN_TXT="$((RETURN_S / 60)) min" || RETURN_TXT="$RETURN_S s"
+
+die() { printf 'h3img: %s\n' "$*" >&2; exit 1; }
+running_llm() { if podman pod exists qwen4 2>/dev/null; then echo qwen4; else echo glm53; fi; }   # who holds the slot
+use_running_llm() { LLM=$(running_llm); GLM53=$HOME/.local/bin/$LLM; }
+say() { printf '\033[1mh3img:\033[0m %s\n' "$*" >&2; }
+gpus_busy() {   # busy = some GPU has more than H3IMG_GPU_SPARE_MIB (2048) MiB in use. Desktop programs (satty, a browser,
+  # the compositor) hold a few hundred MiB and must not block rendering; GLM, Maya or a game hold many GiB.
+  local used
+  used=$(nvidia-smi --query-gpu=memory.used --format=csv,noheader,nounits 2>/dev/null) || return 0
+  [ -n "$used" ] || return 0                              # can't tell: treat as busy
+  awk -v lim="${H3IMG_GPU_SPARE_MIB:-2048}" '$1 + 0 > lim { b = 1 } END { exit !b }' <<<"$used"
+}
+
+gpu_users() {   # what holds the GPUs (for the message when they stay busy)
+  nvidia-smi --query-gpu=index,memory.used --format=csv,noheader 2>/dev/null | sed 's/^/  GPU /'
+  nvidia-smi --query-compute-apps=pid,process_name,used_memory --format=csv,noheader 2>/dev/null | sed 's/^/  /'
+}
+
+fetch_src() {
+  if [ ! -d "$SRC/.git" ]; then
+    mkdir -p "$APP"; git clone -q --depth 1 --branch "$COMFY_TAG" "$COMFY_REPO" "$SRC"
+  fi
+  if [ "$(git -C "$SRC" rev-parse HEAD 2>/dev/null)" != "$COMFY_COMMIT" ]; then
+    git -C "$SRC" fetch -q --depth 1 origin "$COMFY_COMMIT"
+    git -C "$SRC" -c advice.detachedHead=false checkout -q "$COMFY_COMMIT"
+  fi
+  [ "$(git -C "$SRC" rev-parse HEAD)" = "$COMFY_COMMIT" ] || die "ComfyUI source is not at the reviewed commit"
+  [ -z "$(git -C "$SRC" status --porcelain)" ] || die "ComfyUI source tree has local changes: $SRC"
+}
+
+fetch_nodes() {   # the pinned custom-node commits, exported (no .git) into $NODES, plus titan's own small node
+  local name url commit d
+  rm -rf "$NODES.new"; mkdir -p "$NODES.new" "$APP/nodes-git"
+  while read -r name url commit; do
+    d=$APP/nodes-git/$name
+    [ -d "$d/.git" ] || git clone -q --no-checkout "$url" "$d"
+    git -C "$d" cat-file -e "$commit^{commit}" 2>/dev/null || git -C "$d" fetch -q origin "$commit"
+    git -C "$d" archive --format=tar --prefix="$name/" "$commit" | tar -x -C "$NODES.new"
+    [ -f "$NODES.new/$name/__init__.py" ] || die "custom node $name: export failed"
+    printf '%s %s\n' "$name" "$commit" >> "$NODES.new/PINNED.txt"
+  done <<<"$NODE_PACKS"
+  mkdir -p "$NODES.new/titan_growmask"
+  install -m 644 "$APP/titan_nodes/titan_growmask/__init__.py" "$NODES.new/titan_growmask/__init__.py"
+  rm -rf "$NODES"; mv "$NODES.new" "$NODES"
+}
+
+fetch_ma2() {   # the pinned MatAnyone 2 code: only its python package and licence (no demos, no downloaders run)
+  local d=$APP/ma2-git
+  [ -d "$d/.git" ] || git clone -q --no-checkout "$MA2_REPO" "$d"
+  git -C "$d" cat-file -e "$MA2_COMMIT^{commit}" 2>/dev/null || git -C "$d" fetch -q origin "$MA2_COMMIT"
+  rm -rf "$MA2.new"; mkdir -p "$MA2.new"
+  git -C "$d" archive --format=tar "$MA2_COMMIT" matanyone2 LICENSE.txt | tar -x -C "$MA2.new"
+  [ -f "$MA2.new/matanyone2/inference/inference_core.py" ] || die "MatAnyone 2: export failed"
+  printf '%s %s\n' "$MA2_REPO" "$MA2_COMMIT" > "$MA2.new/PINNED.txt"
+  rm -rf "$MA2"; mv "$MA2.new" "$MA2"
+}
+
+build() {
+  fetch_src
+  fetch_nodes
+  fetch_ma2
+  [ -f "$APP/h3img.Containerfile" ] || die "missing $APP/h3img.Containerfile (reinstall)"
+  printf '.git\n' > "$APP/h3img.ignore"
+  say "building $IMG (PyTorch cu130 + ComfyUI $COMFY_TAG requirements; several GiB of downloads)"
+  podman build --pull=missing --ignorefile "$APP/h3img.ignore" --build-context "nodes=$NODES" --build-context "ma2=$MA2" \
+    -f "$APP/h3img.Containerfile" -t "$IMG" "$SRC"
+  say "image ready: $IMG"
+}
+
+licence_ok() {   # SET: shows the licence summary once and asks for 'accept'
+  local set=$1 f="$MD/.licence-accepted-$1"
+  [ "$set" = h3image ] && f=$MD/.licence-accepted
+  [ -f "$f" ] && return 0
+  case $set in
+    h3image|h3) cat >&2 <<'EOF'
+MiniMax H3 / H3-Image weights come under MiniMax's Community License Agreements (not open-source licences).
+The main points (the full text is saved next to the models as LICENSE-MiniMax-H3*.txt):
+  * Granted only OUTSIDE its "Excluded Territories": the European Union, the United Kingdom, the Republic of Korea
+    and the United States of America.
+  * Commercial products need written permission above a revenue threshold and must show "MiniMax H3".
+  * The weights and their outputs may not be used to improve any other AI model.
+  * Acceptable Use Policy: among others no military use, no impersonation without consent, and no unlabeled
+    machine-generated content published as if it were real.
+  * MiniMax claims no rights over what you generate. Using the model counts as accepting the agreement.
+EOF
+    ;;
+    sam31) cat >&2 <<'EOF'
+SAM 3.1 (Meta) comes under Meta's own "SAM License" - not an OSI open-source licence. Read it before accepting:
+it is saved next to the models as LICENSE-SAM.txt (and shown at huggingface.co/Comfy-Org/sam3.1).
+EOF
+    ;;
+    lvface) cat >&2 <<'EOF'
+LVFace (ByteDance): the CODE is MIT, but the model WEIGHTS are for NON-COMMERCIAL RESEARCH PURPOSES ONLY
+(the project's README: "The models downloaded from our repo follow the above license policy (which is for
+non-commercial research purposes only)"). It only tells people apart on titan; nothing leaves the machine.
+EOF
+    ;;
+    qwen21) cat >&2 <<'EOF'
+Qwen-Image-2.1 comes under the Qwen Research License Agreement (not an open-source licence).
+The main points (the full text is saved next to the models as LICENSE-Qwen-Image-2.1.txt):
+  * Use only for NON-COMMERCIAL purposes, which the licence defines as "research or evaluation purposes only".
+    Commercial use needs a separate licence from Alibaba. Judge for yourself whether your use fits.
+  * Worldwide; export-control laws apply. Chinese law, courts of Hangzhou.
+  * Using it or its outputs to train a distributed AI model requires saying "Built with Qwen".
+  * Breaking the terms ends the licence; you would have to delete the model.
+EOF
+    ;;
+  esac
+  if [ "${H3IMG_ACCEPT_LICENSE:-}" != 1 ]; then
+    read -r -p "Type 'accept' to accept it and download: " a </dev/tty
+    [ "$a" = accept ] || die "not accepted - nothing downloaded"
+  fi
+  mkdir -p "$MD"; date -u +%FT%TZ > "$f"
+}
+
+fetch() {   # [h3image | qwen21 | h3 | all | video | one video set]: verified, resumable downloads
+  [ -f "$APP/h3img_fetch.py" ] || die "missing $APP/h3img_fetch.py (reinstall)"
+  local sets=${1:-all} s
+  [ "$sets" = all ] && sets="h3image qwen21 h3"
+  [ "$sets" = video ] && sets="sam31 wan21 wanx scail2 bernini seedvr2 h3ref dmad lvface"
+  for s in $sets; do
+    if [ "$s" = matting ]; then fetch_matting; continue; fi
+    if [ "$s" = h3remover ]; then fetch_h3remover; continue; fi
+    case $s in
+      h3image|qwen21|h3|sam31|lvface) licence_ok "$s" ;;
+      h3ref|dmad) licence_ok h3 ;;                     # the same MiniMax H3 licence (DMAD: a derivative under it)
+      wan21|wanx) say "$s: Apache-2.0 (Wan 2.1 / lightx2v)" ;;
+      scail2) say "scail2: MIT (zai-org/SCAIL-2)" ;;
+      bernini|seedvr2) say "$s: Apache-2.0 (ByteDance)" ;;
+      *) die "usage: h3img fetch [h3image | qwen21 | h3 | all | video | sam31 | wan21 | wanx | scail2 | bernini | seedvr2 | h3ref | dmad | lvface | matting | h3remover]" ;;
+    esac
+    python3 -I "$APP/h3img_fetch.py" "$MD" "$s" || die "download of $s failed - run the same command again to resume"
+  done
+}
+
+fetch_h3remover() {   # H3Remover LoRA (video object removal on H3 Ref2VA): pinned download, then converted offline
+  # from its diffusers/PEFT layout (separate to_q/to_k/to_v) to ComfyUI's fused qkv_proj - exactly, as one rank-48
+  # LoRA per block (down = [A_q; A_k; A_v], up = block-diagonal B), so ComfyUI's own LoRA loader applies it
+  local d=$MD/loras/h3
+  licence_ok h3
+  python3 -I "$APP/h3img_fetch.py" "$MD" h3remover || die "download of h3remover failed - run the same command again to resume"
+  [ -f "$d/h3remover_comfy.safetensors.verified" ] && [ "$d/h3remover_comfy.safetensors.verified" -nt "$d/h3remover_peft.safetensors" ] \
+    && { say "h3remover: converted and verified"; return 0; }
+  podman run --rm --network none --cap-drop ALL --security-opt no-new-privileges --read-only --tmpfs /tmp \
+    -e HOME=/tmp -v "$d:/m" --entrypoint python3 "$IMG" -I -c '
+import hashlib, re, torch
+from safetensors.torch import load_file, save_file
+src = load_file("/m/h3remover_peft.safetensors")
+assert len(src) == 400, f"expected 400 LoRA tensors, got {len(src)}"
+pat = re.compile(r"^transformer_blocks\.(\d+)\.attn\.(to_q|to_k|to_v|to_out\.0)\.lora_([AB])(?:\.default)?\.weight$")
+t = {}
+for k, v in src.items():
+    m = pat.match(k)
+    assert m, f"unexpected tensor name {k}"
+    assert torch.isfinite(v).all(), f"non-finite values in {k}"
+    t[(int(m.group(1)), m.group(2), m.group(3))] = v.float()
+assert sorted({b for b, _, _ in t}) == list(range(50)), "expected blocks 0..49"
+out = {}
+for b in range(50):
+    A = [t[(b, n, "A")] for n in ("to_q", "to_k", "to_v")]
+    B = [t[(b, n, "B")] for n in ("to_q", "to_k", "to_v")]
+    assert all(a.shape[0] == 16 for a in A) and all(x.shape[1] == 16 for x in B), "rank must be 16"
+    inner = B[0].shape[0]
+    assert all(x.shape[0] == inner for x in B) and len({a.shape[1] for a in A}) == 1
+    up = torch.zeros(3 * inner, 48)
+    for i in range(3):
+        up[i * inner:(i + 1) * inner, i * 16:(i + 1) * 16] = B[i]
+    p = f"blocks.{b}.attn."
+    out[p + "qkv_proj.lora_down.weight"] = torch.cat(A, 0).to(torch.bfloat16).contiguous()
+    out[p + "qkv_proj.lora_up.weight"] = up.to(torch.bfloat16).contiguous()
+    out[p + "qkv_proj.alpha"] = torch.tensor(48.0)          # alpha/rank = 48/48 = 16/16, the adapter scale of 1
+    out[p + "out_proj.lora_down.weight"] = t[(b, "to_out.0", "A")].to(torch.bfloat16).contiguous()
+    out[p + "out_proj.lora_up.weight"] = t[(b, "to_out.0", "B")].to(torch.bfloat16).contiguous()
+    out[p + "out_proj.alpha"] = torch.tensor(16.0)
+    # the fused delta equals the three separate deltas stacked (what diffusers applies to to_q/to_k/to_v)
+    fused = up @ torch.cat(A, 0)
+    sep = torch.cat([B[i] @ A[i] for i in range(3)], 0)
+    assert torch.allclose(fused, sep, atol=1e-6), f"block {b}: fused LoRA differs"
+save_file(out, "/m/h3remover_comfy.safetensors.part", metadata={"source": "chenkangjie1123/H3Remover@02eb73f h3remover.safetensors (PEFT) -> ComfyUI fused qkv"})
+print(hashlib.sha256(open("/m/h3remover_comfy.safetensors.part", "rb").read()).hexdigest())' > "$d/h3remover-convert.out" \
+    || die "h3remover: conversion failed"
+  mv "$d/h3remover_comfy.safetensors.part" "$d/h3remover_comfy.safetensors"
+  tail -n1 "$d/h3remover-convert.out" > "$d/h3remover_comfy.safetensors.verified"
+  say "h3remover: converted for ComfyUI (sha256 $(tail -n1 "$d/h3remover-convert.out"))"
+}
+
+fetch_matting() {   # MatAnyone 2 weights: official release file, sha256-pinned, converted to safetensors offline
+  local d=$MD/matting
+  [ -f "$d/matanyone2.safetensors.verified" ] && { say "matting: present and verified"; return 0; }
+  say "matting: MatAnyone 2 (pq-yang/MatAnyone2, NTU S-Lab License 1.0 - non-commercial use only)"
+  mkdir -p "$d"
+  if ! printf '%s  %s\n' "$MA2_PTH_SHA" "$d/matanyone2.pth" | sha256sum -c --status 2>/dev/null; then
+    curl -fL --proto '=https' --tlsv1.2 --retry 3 -o "$d/matanyone2.pth.part" "$MA2_URL" || die "matting: download failed"
+    printf '%s  %s\n' "$MA2_PTH_SHA" "$d/matanyone2.pth.part" | sha256sum -c --status \
+      || { rm -f "$d/matanyone2.pth.part"; die "matting: the downloaded file does not match the pinned sha256 - not used"; }
+    mv "$d/matanyone2.pth.part" "$d/matanyone2.pth"
+  fi
+  # the .pth is a pickle: open it ONLY with torch's weights-only loader (plain tensors, nothing executable), in a
+  # sandbox with no network, and write safetensors - the only format the matting step ever reads
+  podman run --rm --network none --cap-drop ALL --security-opt no-new-privileges --read-only --tmpfs /tmp \
+    -e HOME=/tmp -v "$d:/m" --entrypoint python3 "$IMG" -I -c '
+import hashlib, torch
+from safetensors.torch import save_file, load_file
+sd = torch.load("/m/matanyone2.pth", map_location="cpu", weights_only=True)
+assert isinstance(sd, dict) and len(sd) == 562 and all(torch.is_tensor(v) for v in sd.values()), "unexpected content"
+sd = {k: v.contiguous() for k, v in sd.items()}
+save_file(sd, "/m/matanyone2.safetensors.part", metadata={"source": "github.com/pq-yang/MatAnyone2 v1.0.0 matanyone2.pth"})
+b = load_file("/m/matanyone2.safetensors.part")
+assert set(b) == set(sd) and all(torch.equal(b[k], sd[k]) for k in sd), "round trip differs"
+print(hashlib.sha256(open("/m/matanyone2.safetensors.part", "rb").read()).hexdigest())' > "$d/convert.out" \
+    || die "matting: conversion failed"
+  # the result must be byte-identical to the conversion made independently when this pipeline was written
+  [ "$(tail -n1 "$d/convert.out")" = "$MA2_ST_SHA" ] || die "matting: converted file sha256 $(tail -n1 "$d/convert.out") != $MA2_ST_SHA"
+  mv "$d/matanyone2.safetensors.part" "$d/matanyone2.safetensors"
+  echo "$MA2_ST_SHA" > "$d/matanyone2.safetensors.verified"
+  say "matting: verified (official sha256 $MA2_PTH_SHA, safetensors $MA2_ST_SHA)"
+}
+
+stop() {
+  local p
+  for p in h3img h3img-b; do
+    podman pod kill "$p" >/dev/null 2>&1 || true
+    podman pod rm -f "$p" >/dev/null 2>&1 || true
+  done
+  rm -f "$SOCK" "$SOCK_B"
+}
+
+metrics() {   # prints "running waiting tokens" from glm53's vLLM, or fails
+  curl -sf --max-time 5 --unix-socket "$G53SOCK" http://x/metrics 2>/dev/null | awk '
+    /^vllm:num_requests_running[{ ]/ { r += $NF; hr = 1 }
+    /^vllm:num_requests_waiting[{ ]/ { w += $NF; hw = 1 }
+    /^vllm:(generation|prompt)_tokens_total[{ ]/ { t += $NF; ht = 1 }
+    END { if (!(hr && hw && ht)) exit 1; printf "%d %d %.0f\n", r, w, t }'
+}
+
+wait_glm_idle() {   # until glm53 has done nothing for GLM_IDLE seconds
+  local quiet_since now m r w t last_t="" fails=0
+  quiet_since=$(date +%s)
+  say "waiting until $LLM has been idle for $GLM_IDLE s, so nothing is cut off (h3img serve --now skips this)"
+  while [ -S "$G53SOCK" ]; do
+    now=$(date +%s)
+    if m=$(metrics); then
+      fails=0; read -r r w t <<<"$m"
+      if [ "$r" -gt 0 ] || [ "$w" -gt 0 ] || { [ -n "$last_t" ] && [ "$t" != "$last_t" ]; }; then quiet_since=$now; fi
+      last_t=$t
+      printf '\r  %s: %s running, %s queued, idle for %3d / %d s ' "$LLM" "$r" "$w" $((now - quiet_since)) "$GLM_IDLE" >&2
+      [ $((now - quiet_since)) -ge "$GLM_IDLE" ] && { printf '\n' >&2; return 0; }
+    else
+      fails=$((fails + 1))
+      printf '\r  %s is not answering yet (still starting?) %3d s ' "$LLM" $((fails * 3)) >&2
+      [ "$fails" -ge 20 ] && { printf '\n' >&2; say "$LLM has not answered for 60 s - it is not serving anything"; return 0; }
+    fi
+    sleep 3
+  done
+  printf '\n' >&2; say "$LLM stopped by itself"
+}
+
+save_resume() {   # remember how glm53 was started, from the running 'glm53 serve' process
+  local pid k v line
+  pid=$(pgrep -o -u "$(id -u)" -f "/$LLM serve\$" || true)
+  printf 'export H3IMG_RESUME_LLM=%q\n' "$LLM" > "$RESUME.tmp"
+  if [ -n "$pid" ] && [ -r "/proc/$pid/environ" ]; then
+    while IFS= read -r -d '' line; do
+      k=${line%%=*}; v=${line#*=}
+      [[ $k =~ ^(GLM53_[A-Z0-9_]+|QWEN4_[A-Z0-9_]+|EXL3_[A-Z0-9_]+|VLLM_[A-Z0-9_]+|GPU_MEMORY_UTILIZATION|MAX_MODEL_LEN|MAX_NUM_BATCHED_TOKENS|KV_CACHE_MEMORY_BYTES|CPU_OFFLOAD_GB|PREFIX_CACHING|HYBRID_MAIN_CPUS|OMP_NUM_THREADS)$ ]] || continue
+      printf 'export %s=%q\n' "$k" "$v" >> "$RESUME.tmp"
+    done < "/proc/$pid/environ"
+  else
+    say "note: could not find the '$LLM serve' process; $LLM will come back with vision as it was and default settings"
+  fi
+  # the vision switch as the running server actually has it
+  if [ -f "$G53/state/vision" ]; then
+    [ "$LLM" = qwen4 ] && printf 'export QWEN4_VISION=%q\n' "$(cat "$G53/state/vision")" >> "$RESUME.tmp" \
+                       || printf 'export GLM53_VISION=%q\n' "$(cat "$G53/state/vision")" >> "$RESUME.tmp"
+  fi
+  mv -f "$RESUME.tmp" "$RESUME"
+}
+
+gpus_free_wait() {
+  local i=0
+  while gpus_busy; do
+    i=$((i + 1))
+    if [ "$i" -ge 30 ]; then echo "GPU memory still in use:" >&2; gpu_users >&2; return 1; fi
+    sleep 2
+  done
+}
+
+start_server() {   # NAME SOCKFILE GPUS OUTDIR STATEDIR JITDIR: one ComfyUI, no network, reached through SOCKFILE
+  local name=$1 sname=$2 gpus=$3 out=$4 st=$5 jit=$6 ML
+  ML=$(ulimit -Hl); [ "$ML" = unlimited ] && ML=-1 || ML=$((ML * 1024))
+  mkdir -p "$SOCKDIR" "$out" "$st/user" "$st/input" "$st/temp" "$st/previews" "$jit/triton" "$jit/home"
+  chmod 700 "$SOCKDIR"
+  podman pod create --name "$name" --network none --shm-size 8g >/dev/null
+  # PCI_BUS_ID order = the same GPU numbering as nvidia-smi; the first GPU listed becomes cuda:0 inside.
+  podman run -d --pod "$name" --name "$name-comfy" \
+    --device nvidia.com/gpu=all -e CUDA_DEVICE_ORDER=PCI_BUS_ID -e "CUDA_VISIBLE_DEVICES=$gpus" \
+    --cap-drop ALL --security-opt no-new-privileges --read-only \
+    --ulimit memlock="$ML:$ML" \
+    -e HOME=/cache/home -e XDG_CACHE_HOME=/cache/home -e TRITON_CACHE_DIR=/cache/triton \
+    -e HF_HUB_OFFLINE=1 -e TRANSFORMERS_OFFLINE=1 -e DO_NOT_TRACK=1 \
+    -v "$MD:/models:ro" -v "$out:/out" -v "$st:/state" \
+    -v "$jit/triton:/cache/triton" -v "$jit/home:/cache/home" \
+    "$IMG" \
+    --listen 127.0.0.1 --port 8188 --offline --disable-auto-launch --disable-assets \
+    --disable-all-custom-nodes --whitelist-custom-nodes $(cut -d' ' -f1 <<<"$NODE_PACKS") titan_growmask \
+    --models-directory /models --output-directory /out --input-directory /state/input \
+    --temp-directory /state/temp --previews-directory /state/previews --user-directory /state/user \
+    --database-url sqlite:////state/user/comfyui.db >/dev/null
+  podman run -d --pod "$name" --name "$name-sock" --read-only --cap-drop ALL --security-opt no-new-privileges \
+    -v "$SOCKDIR:/sock" "$BRIDGE" \
+    socat "UNIX-LISTEN:/sock/$sname,fork,mode=600" TCP:127.0.0.1:8188 >/dev/null
+}
+
+start_pod() {   # split mode: one server on both GPUs (diffusion model on GPU $GPU, text encoder + VAE on $OTHER)
+  stop
+  start_server h3img h3img.sock "$GPU,$OTHER" "$SRVOUT" "$STATE" "$JIT"
+}
+
+start_pods_dual() {   # parallel mode: one server per GPU, each with all three models
+  stop
+  start_server h3img h3img.sock "$GPU" "$SRVOUT" "$STATE" "$JIT"
+  start_server h3img-b h3img-b.sock "$OTHER" "$SRVOUT_B" "$STATE_B" "$JIT_B"
+}
+
+wait_ready() {   # SOCK CONTAINER [seconds]: 0 when the server answers, 1 if it died or the time ran out
+  local t0; t0=$(date +%s)
+  while [ $(( $(date +%s) - t0 )) -lt "${3:-600}" ]; do
+    python3 -I "$APP/h3img_client.py" ready "$1" 2>/dev/null && return 0
+    [ "$(podman inspect -f '{{.State.Running}}' "$2" 2>/dev/null)" = true ] || return 1
+    sleep 2 & wait $! || true
+  done
+  return 1
+}
+
+face_on() {   # H3IMG_FACES=on/off overrides the saved setting; on unless switched off
+  [ "${H3IMG_FACES:-$(head -n1 "$FACE_FILE" 2>/dev/null || true)}" != off ]
+}
+
+engine() { local e; e=${H3IMG_ENGINE:-$(head -n1 "$ENGINE_FILE" 2>/dev/null || true)}; echo "${e:-qwen}"; }
+reviews_waiting() { compgen -G "$REVIEWQ/*.json" >/dev/null; }
+
+review_now() {   # GLM chooses among the candidates and inspects the chosen pictures; jobs go back to the queue
+  say "GLM is reviewing the new pictures (choosing, inspecting, writing sign text)"
+  mkdir -p "$TEXTWORK/jobs"
+  python3 -I "$APP/h3img_client.py" review "$G53SOCK" "$REVIEWQ" "$QUEUE" "$TEXTWORK/jobs" || say "review failed (see above)"
+}
+
+glm_up() { [ -S "$G53SOCK" ] && curl -sf --max-time 5 --unix-socket "$G53SOCK" -o /dev/null http://x/v1/models; }
+letters_waiting() { compgen -G "${1:-$LETTERQ}/*.json" >/dev/null; }
+
+letter_now() {   # [QUEUEDIR]: GLM writes the text of the queued signs (GLM must be answering)
+  say "GLM is lettering the signs of the new pictures"
+  python3 -I "$APP/h3img_client.py" letters "$G53SOCK" "${1:-$LETTERQ}" "$TEXTWORK" || say "lettering failed (see above)"
+}
+
+text_on() {   # H3IMG_TEXT=on/off overrides the saved setting; on unless switched off
+  [ "${H3IMG_TEXT:-$(head -n1 "$TEXT_FILE" 2>/dev/null || true)}" != off ]
+}
+
+refine_strength() {   # prints the detail-repair strength in use, or nothing (H3IMG_REFINE=off/0.3 overrides)
+  local v=${H3IMG_REFINE:-$(head -n1 "$REFINE_FILE" 2>/dev/null || true)}
+  [[ $v =~ ^0?\.[0-9]+$ ]] && printf '%s' "$v"
+  return 0
+}
+
+parallel_on() {   # H3IMG_PARALLEL=1/0 forces it; otherwise only if 'h3img bench-parallel' found it faster
+  case "${H3IMG_PARALLEL:-}" in 1) return 0 ;; 0) return 1 ;; esac
+  [ "$(head -c1 "$PARALLEL_FILE" 2>/dev/null)" = 1 ]
+}
+
+preflight() {
+  podman image exists "$IMG" || die "build first: h3img build"
+  for f in diffusion_models/minimax_h3_image_pruned_int8_convrot.safetensors \
+           text_encoders/qwen3vl_32b_minimax_h3_int8_convrot.safetensors vae/minimax_h3_image_vae_fp16.safetensors; do
+    [ -f "$MD/$f.verified" ] || die "model files missing or not verified - run: h3img fetch"
+  done
+  podman image exists "$BRIDGE" || die "missing $BRIDGE (it is built by Odysseus' setup)"
+  [ "$(nvidia-smi -L | wc -l)" -ge 2 ] || die "both 3090s must be visible"
+  case "$GPU" in 0) OTHER=1 ;; 1) OTHER=0 ;; *) die "H3IMG_GPU must be 0 or 1" ;; esac
+}
+
+auto_alive() {
+  local pid
+  pid=$(cat "$APP/auto.pid" 2>/dev/null) || return 1
+  [ -n "$pid" ] && [ "$pid" != "$$" ] && tr '\0' ' ' 2>/dev/null < "/proc/$pid/cmdline" | grep -q 'h3img auto'
+}
+
+serve() {
+  local now_flag=${1:-}
+  auto_alive && die "'h3img auto' is running and does the swapping itself - pictures come from Odysseus (ws_make_images)"
+  preflight
+
+  rm -f "$DONEFLAG"
+  if [ -S "$G53SOCK" ]; then
+    use_running_llm
+    [ -x "$GLM53" ] || die "$LLM is running but $GLM53 is missing"
+    [ "$now_flag" = --now ] || wait_glm_idle
+    save_resume
+    say "stopping $LLM (it comes back when the images are done)"
+    "$GLM53" stop || true
+    gpus_free_wait || die "the GPUs are still busy 60 s after stopping $LLM"
+  else
+    rm -f "$RESUME"
+  fi
+  gpus_busy && die "a GPU is in use (Maya? Steam?). Stop that first."
+
+  start_pod
+
+  LP=""
+  trap 'say "stopping"; kill "$LP" 2>/dev/null; stop; [ -f "$RESUME" ] && say "$LLM was NOT restarted (start it with: safe-run $LLM serve)"; exit 0' INT TERM
+  podman logs -f h3img-comfy & LP=$!
+  say "starting: diffusion model on GPU $GPU, text encoder + VAE on GPU $OTHER. The first image also loads the models."
+  [ -f "$RESUME" ] && [ "$RETURN_S" != 0 ] && \
+    say "$LLM comes back after $RETURN_TXT without image jobs, or with: h3img done"
+
+  local ready=0 last_active now b
+  last_active=$(date +%s)
+  while [ "$(podman inspect -f '{{.State.Running}}' h3img-comfy 2>/dev/null)" = true ]; do
+    sleep 5 & wait $! || true        # (a plain sleep would hold off Ctrl-C until it ends)
+    now=$(date +%s)
+    b=2; python3 -I "$APP/h3img_client.py" busy "$SOCK" 2>/dev/null && b=0 || b=$?
+    if [ "$ready" = 0 ]; then
+      [ "$b" != 2 ] && { ready=1; last_active=$now; say "server ready"; }
+      continue
+    fi
+    [ "$b" = 0 ] && last_active=$now
+    if [ "$b" = 1 ]; then
+      if [ -f "$DONEFLAG" ]; then back_to_glm "h3img done"; fi
+      if [ -f "$RESUME" ] && [ "$RETURN_S" != 0 ] && [ $((now - last_active)) -ge "$RETURN_S" ]; then
+        back_to_glm "no image jobs for $RETURN_TXT"
+      fi
+    fi
+  done
+  # the server ended by itself (crash, or 'h3img stop' from another terminal, which removes the resume file)
+  [ -f "$RESUME" ] && back_to_glm "the image server exited"
+  kill "$LP" 2>/dev/null || true
+  say "server exited"; stop
+  return 0
+}
+
+back_to_glm() {
+  say "$1: stopping the image server"
+  trap - INT TERM
+  kill "$LP" 2>/dev/null || true
+  stop; rm -f "$DONEFLAG"
+  if [ ! -f "$RESUME" ]; then say "no language model was running before, so none is started"; exit 0; fi
+  set -a; . "$RESUME"; set +a
+  rm -f "$RESUME"
+  case "${H3IMG_RESUME_LLM:-glm53}" in glm53|qwen4) LLM=${H3IMG_RESUME_LLM:-glm53} ;; *) LLM=glm53 ;; esac
+  GLM53=$HOME/.local/bin/$LLM
+  gpus_free_wait || die "the GPUs are still busy 60 s after stopping the image server; start $LLM yourself"
+  say "starting $LLM again with its previous settings"
+  exec "$GLM53" serve
+}
+
+done_cmd() {
+  [ -S "$SOCK" ] || die "the image server is not running"
+  touch "$DONEFLAG"
+  say "ok - the image server stops when its current job (if any) is finished; the language model then starts in its terminal"
+}
+
+# ---- auto: GLM normally, the image model only while Odysseus' queued picture jobs render
+QUEUE=$APP/queue
+RUNQ=$APP/running
+DONEQ=$APP/done
+AUTO_IDLE=${H3IMG_AUTO_IDLE:-30}
+
+jobs_waiting() { compgen -G "$QUEUE/*.json" >/dev/null; }
+
+start_glm() {
+  say "starting $LLM"
+  "$GLM53" serve & GP=$!
+}
+
+render_jobs() {
+  local f n heavy socks="" outs="" ins="" lp sp rs tx fc
+  n=$(python3 -I -c 'import json,os,sys
+def n(j):
+    if j.get("videos"): return len(j["videos"])
+    if j.get("vjob"): return 1
+    k = len(j.get("images") or [])
+    return k * (int(j.get("candidates") or os.environ.get("H3IMG_CANDIDATES") or 1) if j.get("mode", "best") == "best" and j.get("stage", "render") == "render" and j.get("pipeline") == 2 else 1)
+js = [json.load(open(f)) for f in sys.argv[1:]]
+heavy = any(j.get("videos") or j.get("vjob") or j.get("engine") == "h3" for j in js)
+print(sum(n(j) for j in js), int(heavy))' "$QUEUE"/*.json 2>/dev/null || echo 1 0)
+  heavy=${n#* }; n=${n% *}
+  [ "$(engine)" = h3 ] && heavy=1
+  LP=""
+  if [ "$n" -ge 2 ] && [ "$heavy" = 0 ] && parallel_on; then   # H3 base / video: too big for one card each
+    say "$n pictures: one image server per GPU, in parallel"
+    start_pods_dual
+    podman logs -f h3img-comfy & LP="$!"
+    podman logs -f h3img-b-comfy & LP="$LP $!"
+    wait_ready "$SOCK" h3img-comfy && { socks=$SOCK; outs=$SRVOUT; ins=$STATE/input; }
+    if wait_ready "$SOCK_B" h3img-b-comfy; then
+      socks=${socks:+$socks,}$SOCK_B; outs=${outs:+$outs,}$SRVOUT_B; ins=${ins:+$ins,}$STATE_B/input
+    fi
+    sp=0                                          # each server has one GPU
+  else
+    say "$n picture(s): one image server across both GPUs"
+    start_pod
+    podman logs -f h3img-comfy & LP="$!"
+    wait_ready "$SOCK" h3img-comfy && { socks=$SOCK; outs=$SRVOUT; ins=$STATE/input; }
+    sp=${H3IMG_SPLIT:-1}
+  fi
+  rm -f "$KNOCK"; knock_start
+  local rc paused=0
+  while [ "$paused" = 0 ] && jobs_waiting; do
+    for f in "$QUEUE"/*.json; do
+      [ -f "$f" ] || continue
+      mv -f "$f" "$RUNQ/"; f=$RUNQ/${f##*/}
+      rc=0
+      if [ -n "$socks" ]; then
+        rs=$(refine_strength); tx=off; text_on && tx=on; fc=off; face_on && fc=on
+        mkdir -p "$TEXTWORK" "$LETTERQ" "$REVIEWQ"
+        H3IMG_SPLIT=$sp H3IMG_REFINE=$rs H3IMG_INPUTS=$ins H3IMG_TEXT=$tx H3IMG_FACES=$fc H3IMG_LETTERQ=$LETTERQ \
+          H3IMG_REVIEWQ=$REVIEWQ H3IMG_ENGINE=$(engine) \
+          python3 -I "$APP/h3img_client.py" job "$socks" "$OUT" "$outs" "$f" || rc=$?
+        if [ "$rc" = 3 ]; then                    # a video job stopped for a chat message: back in the queue
+          mv -f "$f" "$QUEUE/"; paused=1
+          say "paused ${f##*/} for the chat - it continues once GLM has been idle again"
+          break
+        fi
+        [ "$rc" = 0 ] || say "job ${f##*/} failed"
+      else
+        python3 -I "$APP/h3img_client.py" fail "-" "$OUT" "-" "$f" "the image server did not start"
+      fi
+      mv -f "$f" "$DONEQ/"
+    done
+  done
+  for lp in $LP; do kill "$lp" 2>/dev/null || true; done
+  LP=""
+  stop
+  knock_stop
+}
+
+CASTQ=$APP/castq                                          # 'who is in this video' jobs: CPU only, GLM keeps running
+cast_now() {
+  local f
+  for f in "$CASTQ"/*.json; do
+    [ -f "$f" ] || continue
+    say "finding the shots and people of a video (${f##*/}; CPU only, GLM stays up)"
+    python3 -I "$APP/h3img_client.py" job - "$OUT" - "$f" || say "job ${f##*/} failed"
+    mv -f "$f" "$DONEQ/"
+  done
+}
+KNOCK=$APP/knock                                          # a chat message arrived while a video was rendering
+LATER=$APP/later                                          # video jobs scheduled for tonight
+KP=""
+knock_start() {   # stand in for GLM on its socket while it is stopped (h3vid.py knock): chats get "busy, retry"
+  knock_stop
+  mkdir -p "$(dirname "$G53SOCK")"
+  python3 -I "$APP/h3vid.py" knock "$G53SOCK" "$KNOCK" & KP=$!
+}
+knock_stop() {
+  if [ -n "${KP:-}" ]; then kill "$KP" 2>/dev/null || true; wait "$KP" 2>/dev/null || true; KP=""; fi
+  [ -S "$G53SOCK" ] && ! glm_up && rm -f "$G53SOCK"
+  return 0
+}
+
+auto_exit() {
+  trap - INT TERM
+  say "stopping"
+  if [ -n "${GP:-}" ] && kill -0 "$GP" 2>/dev/null; then "$GLM53" stop >/dev/null 2>&1 || true; wait "$GP" 2>/dev/null || true; fi
+  local lp; for lp in ${LP:-}; do kill "$lp" 2>/dev/null; done
+  stop
+  knock_stop
+  rm -f "$APP/auto.pid"
+  exit 0
+}
+
+auto() {
+  local quiet_since now m r w t last_t rc
+  preflight
+  [ -x "$GLM53" ] || die "missing $GLM53"
+  mkdir -p "$APP" "$QUEUE" "$RUNQ" "$DONEQ" "$REVIEWQ" "$LETTERQ" "$LATER" "$CASTQ"
+  auto_alive && die "h3img auto is already running"
+  if [ -S "$G53SOCK" ] && curl -s --max-time 5 --unix-socket "$G53SOCK" -o /dev/null http://x/v1/models; then
+    die "$(running_llm) is already running - stop it (Ctrl-C in its terminal), then: safe-run h3img auto"
+  fi
+  [ -S "$SOCK" ] && die "the image server is running - stop it first: h3img stop"
+  [ -n "${SAFE_RUN:-}" ] || say "note: not under safe-run - recommended: safe-run h3img auto"
+  for f in "$RUNQ"/*.json; do [ -f "$f" ] && mv -f "$f" "$QUEUE/"; done     # interrupted last time: again
+  echo $$ > "$APP/auto.pid"
+  GP=""; LP=""; CRASHES=""
+  trap auto_exit INT TERM
+  say "$LLM runs normally ('h3img llm-set' picks glm53 or qwen4); picture jobs from Odysseus render once it has been idle for $AUTO_IDLE s"
+  while true; do
+    start_glm
+    quiet_since=""; last_t=""
+    while kill -0 "$GP" 2>/dev/null; do
+      sleep 5 & wait $! || true
+      python3 -I "$APP/h3vid.py" due "$LATER" "$QUEUE" || true
+      if compgen -G "$CASTQ/*.json" >/dev/null; then cast_now; fi
+      if reviews_waiting && glm_up; then review_now; fi
+      if letters_waiting && glm_up; then letter_now; fi
+      if [ "${H3IMG_EXIT_WHEN_DONE:-}" = 1 ] && ! jobs_waiting && ! reviews_waiting && ! letters_waiting \
+         && ! compgen -G "$RUNQ/*.json" >/dev/null; then
+        say "all queued work is done"; auto_exit
+      fi
+      if ! jobs_waiting; then quiet_since=""; continue; fi
+      now=$(date +%s)
+      if [ -z "$quiet_since" ]; then
+        quiet_since=$now; say "picture job queued - rendering once $LLM has been idle for $AUTO_IDLE s"
+      fi
+      if m=$(metrics); then
+        read -r r w t <<<"$m"
+        if [ "$r" -gt 0 ] || [ "$w" -gt 0 ] || { [ -n "$last_t" ] && [ "$t" != "$last_t" ]; }; then quiet_since=$now; fi
+        last_t=$t
+      else
+        quiet_since=$now                         # not answering (still starting?): don't count as idle
+      fi
+      [ $((now - quiet_since)) -ge "$AUTO_IDLE" ] && break
+    done
+    if ! kill -0 "$GP" 2>/dev/null; then
+      rc=0; wait "$GP" || rc=$?; GP=""
+      now=$(date +%s); CRASHES="$CRASHES $now"
+      local recent=0 c; for c in $CRASHES; do [ $((now - c)) -lt 1800 ] && recent=$((recent + 1)); done
+      if [ "$recent" -gt 3 ]; then
+        say "$LLM stopped by itself $recent times in 30 minutes - giving up (send the log above)"; auto_exit
+      fi
+      say "$LLM stopped by itself (crash $recent of at most 3 in 30 min) - starting it again"
+      # The crashes seen so far (GPU workers hanging on the first long prompt, vision mode) point at VRAM; smaller
+      # prefill chunks need less of it. Only after a crash, only if you didn't choose a size yourself.
+      if [ -z "${MAX_NUM_BATCHED_TOKENS:-}" ]; then
+        export MAX_NUM_BATCHED_TOKENS=4096
+        say "using smaller prefill chunks (4096 tokens) for the rest of this session - prompts read a bit slower"
+      fi
+      gpus_free_wait || { say "the GPUs are still busy - stopping"; auto_exit; }
+      continue
+    fi
+    if glm_up; then        # GLM writes the enhanced prompts while it is still running (seconds, not minutes)
+      # first prove GLM's thinking is limited and its answers come back clean - otherwise stop now, before hours of
+      # rendering and reviewing are spent on a GLM that thinks without end
+      python3 -I "$APP/h3img_client.py" glmcheck "$G53SOCK" - - \
+        || { say "GLM check failed (see above) - nothing was rendered; send this output"; auto_exit; }
+      python3 -I "$APP/h3img_client.py" enhance "$G53SOCK" "$QUEUE" - || say "prompt enhancing failed (see above)"
+      python3 -I "$APP/h3vid.py" plan "$G53SOCK" "$QUEUE" || say "video planning failed (see above)"
+    fi
+    say "$LLM is idle: stopping it to render the pictures"
+    "$GLM53" stop >/dev/null 2>&1 || true
+    wait "$GP" 2>/dev/null || true; GP=""
+    gpus_free_wait || { say "the GPUs are still busy 60 s after stopping $LLM - stopping"; auto_exit; }
+    render_jobs
+    gpus_free_wait || { say "the GPUs are still busy 60 s after the image server stopped - stopping"; auto_exit; }
+  done
+}
+
+bench_batch() {   # SOCKS SRVOUTS N WxH SPLIT -> prints seconds (progress goes to the terminal)
+  local out
+  out=$(H3IMG_SPLIT=$5 python3 -I "$APP/h3img_client.py" batch "$1" "$2" "$3" "$4" | tee /dev/stderr | tail -1) \
+    || return 1
+  [[ $out =~ ^[0-9]+(\.[0-9]+)?$ ]] || return 1
+  printf '%s' "$out"
+}
+
+bench_parallel() {
+  local n=${H3IMG_BENCH_N:-4} s4 s16 d4 d16 verdict
+  auto_alive && die "stop 'h3img auto' first (Ctrl-C in its terminal), then: safe-run h3img bench-parallel"
+  preflight
+  if [ -S "$G53SOCK" ] && curl -s --max-time 5 --unix-socket "$G53SOCK" -o /dev/null http://x/v1/models; then
+    die "$(running_llm) is running - stop it first"
+  fi
+  gpus_busy && die "a GPU is in use - stop that first"
+  trap 'say "stopping"; stop; exit 1' INT TERM
+  say "1/2 split mode (one server on both GPUs): warming up, then $n pictures at 4 MP and $n at 16 MP"
+  start_pod
+  wait_ready "$SOCK" h3img-comfy || { stop; die "the image server did not start"; }
+  bench_batch "$SOCK" "$SRVOUT" 1 2048x2048 1 >/dev/null || { stop; die "warm-up failed"; }
+  s4=$(bench_batch "$SOCK" "$SRVOUT" "$n" 2048x2048 1) || { stop; die "split mode failed at 4 MP"; }
+  s16=$(bench_batch "$SOCK" "$SRVOUT" "$n" 4096x4096 1) || { stop; die "split mode failed at 16 MP"; }
+  stop; gpus_free_wait || die "the GPUs are still busy"
+  say "2/2 parallel mode (one server per GPU): warming up, then the same pictures"
+  start_pods_dual
+  wait_ready "$SOCK" h3img-comfy && wait_ready "$SOCK_B" h3img-b-comfy || { stop; die "an image server did not start"; }
+  bench_batch "$SOCK,$SOCK_B" "$SRVOUT,$SRVOUT_B" 2 2048x2048 0 >/dev/null || { stop; die "warm-up failed"; }
+  d4=$(bench_batch "$SOCK,$SOCK_B" "$SRVOUT,$SRVOUT_B" "$n" 2048x2048 0) || { stop; die "parallel mode failed at 4 MP"; }
+  d16=$(bench_batch "$SOCK,$SOCK_B" "$SRVOUT,$SRVOUT_B" "$n" 4096x4096 0) || { stop; die "parallel mode failed at 16 MP"; }
+  stop
+  trap - INT TERM
+  verdict=$(python3 -I -c '
+import sys
+n, s4, s16, d4, d16 = int(sys.argv[1]), *map(float, sys.argv[2:])
+print(f"  {n} pictures   split (both GPUs, one server)   parallel (one server per GPU)")
+print(f"  4 MP        {s4:6.1f} s  ({s4 / n:5.1f} s each)       {d4:6.1f} s  ({d4 / n:5.1f} s each)")
+print(f"  16 MP       {s16:6.1f} s  ({s16 / n:5.1f} s each)       {d16:6.1f} s  ({d16 / n:5.1f} s each)")
+win = (d4 + d16) <= 0.9 * (s4 + s16)
+saved = (1 - (d4 + d16) / (s4 + s16)) * 100
+word = "less" if saved >= 0 else "MORE"
+print(f"  parallel took {abs(saved):.0f}% {word} time in total -> "
+      + ("ON: auto renders jobs of 2+ pictures in parallel" if win else "OFF: auto keeps the split mode (needs 10% or more)"))
+print("RESULT", 1 if win else 0)
+' "$n" "$s4" "$s16" "$d4" "$d16")
+  printf '%s\n' "$verdict" | grep -v '^RESULT'
+  printf '%s split4=%s split16=%s par4=%s par16=%s n=%s %s\n' "$(printf '%s\n' "$verdict" | sed -n 's/^RESULT //p')" \
+    "$s4" "$s16" "$d4" "$d16" "$n" "$(date -u +%FT%TZ)" > "$PARALLEL_FILE"
+  say "saved in $PARALLEL_FILE (H3IMG_PARALLEL=1 or 0 overrides it)"
+}
+
+refine_test() {   # IMAGE [PROMPT]
+  local img=${1:-} prompt=${2:-} st socks outs ins base out
+  [ -f "$img" ] || die "usage: safe-run h3img refine-test PICTURE.png [\"its prompt\"]"
+  auto_alive && die "stop 'h3img auto' first (Ctrl-C in its terminal)"
+  preflight
+  if [ -S "$G53SOCK" ] && curl -s --max-time 5 --unix-socket "$G53SOCK" -o /dev/null http://x/v1/models; then
+    die "$(running_llm) is running - stop it first"
+  fi
+  gpus_busy && die "a GPU is in use - stop that first"
+  trap 'say "stopping"; stop; exit 1' INT TERM
+  if parallel_on; then
+    start_pods_dual
+    wait_ready "$SOCK" h3img-comfy && wait_ready "$SOCK_B" h3img-b-comfy || { stop; die "an image server did not start"; }
+    socks=$SOCK,$SOCK_B; outs=$SRVOUT,$SRVOUT_B; ins=$STATE/input,$STATE_B/input; export H3IMG_SPLIT=0
+  else
+    start_pod
+    wait_ready "$SOCK" h3img-comfy || { stop; die "the image server did not start"; }
+    socks=$SOCK; outs=$SRVOUT; ins=$STATE/input
+  fi
+  base=${img%.png}
+  for st in ${H3IMG_TEST_STRENGTHS:-0.35 0.5}; do
+    out=$base-repaired-$st.png
+    say "detail repair at strength $st -> $out"
+    python3 -I "$APP/h3img_client.py" refine "$socks" "$outs" "$ins" "$img" "$out" "$st" "$prompt" \
+      || { stop; die "the repair pass failed"; }
+  done
+  stop; trap - INT TERM
+  say "compare them zoomed in (faces, ladders, small text) with $img, then: h3img refine-set 0.35 | 0.5 | off"
+}
+
+text_test() {   # IMAGE [PROMPT]
+  local img=${1:-} prompt=${2:-} socks outs ins out
+  [ -f "$img" ] || die "usage: safe-run h3img text-test PICTURE.png [\"its prompt\"]"
+  auto_alive && die "stop 'h3img auto' first (Ctrl-C in its terminal)"
+  preflight
+  if [ -S "$G53SOCK" ] && curl -s --max-time 5 --unix-socket "$G53SOCK" -o /dev/null http://x/v1/models; then
+    die "$(running_llm) is running - stop it first"
+  fi
+  gpus_busy && die "a GPU is in use - stop that first"
+  mkdir -p "$TEXTWORK"
+  say "checking the text reader (OCR) works in the container"
+  python3 -I -c 'import json, os, subprocess, sys
+t = json.loads(os.environ["H3TEXT_CMD"])
+sys.exit(subprocess.call([a.replace("{WD}", sys.argv[1]) for a in t] + ["selftest"]))' "$TEXTWORK" \
+    || die "the OCR selftest failed (see above)"
+  trap 'say "stopping"; stop; exit 1' INT TERM
+  if parallel_on; then
+    start_pods_dual
+    wait_ready "$SOCK" h3img-comfy && wait_ready "$SOCK_B" h3img-b-comfy || { stop; die "an image server did not start"; }
+    socks=$SOCK,$SOCK_B; outs=$SRVOUT,$SRVOUT_B; ins=$STATE/input,$STATE_B/input; export H3IMG_SPLIT=0
+  else
+    start_pod
+    wait_ready "$SOCK" h3img-comfy || { stop; die "the image server did not start"; }
+    socks=$SOCK; outs=$SRVOUT; ins=$STATE/input
+  fi
+  out=${img%.png}-text-fixed.png
+  python3 -I "$APP/h3img_client.py" text "$socks" "$outs" "$ins" "$img" "$out" "$TEXTWORK" "$prompt" \
+    || { stop; die "the text check failed"; }
+  stop; trap - INT TERM
+  say "compare $out with $img (signs, walls), then: h3img text-set on | off"
+}
+
+eval_cmd() {   # queue the test set as ordinary jobs and run 'auto' until all of it is done
+  local stamp
+  auto_alive && die "stop 'h3img auto' first (Ctrl-C in its terminal), then: GLM53_VISION=1 safe-run h3img eval"
+  mkdir -p "$QUEUE" "$RUNQ" "$DONEQ" "$REVIEWQ" "$LETTERQ" "$TEXTWORK"
+  python3 -I -c 'import json, os, subprocess, sys
+t = json.loads(os.environ["H3TEXT_CMD"])
+sys.exit(subprocess.call([a.replace("{WD}", sys.argv[1]) for a in t] + ["selftest"]))' "$TEXTWORK" \
+    || die "the OCR selftest failed (see above)"
+  [ -n "${GLM53_VISION:-}" ] || say "note: GLM53_VISION=1 is not set - GLM cannot look at the pictures, so it cannot choose or inspect them"
+  stamp=$(date +%m%d%H%M)
+  python3 -I "$APP/h3img_client.py" evalq - "$QUEUE" "$stamp" >/dev/null || die "could not queue the test set"
+  say "queued the test set: $OUT/ev$stamp-* (6 scenes raw from qwen and from h3, and through the full pipeline; one video) - this takes hours"
+  H3IMG_EXIT_WHEN_DONE=1 auto
+}
+
+h3swap_ready() {   # the H3 swap's models (openjutsu pipeline) are fetched and verified
+  local f
+  for f in diffusion_models/h3/minimax_h3_ref2va_pruned_int8_convrot.safetensors \
+           loras/h3/minimax_h3_DMAD_4step_full_lora_avg_rank_39_bf16.safetensors \
+           text_encoders/h3/qwen3vl_32b_minimax_h3_int8_convrot.safetensors vae/h3/minimax_h3_video_vae_fp16.safetensors \
+           vae/h3/minimax_h3_audio_vae_fp32.safetensors text_encoders/qwen21/qwen3vl_8b_int8_convrot.safetensors \
+           checkpoints/sam3.1_multiplex_fp16.safetensors; do
+    [ -f "$MD/$f.verified" ] || die "model $f missing or not verified - run: h3img fetch h3 && h3img fetch qwen21 && h3img fetch video"
+  done
+}
+
+video_ready() {   # the video models are fetched and verified
+  local f
+  for f in checkpoints/sam3.1_multiplex_fp16.safetensors text_encoders/umt5_xxl_fp8_e4m3fn_scaled.safetensors \
+           clip_vision/clip_vision_h.safetensors vae/Wan2_1_VAE_bf16.safetensors \
+           diffusion_models/wan2.1_14B_SCAIL_2_int8_convrot.safetensors \
+           diffusion_models/wan2.2_bernini_r_low_noise_int8_convrot.safetensors \
+           diffusion_models/seedvr2_7b_int8_convrot.safetensors faceid/LVFace-L_Glint360K.onnx; do
+    [ -f "$MD/$f.verified" ] || die "video model $f missing or not verified - run: h3img fetch video"
+  done
+}
+
+vcheck_cmd() {   # start the server, check every video graph against it, stop
+  auto_alive && die "stop 'h3img auto' first"
+  preflight; video_ready
+  glm_up && die "$(running_llm) is running - stop it first"
+  gpus_busy && die "a GPU is in use - stop that first"
+  say "checking the video helper (ffmpeg, PyAV, YuNet, LVFace) in its sandbox"
+  mkdir -p "$APP/vwork/selftest"
+  python3 -I -c 'import json, os, subprocess, sys
+t = json.loads(os.environ["H3VID_CMD"])
+sys.exit(subprocess.call([a.replace("{WD}", sys.argv[1]) for a in t] + ["selftest"]))' "$APP/vwork/selftest" \
+    || die "the video helper's selftest failed (see above) - did 'h3img build' run after this update?"
+  trap 'say "stopping"; stop; exit 1' INT TERM
+  start_pod
+  wait_ready "$SOCK" h3img-comfy || { stop; die "the server did not start"; }
+  python3 -I "$APP/h3img_client.py" vcheck "$SOCK" - -; local rc=$?
+  stop; trap - INT TERM
+  [ $rc -eq 0 ] && say "all video graphs check out" || die "some graphs do not fit this server - send the output above"
+}
+
+vrun_cmd() {   # KIND ARGS...: one video job from the terminal (same code as 'auto'), GLM stopped
+  local kind=${1:-} job src ref d td rc
+  auto_alive && die "stop 'h3img auto' first"
+  [ -n "$kind" ] || die "usage: h3img vrun cast VIDEO
+       h3img vrun replace VIDEO PICTURE.png \"who it replaces, in words\" [WHAT] [480p|720p|1080p]
+           WHAT = what the character is when it is not a human: cat, dog, robot... Point at the person neutrally
+           (\"the person on the right holding the tray\") - words about their looks end up on the new character.
+           MiniMax H3 character swap (openjutsu's pipeline): e.g. \"the man in the black hoodie holding the tray\".
+           Only that person is regenerated; everything else stays the source. 720p = 736p (the default).
+       h3img vrun replace-scail VIDEO REFERENCE.png WHAT \"what it looks like\" WHO \"the finished video, described\" [480p|720p] [2k|4k|source|keep|full]...
+           keep = SCAIL-2 generates only around the replaced person and keeps the rest of the original (no blending)
+           full = the full-quality settings (40 steps, cfg 5) instead of the 6-step turbo LoRA; about 6x slower
+           WHAT = one word for the character (cat, man, robot...); WHO = a remembered name (e.g. me - see 'h3img
+           remember'), C2 / C2,C5 from 'vrun cast', or left|right|center|largest|all; the description: 40-150 words
+           as if the character had always been in the video (clothes, what it holds, what it does, setting, light)
+       h3img vrun reblend JOB [diff|outline|raw]   (redo only the blend of a finished replace-scail job: minutes, no
+           new render. diff = keep the result where it differs from the original near the person (default);
+           outline = the person's outline plus the new character; raw = no blending, the model's whole frame)
+       h3img vrun swap VIDEO \"instruction, e.g. Replace the tray in his hands with a clear glass water bottle\" [REFERENCE.png] [480p|720p]
+       h3img vrun upscale VIDEO [2k|4k|FACTOR]
+       h3img vrun picedit IMAGE \"instruction\"
+       h3img vrun story REFERENCE.png    (two 5-second clips of that character, fixed prompts - a quick H3 Ref2VA test)"
+  shift
+  preflight
+  glm_up && die "$(running_llm) is running - stop it first"
+  gpus_busy && die "a GPU is in use - stop that first"
+  td=$HOME/odysseus-work/terminal; mkdir -p "$td/in"         # inputs must sit in a workspace, as for chats
+  put_in() { [ -f "$1" ] || die "no such file: $1"; local b; b=$td/in/$(basename "$1"); [ "$(realpath "$1")" = "$(realpath -m "$b")" ] || cp -f "$1" "$b"; printf '%s' "$b"; }
+  job=$(date +%Y%m%d-%H%M%S)-$(od -An -N3 -tx1 /dev/urandom | tr -d ' \n')
+  case $kind in
+    reblend) job=${1:?JOB}; [[ $job =~ ^[0-9]{8}-[0-9]{6}-[0-9a-f]{6}$ ]] || die "reblend: a job id like 20261210-182647-53d128"
+          [ -f "$APP/vrun/$job.json" ] || die "reblend: no terminal job $job"
+          compgen -G "$APP/vwork/$job/S*/out" >/dev/null || die "reblend: job $job has no rendered frames kept (only replace-scail jobs from v9.5 on keep them)"
+          for sd in "$APP/vwork/$job"/S*/; do rm -rf "$sd/outc" "$sd/alpha"; rm -f "$sd/comp.ok" "$sd/done.json" "$sd/alpha.ok"; done   # the clean plate (plate.ok) is kept
+          JOBJSON=$(python3 -I -c 'import json,sys
+j = json.load(open(sys.argv[1])); m = sys.argv[2]
+if m not in ("diff", "outline", "raw"): sys.exit("reblend: diff (default) | outline | raw")
+j["composite"] = m != "raw"; j["blend"] = "diff" if m == "raw" else m
+print(json.dumps(j))' "$APP/vrun/$job.json" "${2:-diff}") || die "bad arguments" ;;
+    cast) src=$(put_in "${1:?VIDEO}")
+          JOBJSON=$(python3 -I -c 'import json,sys; print(json.dumps({"vjob":"cast","source":sys.argv[1]}))' "$src") ;;
+    replace) h3swap_ready; src=$(put_in "${1:?VIDEO}"); ref=$(put_in "${2:?PICTURE}")
+          JOBJSON=$(python3 -I -c 'import json,sys
+src, ref, role = sys.argv[1:4]
+q, kind = "720p", ""
+for a in sys.argv[4:6]:
+    if a in ("480p", "576p", "720p", "736p", "768p", "1080p"): q = a
+    elif a: kind = a
+if len(role.split()) < 2:
+    sys.exit("say who the character replaces, in words, e.g. \"the person on the right holding the tray\"")
+print(json.dumps({"vjob": "replace", "engine": "h3", "source": src, "quality": q, "kind": kind,
+                  "people": [{"reference": ref, "role": role}]}))' "$src" "$ref" "${3:?WHO_IT_REPLACES}" "${4:-}" "${5:-}") || die "bad arguments" ;;
+    replace-scail) video_ready; src=$(put_in "${1:?VIDEO}"); ref=$(put_in "${2:?REFERENCE}")
+          JOBJSON=$(python3 -I -c 'import json,re,sys
+src, ref, what, desc, who, prompt, q, up = sys.argv[1:9]
+if len(prompt.split()) < 25:
+    sys.exit("the description of the finished video needs 40-150 words (short prompts make SCAIL-2 fail)")
+p = {"reference": ref, "describe": desc, "ref_subject": what}
+if re.fullmatch(r"C[0-9]+(,C[0-9]+)*", who): p["who"] = who
+elif who in ("left", "right", "center", "largest", "all"): p["position"] = who
+else: p["person"] = who.lower()
+j = {"vjob": "replace", "engine": "scail", "source": src, "people": [p], "quality": q or "480p", "prompt": prompt}
+for x in [up] + sys.argv[9:]:
+    if x == "keep": j["inpaint"] = True
+    elif x == "full": j["turbo"] = False
+    elif x: j["upscale"] = x
+print(json.dumps(j))' "$src" "$ref" "${3:?WHAT}" "${4:?LOOKS_LIKE}" "${5:?WHO}" "${6:?DESCRIPTION}" "${7:-480p}" "${8:-}" "${@:9}") || die "bad arguments" ;;
+    swap) video_ready; src=$(put_in "${1:?VIDEO}"); ref=""; [ -n "${3:-}" ] && ref=$(put_in "$3")
+          JOBJSON=$(python3 -I -c 'import json,sys
+j = {"vjob": "swap", "source": sys.argv[1], "instruction": sys.argv[2], "quality": sys.argv[4] or "480p"}
+if sys.argv[3]: j["reference"] = sys.argv[3]
+print(json.dumps(j))' "$src" "${2:?INSTRUCTION}" "$ref" "${4:-480p}") ;;
+    upscale) video_ready; src=$(put_in "${1:?VIDEO}")
+          JOBJSON=$(python3 -I -c 'import json,sys; print(json.dumps({"vjob":"upscale","source":sys.argv[1],"target":sys.argv[2]}))' "$src" "${2:-2k}") ;;
+    scailtest) video_ready; src=$(put_in "${1:?VIDEO}"); ref=$(put_in "${2:?REFERENCE}")
+          JOBJSON=$(python3 -I -c 'import json,sys
+print(json.dumps({"vjob": "scailtest", "source": sys.argv[1], "reference": sys.argv[2], "obj_index": int(sys.argv[3]),
+                  "ref_text": sys.argv[4], "prompt": sys.argv[5], "quality": "480p"}))' "$src" "$ref" "${3:-1}" "${4:-cat}" "${5:-}") ;;
+    picedit) src=$(put_in "${1:?IMAGE}")
+          JOBJSON=$(python3 -I -c 'import json,sys; print(json.dumps({"vjob":"picedit","source":sys.argv[1],"instruction":sys.argv[2]}))' "$src" "${2:?INSTRUCTION}") ;;
+    story) ref=$(put_in "${1:?REFERENCE}")
+          [ -f "$MD/diffusion_models/h3/minimax_h3_ref2va_pruned_int8_convrot.safetensors.verified" ] || die "run: h3img fetch h3ref"
+          JOBJSON=$(python3 -I -c 'import json,sys
+r = sys.argv[1]
+def clip(action):
+    return ("subject_definitions:\n<Subject 1> is the character in <Picture 1>.\nsummary:\n[reference generation] "
+            "The character from <Picture 1> " + action + "\nretention_analysis:\n<Subject 1> (appears in [Shot 1]): "
+            "fully_preserved - the face, hair, body and clothing are retained.\ndetailed_description:\nNatural, "
+            "realistic footage with soft daylight. [Shot 1] <Subject 1> " + action + " The camera holds a medium "
+            "shot at eye level.\noverall_soundscape:\nQuiet room tone, soft footsteps.\nnon_diegetic_music:\nN/A")
+j = {"vjob": "story", "aspect": "16:9", "quality": "768p", "characters": [{"name": "A", "picture": r}],
+     "clips": [{"prompt": clip("walks into a sunny kitchen and looks around, smiling."), "seconds": 5, "characters": ["A"]},
+               {"prompt": clip("picks up a glass of water from the counter and drinks."), "seconds": 5,
+                "characters": ["A"], "continue": True}]}
+print(json.dumps(j))' "$ref") ;;
+    *) die "unknown kind $kind - run 'h3img vrun' for the list" ;;
+  esac
+  d=$APP/vrun; mkdir -p "$d"
+  python3 -I -c 'import json,os,sys,time
+j = json.loads(sys.argv[1]); j.update(id=sys.argv[2], created=time.time(), env="terminal", workdir=sys.argv[3])
+json.dump(j, open(sys.argv[4], "w"))' "$JOBJSON" "$job" "$td" "$d/$job.json"
+  trap 'say "stopping"; stop; exit 1' INT TERM
+  start_pod
+  podman logs -f h3img-comfy & local lp=$!
+  wait_ready "$SOCK" h3img-comfy || { kill $lp 2>/dev/null; stop; die "the server did not start"; }
+  rc=0
+  H3IMG_INPUTS=$STATE/input H3IMG_SPLIT=1 python3 -I "$APP/h3img_client.py" job "$SOCK" "$OUT" "$SRVOUT" "$d/$job.json" || rc=$?
+  kill $lp 2>/dev/null || true
+  stop; trap - INT TERM
+  [ "$rc" = 3 ] && say "stopped by the knock file ($KNOCK) - delete it and run the same job again: it continues"
+  head -n 40 "$OUT/$job/STATUS.txt" 2>/dev/null || true
+  say "job $job: results in $OUT/$job/ (work files: $APP/vwork/$job)"
+}
+
+smoke_cmd() {   # one small render through every graph type (both new model sets must be fetched)
+  local dir=$OUT/smoke-$(date +%m%d%H%M)
+  auto_alive && die "stop 'h3img auto' first"
+  preflight
+  glm_up && die "$(running_llm) is running - stop it first"
+  gpus_busy && die "a GPU is in use - stop that first"
+  trap 'say "stopping"; stop; exit 1' INT TERM
+  start_pod
+  wait_ready "$SOCK" h3img-comfy || { stop; die "the image server did not start"; }
+  python3 -I "$APP/h3img_client.py" smoke "$SOCK" "$SRVOUT" "$STATE/input" "$dir"; local rc=$?
+  stop; trap - INT TERM
+  [ $rc -eq 0 ] && say "smoke test passed: $dir" || die "smoke test failed - send the output above"
+}
+
+text_set() {
+  case "${1:-}" in
+    on|off) printf '%s\n' "$1" > "$TEXT_FILE"; say "text check $1 (for 'auto' jobs)" ;;
+    *) die "usage: h3img text-set on | off   (now: $(text_on && echo on || echo off))" ;;
+  esac
+}
+
+refine_set() {
+  case "${1:-}" in
+    off) printf 'off\n' > "$REFINE_FILE"; say "detail repair off" ;;
+    0.[0-9]*|.[0-9]*) [[ $1 =~ ^0?\.[0-9]+$ ]] || die "strength must be like 0.3"
+                      printf '%s\n' "$1" > "$REFINE_FILE"; say "detail repair on, strength $1 (for 'auto' jobs)" ;;
+    *) die "usage: h3img refine-set 0.35 | 0.5 | off   (now: $(refine_strength || true))" ;;
+  esac
+}
+
+client() {
+  [ -S "$SOCK" ] || die "not running - start it first: safe-run h3img serve"
+  python3 -I "$APP/h3img_client.py" ready "$SOCK" || die "the server is still starting - wait for 'server ready'"
+  python3 -I "$APP/h3img_client.py" "$@"
+}
+
+case "${1:-}" in
+  build) build ;;
+  fetch) fetch "${2:-}" ;;
+  mirror)   # REPO [DIR]: keep a byte-exact copy of a whole Hugging Face model repo (not used by anything here)
+    [ -n "${2:-}" ] || die "usage: h3img mirror OWNER/REPO [DIR]   (default DIR: ~/models/REPO)"
+    python3 -I "$APP/h3img_fetch.py" --mirror "$2" "${3:-$HOME/models/${2##*/}}" || die "mirror stopped - run the same command again to resume" ;;
+  hftoken)   # a Hugging Face READ token for gated model repos, typed hidden, stored private (600), only used by fetch
+    mkdir -p "$HOME/.config/h3img" && chmod 700 "$HOME/.config/h3img"
+    printf 'Hugging Face READ token (input hidden): '; IFS= read -rs tok; echo
+    [[ $tok =~ ^hf_[A-Za-z0-9]{20,}$ ]] || die "that does not look like a Hugging Face token (hf_...) - nothing saved"
+    ( umask 077; printf '%s\n' "$tok" > "$HOME/.config/h3img/hf_token" ); unset tok
+    say "saved to ~/.config/h3img/hf_token (mode 600); used only for gated downloads" ;;
+  serve) serve "${2:-}" ;;
+  auto) auto ;;
+  done) done_cmd ;;
+  stop) rm -f "$RESUME"; stop; say "stopped (the language model is not brought back)" ;;
+  gen) shift; client gen "$SOCK" "$OUT" "$SRVOUT" "$@" ;;
+  bench) client bench "$SOCK" "$OUT" "$SRVOUT" ;;
+  bench-parallel) bench_parallel ;;
+  refine-test) shift; refine_test "$@" ;;
+  refine-set) refine_set "${2:-}" ;;
+  text-test) shift; text_test "$@" ;;
+  text-set) text_set "${2:-}" ;;
+  face-set) case "${2:-}" in on|off) printf '%s\n' "$2" > "$FACE_FILE"; say "face pass ${2} (for 'auto' jobs)" ;;
+            *) die "usage: h3img face-set on | off   (now: $(face_on && echo on || echo off))" ;; esac ;;
+  eval) eval_cmd ;;
+  smoke) smoke_cmd ;;
+  vcheck) vcheck_cmd ;;
+  vrun) shift; vrun_cmd "$@" ;;
+  remember) [ $# -eq 4 ] || die "usage: h3img remember NAME JOB C2[,C5]   (JOB = a 'vrun cast' / ws_video_people job id)"
+            python3 -I "$APP/h3vid.py" remember "$2" "$3" "$4" ;;
+  llm-set) case "${2:-}" in glm53|qwen4) [ -x "$HOME/.local/bin/$2" ] || die "$2 is not installed"
+                                  printf '%s\n' "$2" > "$LLM_FILE"; say "language model for 'auto': $2" ;;
+           *) die "usage: h3img llm-set glm53 | qwen4   (now: $LLM)" ;; esac ;;
+  engine-set) case "${2:-}" in qwen|h3|h3fast) printf '%s\n' "$2" > "$ENGINE_FILE"; say "picture engine: $2" ;;
+              *) die "usage: h3img engine-set qwen | h3 | h3fast   (now: $(engine))" ;; esac ;;
+  *) sed -n '2,36p' "$0" | sed 's/^# \{0,1\}//'; exit 1 ;;
+esac
