@@ -1,0 +1,320 @@
+/usr/local/lib/python3.14/site-packages/pytest_asyncio/plugin.py:306: PytestDeprecationWarning: The configuration option "asyncio_default_fixture_loop_scope" is unset.
+The event loop scope for asynchronous fixtures will default to the fixture scope. Future versions of pytest-asyncio will default the loop scope for asynchronous fixtures to "function" scope. Set the default fixture loop scope explicitly in order to avoid unexpected behavior in the future. Valid fixture loop scopes are: "function", "class", "module", "package", "session". Set it to "fixture-scope" to keep the current behavior.
+
+  warnings.warn(PytestDeprecationWarning(_DEFAULT_FIXTURE_LOOP_SCOPE_UNSET))
+....F....FFFFF..                                                         [100%]
+=================================== FAILURES ===================================
+_________________ test_add_memory_rejects_other_users_session __________________
+
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x7f4168e8b930>
+
+    def test_add_memory_rejects_other_users_session(monkeypatch):
+        memory_manager = MagicMock()
+        session_manager = MagicMock()
+        memory_vector = MagicMock(healthy=True)
+        router = mr.setup_memory_routes(
+            memory_manager=memory_manager,
+            session_manager=session_manager,
+            memory_vector=memory_vector,
+        )
+        add_memory = _route(router, "/api/memory/add", "POST")
+    
+        memory_manager.load.return_value = []
+        memory_manager.find_duplicates.return_value = False
+        session_manager.get_session.return_value = SimpleNamespace(owner="bob", name="Bob session")
+    
+        with pytest.raises(HTTPException) as exc:
+>           asyncio.run(
+                add_memory(
+                    request=_request("alice"),
+                    memory_data=MemoryAddRequest(
+                        text="Alice note",
+                        category="fact",
+                        source="user",
+                        session_id="bob-session",
+                    ),
+                )
+            )
+
+tests/test_memory_routes_session_owner.py:174: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+/usr/local/lib/python3.14/asyncio/runners.py:205: in run
+    return runner.run(main)
+           ^^^^^^^^^^^^^^^^
+/usr/local/lib/python3.14/asyncio/runners.py:128: in run
+    return self._loop.run_until_complete(task)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/usr/local/lib/python3.14/asyncio/base_events.py:720: in run_until_complete
+    return future.result()
+           ^^^^^^^^^^^^^^^
+routes/memory/memory_routes.py:126: in api_add_memory
+    if _ti.from_memory_page(request):   # titan patch 20: written by the user on the memory page
+       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+request = namespace(state=namespace(current_user='alice'), app=namespace(state=namespace(auth_manager=None)))
+
+    def from_memory_page(request):
+        """Only the memory page's own requests may write instructions: its header, a browser session (no API
+        token) and, if the browser sends one, this server's own origin."""
+>       if request.headers.get(UI_HEADER) != "1":
+           ^^^^^^^^^^^^^^^
+E       AttributeError: 'types.SimpleNamespace' object has no attribute 'headers'
+
+src/titan_instructions.py:134: AttributeError
+___________ test_pinned_memory_does_not_inject_every_unrelated_fact ____________
+
+    def test_pinned_memory_does_not_inject_every_unrelated_fact():
+        rows = [
+            {
+                "id": "identity",
+                "text": "User's name is Felix.",
+                "category": "identity",
+                "pinned": True,
+                "timestamp": 3,
+            },
+            {
+                "id": "party",
+                "text": "User is planning a birthday party with sack races.",
+                "category": "fact",
+                "pinned": True,
+                "timestamp": 2,
+            },
+            {
+                "id": "coffee",
+                "text": "User likes dark roast coffee.",
+                "category": "preference",
+                "pinned": True,
+                "timestamp": 1,
+            },
+        ]
+    
+>       preface, _, _ = _processor(rows).build_context_preface(
+            message="Explain how Python decorators work",
+            session=SimpleNamespace(),
+            use_rag=False,
+            use_memory=True,
+        )
+
+tests/test_chat_processor_pinned_memory.py:55: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+src/chat_processor.py:341: in build_context_preface
+    for _grp, _arm in zip(_ti20.split_user_written(self.memory_manager, selected_pinned, owner),
+                          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+src/titan_instructions.py:187: in split_user_written
+    digests = _user_digests(memory_manager)
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+src/titan_instructions.py:165: in _user_digests
+    with open(_upath(memory_manager), encoding="utf-8") as f:
+              ^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+memory_manager = <test_chat_processor_pinned_memory._Memory object at 0x7f4168cf06e0>
+
+    def _upath(memory_manager):
+>       return os.path.join(os.path.dirname(os.path.abspath(memory_manager.memory_file)), "user_memories.json")
+                                                            ^^^^^^^^^^^^^^^^^^^^^^^^^^
+E       AttributeError: '_Memory' object has no attribute 'memory_file'
+
+src/titan_instructions.py:155: AttributeError
+________________ test_relevant_pinned_memory_is_still_injected _________________
+
+    def test_relevant_pinned_memory_is_still_injected():
+        rows = [
+            {
+                "id": "coffee",
+                "text": "User likes dark roast coffee.",
+                "category": "preference",
+                "pinned": True,
+                "timestamp": 1,
+            },
+            {
+                "id": "party",
+                "text": "User is planning a birthday party with sack races.",
+                "category": "fact",
+                "pinned": True,
+                "timestamp": 2,
+            },
+        ]
+    
+>       preface, _, _ = _processor(rows).build_context_preface(
+            message="likes coffee roast",
+            session=SimpleNamespace(),
+            use_rag=False,
+            use_memory=True,
+        )
+
+tests/test_chat_processor_pinned_memory.py:86: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+src/chat_processor.py:341: in build_context_preface
+    for _grp, _arm in zip(_ti20.split_user_written(self.memory_manager, selected_pinned, owner),
+                          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+src/titan_instructions.py:187: in split_user_written
+    digests = _user_digests(memory_manager)
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+src/titan_instructions.py:165: in _user_digests
+    with open(_upath(memory_manager), encoding="utf-8") as f:
+              ^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+memory_manager = <test_chat_processor_pinned_memory._Memory object at 0x7f4168e7c190>
+
+    def _upath(memory_manager):
+>       return os.path.join(os.path.dirname(os.path.abspath(memory_manager.memory_file)), "user_memories.json")
+                                                            ^^^^^^^^^^^^^^^^^^^^^^^^^^
+E       AttributeError: '_Memory' object has no attribute 'memory_file'
+
+src/titan_instructions.py:155: AttributeError
+________________ test_pinned_memory_injection_is_capped_at_five ________________
+
+    def test_pinned_memory_injection_is_capped_at_five():
+        rows = [
+            {
+                "id": f"identity-{idx}",
+                "text": f"User identity fact {idx} email marker.",
+                "category": "identity",
+                "pinned": True,
+                "timestamp": idx,
+            }
+            for idx in range(10)
+        ]
+    
+        processor = _processor(rows)
+>       processor.build_context_preface(
+            message="Who is the user?",
+            session=SimpleNamespace(),
+            use_rag=False,
+            use_memory=True,
+        )
+
+tests/test_chat_processor_pinned_memory.py:111: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+src/chat_processor.py:341: in build_context_preface
+    for _grp, _arm in zip(_ti20.split_user_written(self.memory_manager, selected_pinned, owner),
+                          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+src/titan_instructions.py:187: in split_user_written
+    digests = _user_digests(memory_manager)
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+src/titan_instructions.py:165: in _user_digests
+    with open(_upath(memory_manager), encoding="utf-8") as f:
+              ^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+memory_manager = <test_chat_processor_pinned_memory._Memory object at 0x7f4168e7cb90>
+
+    def _upath(memory_manager):
+>       return os.path.join(os.path.dirname(os.path.abspath(memory_manager.memory_file)), "user_memories.json")
+                                                            ^^^^^^^^^^^^^^^^^^^^^^^^^^
+E       AttributeError: '_Memory' object has no attribute 'memory_file'
+
+src/titan_instructions.py:155: AttributeError
+________ test_pinned_identity_auto_injection_uses_first_five_not_newest ________
+
+    def test_pinned_identity_auto_injection_uses_first_five_not_newest():
+        rows = [
+            {
+                "id": f"identity-{idx}",
+                "text": f"User identity fact {idx} email marker.",
+                "category": "identity",
+                "pinned": True,
+                "timestamp": idx,
+            }
+            for idx in range(10)
+        ]
+    
+        processor = _processor(rows)
+>       processor.build_context_preface(
+            message="Who is the user?",
+            session=SimpleNamespace(),
+            use_rag=False,
+            use_memory=True,
+        )
+
+tests/test_chat_processor_pinned_memory.py:134: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+src/chat_processor.py:341: in build_context_preface
+    for _grp, _arm in zip(_ti20.split_user_written(self.memory_manager, selected_pinned, owner),
+                          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+src/titan_instructions.py:187: in split_user_written
+    digests = _user_digests(memory_manager)
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+src/titan_instructions.py:165: in _user_digests
+    with open(_upath(memory_manager), encoding="utf-8") as f:
+              ^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+memory_manager = <test_chat_processor_pinned_memory._Memory object at 0x7f4168f97d90>
+
+    def _upath(memory_manager):
+>       return os.path.join(os.path.dirname(os.path.abspath(memory_manager.memory_file)), "user_memories.json")
+                                                            ^^^^^^^^^^^^^^^^^^^^^^^^^^
+E       AttributeError: '_Memory' object has no attribute 'memory_file'
+
+src/titan_instructions.py:155: AttributeError
+___ test_total_memory_injection_is_capped_at_five_across_pinned_and_recalled ___
+
+    def test_total_memory_injection_is_capped_at_five_across_pinned_and_recalled():
+        rows = [
+            {
+                "id": f"identity-{idx}",
+                "text": f"User identity fact {idx} email marker.",
+                "category": "identity",
+                "pinned": True,
+                "timestamp": idx,
+            }
+            for idx in range(4)
+        ]
+        rows.extend([
+            {
+                "id": f"coffee-{idx}",
+                "text": f"User likes coffee roast {idx}.",
+                "category": "preference",
+                "pinned": False,
+                "timestamp": idx,
+            }
+            for idx in range(6)
+        ])
+    
+        processor = _processor(rows)
+>       processor.build_context_preface(
+            message="likes coffee roast",
+            session=SimpleNamespace(),
+            use_rag=False,
+            use_memory=True,
+        )
+
+tests/test_chat_processor_pinned_memory.py:170: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+src/chat_processor.py:341: in build_context_preface
+    for _grp, _arm in zip(_ti20.split_user_written(self.memory_manager, selected_pinned, owner),
+                          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+src/titan_instructions.py:187: in split_user_written
+    digests = _user_digests(memory_manager)
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+src/titan_instructions.py:165: in _user_digests
+    with open(_upath(memory_manager), encoding="utf-8") as f:
+              ^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+memory_manager = <test_chat_processor_pinned_memory._Memory object at 0x7f4168f97ed0>
+
+    def _upath(memory_manager):
+>       return os.path.join(os.path.dirname(os.path.abspath(memory_manager.memory_file)), "user_memories.json")
+                                                            ^^^^^^^^^^^^^^^^^^^^^^^^^^
+E       AttributeError: '_Memory' object has no attribute 'memory_file'
+
+src/titan_instructions.py:155: AttributeError
+=============================== warnings summary ===============================
+core/database.py:20
+  /tmp/clean46/core/database.py:20: MovedIn20Warning: The ``declarative_base()`` function is now available as sqlalchemy.orm.declarative_base(). (deprecated since: 2.0) (Background on SQLAlchemy 2.0 at: https://sqlalche.me/e/b8d9)
+    Base = declarative_base()
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+FAILED tests/test_memory_routes_session_owner.py::test_add_memory_rejects_other_users_session
+FAILED tests/test_chat_processor_pinned_memory.py::test_pinned_memory_does_not_inject_every_unrelated_fact
+FAILED tests/test_chat_processor_pinned_memory.py::test_relevant_pinned_memory_is_still_injected
+FAILED tests/test_chat_processor_pinned_memory.py::test_pinned_memory_injection_is_capped_at_five
+FAILED tests/test_chat_processor_pinned_memory.py::test_pinned_identity_auto_injection_uses_first_five_not_newest
+FAILED tests/test_chat_processor_pinned_memory.py::test_total_memory_injection_is_capped_at_five_across_pinned_and_recalled
+6 failed, 10 passed, 1 warning in 1.17s

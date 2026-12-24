@@ -1,0 +1,93 @@
+--- /tmp/odysseus-patches.pre-memfile.py	2026-12-24 05:33:54.169144182 +0000
++++ /work/titan-browser/files/odysseus-patches.py	2026-12-24 05:44:39.621265995 +0000
+@@ -177,6 +177,9 @@
+      tool notes and rule sections follow that set instead of each round's tool retrieval. Before, the "Document
+      rules" section vanished in later rounds (14 of 152 follow-up calls in the qwen4 baseline), so everything
+      after it - with Qwen's template the whole ~10K-token tool block too - was recomputed.
++ 49. The two ODYSSEUS_* settings titan adds (ODYSSEUS_FIXED_TOOLS, ODYSSEUS_EXTRACT_IDLE_S) are listed in the
++     configuration reference (scripts/generate_env_reference.py notes; website/configuration-reference.md regenerated),
++     so the upstream env-reference tests pass.
+ """
+ import pathlib
+ import sys
+@@ -557,7 +560,8 @@
+ def from_memory_page(request):
+     \"\"\"Only the memory page's own requests may write instructions: its header, a browser session (no API
+     token) and, if the browser sends one, this server's own origin.\"\"\"
+-    if request.headers.get(UI_HEADER) != "1":
++    headers = getattr(request, "headers", None)
++    if headers is None or headers.get(UI_HEADER) != "1":     # no headers (internal caller): not the page
+         return False
+     try:
+         from src.auth_helpers import is_delegated_credential
+@@ -565,9 +569,9 @@
+             return False
+     except Exception:
+         return False
+-    origin = request.headers.get("origin")
++    origin = headers.get("origin")
+     if origin:
+-        host = request.headers.get("host", "")
++        host = headers.get("host", "")
+         if origin.split("://", 1)[-1].rstrip("/") != host:
+             return False
+     return True
+@@ -578,7 +582,8 @@
+ # doesn't arm the untrusted-content approval gate. Anything the agent writes or rewrites (new text) doesn't
+ # match and stays untrusted.
+ def _upath(memory_manager):
+-    return os.path.join(os.path.dirname(os.path.abspath(memory_manager.memory_file)), "user_memories.json")
++    f = getattr(memory_manager, "memory_file", None)     # a store without a file: nothing counts as user-written
++    return os.path.join(os.path.dirname(os.path.abspath(f)), "user_memories.json") if f else None
+ 
+ 
+ def _digest(owner, text):
+@@ -587,8 +592,11 @@
+ 
+ 
+ def _user_digests(memory_manager):
++    p = _upath(memory_manager)
++    if not p:
++        return set()
+     try:
+-        with open(_upath(memory_manager), encoding="utf-8") as f:
++        with open(p, encoding="utf-8") as f:
+             data = json.load(f)
+         return set(data) if isinstance(data, list) else set()
+     except (FileNotFoundError, ValueError):
+@@ -596,7 +604,7 @@
+ 
+ 
+ def mark_user_text(memory_manager, text, owner):
+-    if not str(text or "").strip():
++    if not str(text or "").strip() or not _upath(memory_manager):
+         return
+     with _LOCK:
+         digests = _user_digests(memory_manager)
+@@ -1870,4 +1878,26 @@
+ edit("app.py", 'from routes.emoji_routes import setup_emoji_routes\napp.include_router(setup_emoji_routes())\n', 'from routes.emoji_routes import setup_emoji_routes\napp.include_router(setup_emoji_routes())\nfrom routes.titan_workspace_routes import setup_titan_workspace_routes   # titan patch 47\napp.include_router(setup_titan_workspace_routes())\n', "titan patch 47")
+ # ---- titan patch 48: stable system prompt between rounds with a fixed tool set
+ edit("src/agent_loop.py", '    disabled = disabled_tools or set()\n    included = tool_names - disabled\n', "    disabled = disabled_tools or set()\n    included = tool_names - disabled\n    try:   # titan patch 48: a fixed tool set keeps the prompt's tool notes/rules the same in every round\n        from src.turn_contract import _titan_fixed_tool_patterns, _titan_tool_fixed\n        _t48 = _titan_fixed_tool_patterns()\n        if _t48:\n            _t48_known = set(TOOL_SECTIONS) | {t for _ts in _DOMAIN_TOOL_MAP.values() for t in _ts}\n            included = (set(included) | {t for t in _t48_known if _titan_tool_fixed(t, _t48)}) - disabled\n    except ImportError:\n        pass\n", "titan patch 48")
++# ---- titan patch 49: titan's ODYSSEUS_* settings in the configuration reference
++edit("scripts/generate_env_reference.py", 'VARIABLE_NOTES: dict[str, tuple[str, str, str]] = {\n',
++     'VARIABLE_NOTES: dict[str, tuple[str, str, str]] = {\n'
++     '    # -- titan patch 49: settings the titan launcher sets ----------------------\n'
++     '    "ODYSSEUS_FIXED_TOOLS": (\n'
++     '        "Agent loop and tool execution", USER,\n'
++     '        "Comma-separated tool names or patterns that are offered on every agent round instead of the "\n'
++     '        "per-round tool retrieval, so the tool list and the prompt stay the same for the whole turn.",\n'
++     '    ),\n'
++     '    "ODYSSEUS_EXTRACT_IDLE_S": (\n'
++     '        "Memory and skills", USER,\n'
++     '        "Seconds without any streaming chat before background memory extraction runs (default 90), so it "\n'
++     '        "never competes with the next message for the model.",\n'
++     '    ),\n',
++     "titan patch 49")
++import subprocess as _sp49
++_r49 = _sp49.run([sys.executable, "scripts/generate_env_reference.py", "--check"], cwd=SRC, capture_output=True, text=True)
++if _r49.returncode != 0:
++    _sp49.run([sys.executable, "scripts/generate_env_reference.py"], cwd=SRC, check=True, capture_output=True)
++    print("  website/configuration-reference.md: regenerated")
++else:
++    print("  website/configuration-reference.md: already current")
+ print("odysseus-patches: all applied")

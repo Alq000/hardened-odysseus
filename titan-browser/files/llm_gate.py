@@ -14,7 +14,16 @@ CONTROL_SOCK (only the launcher has it; never mounted into Odysseus, the agent o
 Auto-sleep:  after IDLE minutes without requests (and none open - streams count until they end) the gate puts vLLM
              to sleep (LEVEL 1 or 2). A request that arrives while asleep wakes it first (level 2 also reloads the
              weights) and is then forwarded; the caller just sees a slower first token.
-Env: LLM_GATE_IDLE_MIN (0 = off, default 0), LLM_GATE_LEVEL (1|2, default 1), LLM_GATE_STATE (file, optional).
+Cache watch: every LLM_GATE_CACHE_CHECK_MIN minutes (0 = off), when no request has been open for a minute, the gate
+             replays the latest chat request (kept in memory only, never written anywhere) twice as a 16-token,
+             temperature-0 probe: once normally (prefix cache used) and once with a random cache_salt (cache bypassed).
+             On a mismatch it repeats both; if the bypassed answers agree with each other and the cached ones don't,
+             the prefix cache is bad (seen on glm53: cached requests return empty/garbage output until a restart).
+             The gate then drops the cache (POST /reset_prefix_cache), and if that doesn't help, sleeps and wakes
+             vLLM (level 1 drops the KV cache); if it is still bad, /state says cache_bad and every chat request
+             gets a 503 that says so, instead of a silently wrong answer. Control: POST /cache-check runs one now.
+Env: LLM_GATE_IDLE_MIN (0 = off, default 0), LLM_GATE_LEVEL (1|2, default 1), LLM_GATE_STATE (file, optional),
+     LLM_GATE_CACHE_CHECK_MIN (0 = off, default 0).
 """
 import asyncio
 import json
@@ -40,8 +49,12 @@ MAX_BODY = 64 << 20
 REQ_LINE = re.compile(rb"^([A-Z]{3,7}) (\S{1,8192}) HTTP/1\.[01]\r\n")
 
 S = {"asleep": False, "busy": 0, "last": time.monotonic(), "idle_min": float(os.environ.get("LLM_GATE_IDLE_MIN") or 0),
-     "sleeps": 0, "wakes": 0, "last_wake_s": None, "denied": 0, "changing": False}
+     "sleeps": 0, "wakes": 0, "last_wake_s": None, "denied": 0, "changing": False,
+     "cache_min": float(os.environ.get("LLM_GATE_CACHE_CHECK_MIN") or 0), "cache_checks": 0, "cache_mismatches": 0,
+     "cache_repairs": [], "cache_bad": False, "last_check": None, "last_req": None, "checked_since_req": True}
 LOCK = asyncio.Lock()
+POLL_S = float(os.environ.get("LLM_GATE_CACHE_POLL_S") or 30)   # tests shorten it
+IDLE_BEFORE_CHECK_S = float(os.environ.get("LLM_GATE_CACHE_IDLE_S") or 60)
 
 
 def log(*a):
@@ -59,7 +72,9 @@ def save_state():
 def public_state():
     return {"asleep": S["asleep"], "level": LEVEL, "busy": S["busy"], "idle_min": S["idle_min"],
             "idle_s": round(time.monotonic() - S["last"]), "sleeps": S["sleeps"], "wakes": S["wakes"],
-            "last_wake_s": S["last_wake_s"], "denied": S["denied"]}
+            "last_wake_s": S["last_wake_s"], "denied": S["denied"], "cache_check_min": S["cache_min"],
+            "cache_checks": S["cache_checks"], "cache_mismatches": S["cache_mismatches"],
+            "cache_repairs": S["cache_repairs"][-5:], "cache_bad": S["cache_bad"], "last_check": S["last_check"]}
 
 
 async def upstream(method, path, body=b"", timeout=900):
@@ -108,6 +123,91 @@ async def do_wake():
         log(f"awake in {S['last_wake_s']} s")
         save_state()
         return True
+
+
+def _probe_body(salt=None):
+    """The latest chat request cut to its leading system messages + first user message: that is the long shared
+    prefix (system prompt, tool schemas) the prompt cache serves to every request, and it keeps the probe short."""
+    b = json.loads(S["last_req"])
+    msgs, head = b.get("messages") or [], []
+    for m in msgs:
+        head.append(m)
+        if isinstance(m, dict) and m.get("role") == "user":
+            break
+    b["messages"] = head
+    for k in ("stream", "stream_options", "logprobs", "top_logprobs", "n", "max_completion_tokens", "cache_salt"):
+        b.pop(k, None)
+    b.update({"max_tokens": 16, "temperature": 0, "seed": 0})
+    if salt:
+        b["cache_salt"] = salt
+    return json.dumps(b).encode()
+
+
+async def _probe(salt=None):
+    st, body = await upstream("POST", "/v1/chat/completions", _probe_body(salt), timeout=300)
+    if st != 200:
+        raise RuntimeError(f"probe HTTP {st}")
+    m = json.loads(body)["choices"][0]["message"]
+    calls = [c["function"]["name"] for c in m.get("tool_calls") or []]
+    return "|".join([(m.get("reasoning_content") or m.get("reasoning") or "").strip(), (m.get("content") or "").strip()]
+                    + calls)
+
+
+async def _cache_ok():
+    """True = healthy, False = corrupted (bypassed answers agree with each other, cached ones don't)."""
+    S["cache_checks"] += 1
+    c1, s1 = await _probe(), await _probe(os.urandom(8).hex())
+    if c1 == s1:
+        return True
+    c2, s2 = await _probe(), await _probe(os.urandom(8).hex())
+    if s1 == s2 and c1 != s1 and c2 != s1:
+        return False
+    return True                  # nondeterministic wobble, not the cache
+
+
+async def cache_check():
+    """One check + repair. Returns the verdict string."""
+    if not S["last_req"] or S["asleep"]:
+        return "skipped"
+    S["last_check"] = time.strftime("%Y-%m-%dT%H:%M:%S")
+    S["checked_since_req"] = True
+    if await _cache_ok():
+        S["cache_bad"] = False
+        save_state()
+        return "healthy"
+    S["cache_mismatches"] += 1
+    log("prompt cache gives different answers than a cache-bypassed request: repairing")
+    st, _ = await upstream("POST", "/reset_prefix_cache")
+    if st == 200 and await _cache_ok():
+        S["cache_repairs"].append({"at": S["last_check"], "fix": "reset_prefix_cache"})
+        log("repaired by reset_prefix_cache")
+        save_state()
+        return "repaired: reset_prefix_cache"
+    if await do_sleep() and await do_wake() and await _cache_ok():
+        S["cache_repairs"].append({"at": S["last_check"], "fix": "sleep+wake"})
+        log("repaired by sleep + wake")
+        save_state()
+        return "repaired: sleep+wake"
+    S["cache_bad"] = True
+    S["cache_repairs"].append({"at": S["last_check"], "fix": None})
+    log("prompt cache still corrupted after reset and sleep/wake: refusing chat requests until restart")
+    save_state()
+    return "corrupted"
+
+
+async def cache_watch():
+    while True:
+        await asyncio.sleep(POLL_S)
+        if not S["cache_min"] or S["busy"] or S["asleep"] or S["checked_since_req"] \
+                or time.monotonic() - S["last"] < IDLE_BEFORE_CHECK_S:
+            continue
+        if S["last_check"] and time.time() - time.mktime(time.strptime(S["last_check"], "%Y-%m-%dT%H:%M:%S")) \
+                < S["cache_min"] * 60:
+            continue
+        try:
+            await cache_check()
+        except Exception as e:      # noqa: BLE001 - a failed probe must never take the gate down
+            log("cache check failed:", e)
 
 
 async def read_head(reader):
@@ -181,6 +281,14 @@ async def public_conn(reader, writer):
     keep = [ln for ln in lines if not ln.lower().startswith((b"connection:", b"keep-alive:", b"upgrade:",
                                                              b"proxy-connection:", b"te:", b"expect:"))]
     head = b"\r\n".join([head.split(b"\r\n", 1)[0]] + keep + [b"Connection: close", b"", b""])
+    if path == "/v1/chat/completions" and body:
+        S["last_req"], S["checked_since_req"] = body, False       # the cache probe replays it (memory only)
+        if S["cache_bad"]:
+            reply(writer, 503, {"error": "the model server's prompt cache is corrupted and could not be repaired; "
+                                         "restart the model (its answers would be wrong)"})
+            await writer.drain()
+            writer.close()
+            return
     S["busy"] += 1
     S["last"] = time.monotonic()
     try:
@@ -222,6 +330,12 @@ async def control_conn(reader, writer):
         elif (method, path) == ("POST", "/wake"):
             ok = await do_wake()
             reply(writer, 200 if ok else 503, public_state() if ok else {"error": "wake failed"})
+        elif (method, path) == ("POST", "/cache-check"):
+            try:
+                verdict = await cache_check()
+                reply(writer, 200, {"verdict": verdict, **public_state()})
+            except Exception as e:  # noqa: BLE001
+                reply(writer, 503, {"error": f"check failed: {e}"})
         elif (method, path) == ("POST", "/idle"):
             mm = re.fullmatch(r"minutes=(\d{1,4})", query)
             if not mm:
@@ -263,7 +377,7 @@ async def main():
     log(f"public {PUBLIC}, control {CONTROL}, upstream {UP_HOST}:{UP_PORT}, auto-sleep "
         f"{S['idle_min'] or 'off'} min, level {LEVEL}")
     async with pub, ctl:
-        await asyncio.gather(pub.serve_forever(), ctl.serve_forever(), idle_watch())
+        await asyncio.gather(pub.serve_forever(), ctl.serve_forever(), idle_watch(), cache_watch())
 
 
 if __name__ == "__main__":

@@ -60,3 +60,11 @@ It hasn't run live yet: the current resumed run was started before this was adde
 - `b01_rerun_before_restart.txt`: the bad answer and cache counters from the B01.r2 rerun before the restart.
 - `harness_canary_test.txt`: offline test of the harness hook.
 - Changed: `evals/harness/run.py` (resume, `--canary-every`), `evals/harness/cache_canary.py` (new), `evals/harness/profile.py` (prints the /tokenize error body).
+
+## Second occurrence (06:0x, end of the repeat-2 resume)
+- Canary right after the resume finished (`python3 harness/cache_canary.py <glm53-baseline-run>`):
+  cached `["text:", "text:", "text:"]` (0/3) vs cache-bypassed `["tool:br_open" x3]` (3/3) -> SUSPECT.
+- The resume had been started before the built-in canary existed, so it ran unguarded. One visible symptom:
+  X04.r2 got a thinking-only reply with an empty answer.
+- Server restarted (canary HEALTHY 3/3 / 3/3); repeat 2 from H04 onward is redone with `--canary-every 5`.
+- Uptime before going bad: ~4 h the first time, ~1.5 h this time.

@@ -1,0 +1,94 @@
+/usr/local/lib/python3.14/site-packages/pytest_asyncio/plugin.py:306: PytestDeprecationWarning: The configuration option "asyncio_default_fixture_loop_scope" is unset.
+The event loop scope for asynchronous fixtures will default to the fixture scope. Future versions of pytest-asyncio will default the loop scope for asynchronous fixtures to "function" scope. Set the default fixture loop scope explicitly in order to avoid unexpected behavior in the future. Valid fixture loop scopes are: "function", "class", "module", "package", "session". Set it to "fixture-scope" to keep the current behavior.
+
+  warnings.warn(PytestDeprecationWarning(_DEFAULT_FIXTURE_LOOP_SCOPE_UNSET))
+.........FF.FF.                                                          [100%]
+=================================== FAILURES ===================================
+___________ test_every_variable_read_in_the_repository_is_documented ___________
+
+built = ('', {'ODYSSEUS_ADMIN_PASSWORD': Variable(name='ODYSSEUS_ADMIN_PASSWORD', reads=[Read(path='setup.py', lineno=103, how...e_env_reference.py - add one, with the area, whether an operator would ever set it, and one sentence on what it does'])
+
+    def test_every_variable_read_in_the_repository_is_documented(built):
+        _, variables, problems = built
+    
+>       assert not problems, "\n".join(problems)
+E       AssertionError: ODYSSEUS_EXTRACT_IDLE_S is read at routes/chat_helpers.py:1693 but has no entry in VARIABLE_NOTES in scripts/generate_env_reference.py - add one, with the area, whether an operator would ever set it, and one sentence on what it does
+E         ODYSSEUS_FIXED_TOOLS is read at src/turn_contract.py:6355 but has no entry in VARIABLE_NOTES in scripts/generate_env_reference.py - add one, with the area, whether an operator would ever set it, and one sentence on what it does
+E       assert not ['ODYSSEUS_EXTRACT_IDLE_S is read at routes/chat_helpers.py:1693 but has no entry in VARIABLE_NOTES in scripts/generat...te_env_reference.py - add one, with the area, whether an operator would ever set it, and one sentence on what it does']
+
+tests/test_env_reference.py:223: AssertionError
+____________________ test_committed_page_matches_the_source ____________________
+
+built = ('', {'ODYSSEUS_ADMIN_PASSWORD': Variable(name='ODYSSEUS_ADMIN_PASSWORD', reads=[Read(path='setup.py', lineno=103, how...e_env_reference.py - add one, with the area, whether an operator would ever set it, and one sentence on what it does'])
+
+    def test_committed_page_matches_the_source(built):
+        page, _, _ = built
+    
+>       assert PAGE.read_text(encoding="utf-8") == page, (
+            "website/configuration-reference.md is stale - regenerate it with "
+            "`python3 scripts/generate_env_reference.py`"
+        )
+E       AssertionError: website/configuration-reference.md is stale - regenerate it with `python3 scripts/generate_env_reference.py`
+E       assert '---\nlayout:...nce.py\n```\n' == ''
+E         
+E         + ---
+E         + layout: default
+E         + ---
+E         + 
+E         + # Configuration reference: ODYSSEUS_* environment variables
+E         + ...
+E         
+E         ...Full output truncated, use '-vv' to show
+
+tests/test_env_reference.py:230: AssertionError
+_____________________ test_check_mode_reports_a_stale_page _____________________
+
+generator = <module 'generate_env_reference.py_cli' from '/tmp/clean46/scripts/generate_env_reference.py'>
+tmp_path = PosixPath('/tmp/ody-main-j29eiww5/pytest/test_check_mode_reports_a_stal0')
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x7fa7b0b827b0>
+
+    def test_check_mode_reports_a_stale_page(generator, tmp_path, monkeypatch):
+        stale = tmp_path / "configuration-reference.md"
+        stale.write_text("out of date\n", encoding="utf-8")
+        monkeypatch.setattr(generator, "OUTPUT_PATH", stale)
+    
+        assert generator.main(["--check"]) == 1
+>       assert generator.main([]) == 0
+E       AssertionError: assert 1 == 0
+E        +  where 1 = <function main at 0x7fa7b0c8e400>([])
+E        +    where <function main at 0x7fa7b0c8e400> = <module 'generate_env_reference.py_cli' from '/tmp/clean46/scripts/generate_env_reference.py'>.main
+
+tests/test_env_reference.py:249: AssertionError
+----------------------------- Captured stderr call -----------------------------
+error: ODYSSEUS_EXTRACT_IDLE_S is read at routes/chat_helpers.py:1693 but has no entry in VARIABLE_NOTES in scripts/generate_env_reference.py - add one, with the area, whether an operator would ever set it, and one sentence on what it does
+error: ODYSSEUS_FIXED_TOOLS is read at src/turn_contract.py:6355 but has no entry in VARIABLE_NOTES in scripts/generate_env_reference.py - add one, with the area, whether an operator would ever set it, and one sentence on what it does
+error: ODYSSEUS_EXTRACT_IDLE_S is read at routes/chat_helpers.py:1693 but has no entry in VARIABLE_NOTES in scripts/generate_env_reference.py - add one, with the area, whether an operator would ever set it, and one sentence on what it does
+error: ODYSSEUS_FIXED_TOOLS is read at src/turn_contract.py:6355 but has no entry in VARIABLE_NOTES in scripts/generate_env_reference.py - add one, with the area, whether an operator would ever set it, and one sentence on what it does
+__________ test_script_runs_as_a_subprocess_without_importing_the_app __________
+
+    def test_script_runs_as_a_subprocess_without_importing_the_app():
+        result = subprocess.run(
+            [sys.executable, "scripts/generate_env_reference.py", "--check"],
+            cwd=REPO, capture_output=True, text=True, timeout=180,
+        )
+    
+>       assert result.returncode == 0, result.stderr
+E       AssertionError: error: ODYSSEUS_EXTRACT_IDLE_S is read at routes/chat_helpers.py:1693 but has no entry in VARIABLE_NOTES in scripts/generate_env_reference.py - add one, with the area, whether an operator would ever set it, and one sentence on what it does
+E         error: ODYSSEUS_FIXED_TOOLS is read at src/turn_contract.py:6355 but has no entry in VARIABLE_NOTES in scripts/generate_env_reference.py - add one, with the area, whether an operator would ever set it, and one sentence on what it does
+E         
+E       assert 1 == 0
+E        +  where 1 = CompletedProcess(args=['/usr/local/bin/python3', 'scripts/generate_env_reference.py', '--check'], returncode=1, stdout..._env_reference.py - add one, with the area, whether an operator would ever set it, and one sentence on what it does\n').returncode
+
+tests/test_env_reference.py:259: AssertionError
+=============================== warnings summary ===============================
+core/database.py:20
+  /tmp/clean46/core/database.py:20: MovedIn20Warning: The ``declarative_base()`` function is now available as sqlalchemy.orm.declarative_base(). (deprecated since: 2.0) (Background on SQLAlchemy 2.0 at: https://sqlalche.me/e/b8d9)
+    Base = declarative_base()
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+FAILED tests/test_env_reference.py::test_every_variable_read_in_the_repository_is_documented
+FAILED tests/test_env_reference.py::test_committed_page_matches_the_source - ...
+FAILED tests/test_env_reference.py::test_check_mode_reports_a_stale_page - As...
+FAILED tests/test_env_reference.py::test_script_runs_as_a_subprocess_without_importing_the_app
+4 failed, 11 passed, 1 warning in 22.70s

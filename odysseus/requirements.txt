@@ -66,3 +66,6 @@ httpx2
 # create_engine() and raises ModuleNotFoundError if missing. -binary avoids
 # needing libpq-dev/pg_config on the host/image to compile it.
 psycopg2-binary
+# titan patch 50: the harness race's open-source agent loops (MIT), pinned
+openai-agents==0.29.0
+pydantic-ai-slim[openai]==2.84.0

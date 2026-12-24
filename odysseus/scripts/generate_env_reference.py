@@ -342,6 +342,17 @@ def collect(repo_root: Path = REPO_ROOT) -> dict[str, Variable]:
 # development tooling. Internal variables are listed on the page too, in their
 # own section, rather than hidden.
 VARIABLE_NOTES: dict[str, tuple[str, str, str]] = {
+    # -- titan patch 49: settings the titan launcher sets ----------------------
+    "ODYSSEUS_FIXED_TOOLS": (
+        "Agent loop and tool execution", USER,
+        "Comma-separated tool names or patterns that are offered on every agent round instead of the "
+        "per-round tool retrieval, so the tool list and the prompt stay the same for the whole turn.",
+    ),
+    "ODYSSEUS_EXTRACT_IDLE_S": (
+        "Memory and skills", USER,
+        "Seconds without any streaming chat before background memory extraction runs (default 90), so it "
+        "never competes with the next message for the model.",
+    ),
     # -- Deployment and first run ------------------------------------------
     "ODYSSEUS_ADMIN_USER": (
         "Deployment and first run", USER,

@@ -131,7 +131,8 @@ def pick(message, instructions, memories, tokens, k=8):
 def from_memory_page(request):
     """Only the memory page's own requests may write instructions: its header, a browser session (no API
     token) and, if the browser sends one, this server's own origin."""
-    if request.headers.get(UI_HEADER) != "1":
+    headers = getattr(request, "headers", None)
+    if headers is None or headers.get(UI_HEADER) != "1":     # no headers (internal caller): not the page
         return False
     try:
         from src.auth_helpers import is_delegated_credential
@@ -139,9 +140,9 @@ def from_memory_page(request):
             return False
     except Exception:
         return False
-    origin = request.headers.get("origin")
+    origin = headers.get("origin")
     if origin:
-        host = request.headers.get("host", "")
+        host = headers.get("host", "")
         if origin.split("://", 1)[-1].rstrip("/") != host:
             return False
     return True
@@ -152,7 +153,8 @@ def from_memory_page(request):
 # doesn't arm the untrusted-content approval gate. Anything the agent writes or rewrites (new text) doesn't
 # match and stays untrusted.
 def _upath(memory_manager):
-    return os.path.join(os.path.dirname(os.path.abspath(memory_manager.memory_file)), "user_memories.json")
+    f = getattr(memory_manager, "memory_file", None)     # a store without a file: nothing counts as user-written
+    return os.path.join(os.path.dirname(os.path.abspath(f)), "user_memories.json") if f else None
 
 
 def _digest(owner, text):
@@ -161,8 +163,11 @@ def _digest(owner, text):
 
 
 def _user_digests(memory_manager):
+    p = _upath(memory_manager)
+    if not p:
+        return set()
     try:
-        with open(_upath(memory_manager), encoding="utf-8") as f:
+        with open(p, encoding="utf-8") as f:
             data = json.load(f)
         return set(data) if isinstance(data, list) else set()
     except (FileNotFoundError, ValueError):
@@ -170,7 +175,7 @@ def _user_digests(memory_manager):
 
 
 def mark_user_text(memory_manager, text, owner):
-    if not str(text or "").strip():
+    if not str(text or "").strip() or not _upath(memory_manager):
         return
     with _LOCK:
         digests = _user_digests(memory_manager)

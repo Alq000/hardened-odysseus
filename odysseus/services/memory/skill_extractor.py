@@ -123,6 +123,22 @@ def _extract_json_object(text: str) -> Optional[dict]:
     return top_level[0][2]
 
 
+def _t51_limits(endpoint_url, effort):   # titan patch 51: a local reasoning model needs longer than 30 s
+    try:
+        from src.model_context import is_local_endpoint
+        local = is_local_endpoint(endpoint_url)
+    except Exception:  # noqa: BLE001
+        local = False
+    if not local:
+        return {"timeout": 30, "reasoning_effort": effort}
+    import os
+    try:
+        t = max(30, int(os.environ.get("TITAN_SKILL_EXTRACT_TIMEOUT", "180")))
+    except ValueError:
+        t = 180
+    return {"timeout": t, "reasoning_effort": "low", "max_retries": 0}
+
+
 async def maybe_extract_skill(
     session,
     skills_manager,
@@ -204,8 +220,7 @@ async def maybe_extract_skill(
                 {"role": "user", "content": f"Conversation:\n{conversation}"},
             ],
             headers=headers,
-            timeout=30,
-            reasoning_effort=effort_for_call(endpoint_url, model, owner, session),
+            **_t51_limits(endpoint_url, effort_for_call(endpoint_url, model, owner, session)),
         )
         logger.debug(
             "[skill-extract] LLM returned in %.1fs (len=%d, head=%r)",

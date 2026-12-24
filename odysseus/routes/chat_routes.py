@@ -852,6 +852,15 @@ def _external_execution_bridge(
 
 async def _stream_agent_with_execution_bridge(bridge, *args, **kwargs):
     with bind_turn_contract(kwargs.get("turn_contract")):
+        try:   # titan patch 50: alternative agent backend (setting titan_agent_backend; default = Odysseus's loop)
+            from src.titan_harness import stream_for as _t50_stream_for
+            _t50_alt = _t50_stream_for(args, kwargs) if bridge is None else None
+        except Exception:  # noqa: BLE001
+            _t50_alt = None
+        if _t50_alt is not None:
+            async for chunk in _t50_alt:
+                yield chunk
+            return
         if bridge is None:
             async for chunk in stream_agent_loop(*args, **kwargs):
                 yield chunk

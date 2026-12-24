@@ -1,0 +1,41 @@
+"""titan patch 50: alternative agent backends behind Odysseus's chat route (harness race, Phase 2).
+
+Setting `titan_agent_backend` (Settings JSON, default "odysseus") picks the loop for agent turns:
+  odysseus  - Odysseus's own loop (unchanged)
+  thin      - titan's minimal loop (src/titan_harness/thin.py)
+  openai_agents / pydantic_ai - the open-source SDK loops (only if the package is installed)
+Every backend gets the same tools, the same approval gate, the same sandbox and the same model endpoint through
+src/titan_harness/turn.py; only the loop logic and its prompt differ. Unknown or unavailable -> Odysseus's loop.
+"""
+import logging
+
+logger = logging.getLogger(__name__)
+BACKENDS = ("odysseus", "thin", "openai_agents", "pydantic_ai")
+
+
+def selected():
+    try:
+        from src.settings import get_setting
+        name = str(get_setting("titan_agent_backend", "odysseus") or "odysseus").strip().lower()
+    except Exception:  # noqa: BLE001
+        return "odysseus"
+    return name if name in BACKENDS else "odysseus"
+
+
+def stream_for(args, kwargs):
+    """-> an async generator of SSE chunks from the selected alternative backend, or None for Odysseus's loop."""
+    name = selected()
+    if name == "odysseus":
+        return None
+    try:
+        if name == "thin":
+            from src.titan_harness.thin import stream
+        elif name == "openai_agents":
+            from src.titan_harness.oai_agents import stream
+        else:
+            from src.titan_harness.pyd_ai import stream
+    except ImportError as e:
+        logger.warning("titan backend %s unavailable (%s): using Odysseus's loop", name, e)
+        return None
+    from src.titan_harness.turn import Turn
+    return stream(Turn.from_call(args, kwargs))

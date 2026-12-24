@@ -10,7 +10,7 @@ It runs on one workstation ("titan": EPYC, 2× RTX 3090, Arch Linux, rootless Po
 - **a sandboxed workspace per chat** (`ws_*` tools): one network-less container per chat for the agent's code.
 - **an agent mailbox**, an image/video pipeline (ComfyUI-based `h3img`), local model launchers, and an overlay
   for the Odysseus page (effort control on the message bar, live model speed bar, the browser preview, the gate cards).
-- **48 small, anchored patches to Odysseus itself**, applied to a pinned upstream commit before every image build.
+- **51 small, anchored patches to Odysseus itself**, applied to a pinned upstream commit before every image build.
 - **`cc`**: a sandbox for Claude Code with its own *dev* Odysseus (same containers, empty data) where changes are
   made and tested before being reviewed and promoted onto the real instance.
 
@@ -57,7 +57,11 @@ server is retried once without them (the agent turn used to die with HTTP 400) �
 (name and key order) on every agent round, so the ~10K-token tool block stays in the prompt cache · 45. pictures painted
 with "Paint & edit" go to the chat's workspace · 46. no "External operation … not independently verified" line after
 the agent browser or mail reads (kept for sending mail) · 47. the chat's workspace files, read-only, for the Files drawer · 48. the system prompt keeps the same sections on every
-round of a turn (document rules used to drop out of 14 of 152 follow-up calls).
+round of a turn (document rules used to drop out of 14 of 152 follow-up calls) · 49. two missing entries in the
+environment-variable reference · 50. `titan_agent_backend` setting: optional alternative agent loops (a thin
+OpenAI-compatible loop, OpenAI Agents SDK, Pydantic AI) behind the same tools, approval gate and untrusted-output
+guards, for a measured comparison; default stays Odysseus's own loop · 51. skill extraction on local models: low
+reasoning effort and a longer timeout (the 30 s limit abandoned every extraction on a slow local model).
 
 ## Change log (work done in the dev sandbox)
 
@@ -112,8 +116,16 @@ has been done).
   `uploads` folder by path, so a symlink the agent created there could send them outside the workspace. The folder
   is now opened without following links and the move happens relative to it; a test fails before and passes after.
   (`paint-and-edit`)
-- Python halves of patches 32–48 are applied to the dev instance after a running benchmark finishes; their
-  browser checks and screenshots follow then. The `odysseus/` snapshot here is upstream + all 48 patches.
+- **Upstream test suite** run against the patched tree; titan-caused failures fixed (patch 49, memory helpers that
+  assumed a field) or listed as intended behaviour changes. (`full-upstream-suite`)
+- **Prefix-cache corruption hunt** (GLM-5.3-Flash on vLLM went bad twice under evaluation load): request timeline
+  forensics (no foreign or overlapping requests before either onset), a resumable reproduction script with periodic
+  cached-vs-uncached checks, and a mitigation in `llm_gate.py`: when idle it checks the cache every N minutes, tries a
+  cache reset, then sleep/wake, and if still bad refuses chat requests with a "restart the model" error instead of
+  serving wrong answers. Off by default (`LLM_GATE_CACHE_CHECK_MIN`). (`glm53-cache-hunt`)
+- **Alternative agent loops for a measured race** (patch 50), all behind the same gate. (`harness-backends`)
+- Python halves of patches 32–51 are applied to the dev instance after a running benchmark finishes; their
+  browser checks and screenshots follow then. The `odysseus/` snapshot here is upstream + all 51 patches.
 
 ## Known problems
 - **The preview can't tell chats apart.** The browser's preview socket reports the tab shown last, not which
@@ -127,11 +139,13 @@ has been done).
 - **Mid-turn system notes are merged into the top system prompt**, which also invalidates the prompt cache for
   the rest of the prompt (about 12% of agent calls in the evaluation). Patch 42 fixes it behind a switch; not yet
   measured on the evaluation set.
-- **vLLM prefix cache can go bad** on a long-running server (seen once with GLM-5.3-Flash: cached requests got
+- **vLLM prefix cache can go bad** on a long-running server (seen twice with GLM-5.3-Flash: cached requests got
   wrong answers, cache-bypassed ones were right). The cause is not known; `/reset_prefix_cache` needs vLLM's dev
-  endpoints, which stay off, so the fix is a restart. The harness canary detects it.
+  endpoints, which stay off, so the fix is a restart. The harness canary detects it; `llm_gate.py` can watch for it.
+  Cause hunt in progress (`glm53-cache-hunt`).
 
 ## Future work
+- Race the agent loops of patch 50 on the evaluation set (paired, with confidence intervals) and keep the best.
 - A/B patches 41 and 42 on the evaluation set (score, tokens, time) before turning them on.
 - Slimmer tool schemas (they are ~2/3 of each agent prompt) and a stable per-chat tool set.
 - `br_server` `/state`: include the active tab's chat id, so the card only shows its own chat's frames.

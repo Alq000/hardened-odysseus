@@ -1,0 +1,10 @@
+tests/test_chat_route_tool_policy.py :: 1 failed, 59 passed, 1 warning in 2.27s
+tests/test_chat_stream_errors_js.py :: 1 passed, 1 warning in 0.68s
+tests/test_chat_stream_scope.py :: 1 passed, 1 warning in 0.74s
+tests/test_settings_error_paths.py :: 5 passed, 1 warning in 0.69s
+tests/test_settings_module_import_paths.py :: 1 passed, 1 warning in 0.68s
+tests/test_settings_save_response_ok_js.py :: 4 passed, 1 warning in 2.19s
+tests/test_settings_scrub.py :: 11 passed, 1 warning in 0.70s
+tests/test_settings_shell_js_behavior.py :: 3 passed, 1 warning in 0.70s
+tests/test_settings_sidebar_build_provenance.py :: 14 passed, 2 warnings in 3.77s
+tests/test_settings_store_shape.py :: 2 passed, 1 warning in 0.70s
