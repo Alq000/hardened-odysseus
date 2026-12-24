@@ -1,0 +1,9 @@
+Why: Odysseus de-duplicates uploads by content hash and returns the FIRST upload's name for a repeat
+(src/upload_handler.py ~1375, "is_duplicate"). Painting the same picture twice would attach a file whose name differs
+from the one in the prefilled message. Fix: bar.js stamps every exported PNG with a tEXt chunk "titan-edit\0<id>".
+
+Test (node runs bar.js's own stampPng on a 4x3 PNG; Python parses the result independently):
+chunks: ['IHDR', 'tEXt', 'IDAT', 'IEND']   every chunk CRC verified
+tEXt: b'titan-edit\x00a1b2c3d4'
+IHDR same: True  IDAT (pixels) same: True
+size in/out 73 104

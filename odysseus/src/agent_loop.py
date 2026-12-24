@@ -8225,6 +8225,14 @@ def _assemble_prompt(tool_names: set, disabled_tools: set = None, compact: bool 
     """Build the system prompt with only the specified tools included."""
     disabled = disabled_tools or set()
     included = tool_names - disabled
+    try:   # titan patch 48: a fixed tool set keeps the prompt's tool notes/rules the same in every round
+        from src.turn_contract import _titan_fixed_tool_patterns, _titan_tool_fixed
+        _t48 = _titan_fixed_tool_patterns()
+        if _t48:
+            _t48_known = set(TOOL_SECTIONS) | {t for _ts in _DOMAIN_TOOL_MAP.values() for t in _ts}
+            included = (set(included) | {t for t in _t48_known if _titan_tool_fixed(t, _t48)}) - disabled
+    except ImportError:
+        pass
 
     if compact:
         artifact_surface = {

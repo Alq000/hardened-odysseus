@@ -1226,17 +1226,36 @@ def take_uploads():
                 name = name.lstrip(".") or "video"
                 if not name.lower().endswith(VIDEO_EXT):
                     name += ".mp4"
-            dst_dir = os.path.join(WORK, env, "uploads")
-            os.makedirs(dst_dir, exist_ok=True)
-            dst = os.path.join(dst_dir, name)
-            if os.path.exists(dst) and os.path.getsize(dst) == st.st_size:
-                os.remove(vid)                         # the same video attached again
-            else:
-                base, ext = os.path.splitext(name)
-                k = 2
-                while os.path.exists(dst):
-                    dst = os.path.join(dst_dir, f"{base}-{k}{ext}"); k += 1
-                os.replace(vid, dst)
+            # the model controls /work: never write through an 'uploads' that is a symlink (it is resolved here, on
+            # titan, not in the container) - open the folder without following links and work relative to it
+            root = os.path.realpath(os.path.join(WORK, env))
+            os.makedirs(root, exist_ok=True)
+            try:
+                os.mkdir(os.path.join(root, "uploads"))
+            except FileExistsError:
+                pass
+            dfd = os.open(os.path.join(root, "uploads"), os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+            try:
+                if os.path.realpath(f"/proc/self/fd/{dfd}") != os.path.join(root, "uploads"):
+                    raise ValueError("uploads is not a plain folder in the workspace")
+
+                def taken(n):
+                    try:
+                        return os.stat(n, dir_fd=dfd, follow_symlinks=False)
+                    except FileNotFoundError:
+                        return None
+                cur, dst_name = taken(name), name
+                if cur is not None and stat.S_ISREG(cur.st_mode) and cur.st_size == st.st_size:
+                    os.remove(vid)                     # the same file attached again
+                else:
+                    base, ext = os.path.splitext(name)
+                    k = 2
+                    while taken(dst_name) is not None:
+                        dst_name = f"{base}-{k}{ext}"; k += 1
+                    os.replace(vid, dst_name, dst_dir_fd=dfd)
+            finally:
+                os.close(dfd)
+            dst = os.path.join(root, "uploads", dst_name)
             print(f"ws_mcp: attached {'picture' if is_img else 'video'} -> {dst}", flush=True)
         except (OSError, ValueError) as e:
             print(f"ws_mcp: inbox {fn}: {e}", flush=True)

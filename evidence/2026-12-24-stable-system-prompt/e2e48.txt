@@ -1,0 +1,4 @@
+fixed set off compact=False: identical=False  Document rules in round 2: False  len 6259/5254
+fixed set off compact=True : identical=False  Document rules in round 2: False  len 2139/1750
+fixed set ON  compact=False: identical=True  Document rules in round 2: True  len 8045/8045
+fixed set ON  compact=True : identical=True  Document rules in round 2: True  len 2604/2604

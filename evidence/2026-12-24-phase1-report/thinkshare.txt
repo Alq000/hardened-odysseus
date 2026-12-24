@@ -1,0 +1,18 @@
+== qwen4
+category   runs think tok/run answer tok/run think share wall s/run
+browse       12            56             69         45%        7.1
+h3img         8           669            182         79%       24.8
+research     30           147             97         60%        6.4
+trap         12           263            176         60%        6.3
+workspace    14            32             43         43%        4.6
+hard         16           176            117         60%       11.1
+ALL          92           183            106         63%        8.6
+== glm53 repeat 1 (effort Default = template default max)
+category   runs think tok/run answer tok/run think share wall s/run
+browse        6           466            127         79%       82.0
+h3img         4          3610            127         97%      308.1
+research     15           478            108         82%       64.8
+trap          6          1573             84         95%      125.4
+workspace     7           353             58         86%       53.3
+hard          8           882            110         89%      114.3
+ALL          46           943            102         90%      103.0

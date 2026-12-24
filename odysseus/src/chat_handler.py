@@ -221,7 +221,9 @@ class ChatHandler:
             meta_by_id = {m["id"]: m for m in attachment_meta}
             for att_id in effective_att_ids:
                 file_info = files_by_id.get(att_id)
-                if file_info and self.upload_handler.is_image_file(
+                if file_info and not __import__("re").fullmatch(   # titan patch 45: painted files only go to the workspace
+                        r"titan-edit-[A-Za-z0-9-]{1,64}\.png", str(file_info.get("name") or "")) \
+                        and self.upload_handler.is_image_file(
                     file_info["name"], file_info.get("mime", "")
                 ):
                     if main_is_vision:

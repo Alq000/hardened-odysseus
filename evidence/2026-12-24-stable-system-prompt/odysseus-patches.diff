@@ -1,0 +1,20 @@
+--- /tmp/odysseus-patches.pre48.py	2026-12-24 05:16:01.686604907 +0000
++++ titan-browser/files/odysseus-patches.py	2026-12-24 05:16:01.714318825 +0000
+@@ -172,6 +172,10 @@
+      launcher mounts the workspaces read-only at /titan-work), for bar.js's "Files" drawer. Owner-checked, confined
+      to the chat's folder, links never followed; pictures/PDF/video inline, text always as text/plain, anything
+      else downloads (nosniff, no-script CSP). /status tells the overlay whether it is available.
++ 48. Stable system prompt between agent rounds: with a fixed tool set (ODYSSEUS_FIXED_TOOLS, patch 8) the prompt's
++     tool notes and rule sections follow that set instead of each round's tool retrieval. Before, the "Document
++     rules" section vanished in later rounds (14 of 152 follow-up calls in the qwen4 baseline), so everything
++     after it - with Qwen's template the whole ~10K-token tool block too - was recomputed.
+ """
+ import pathlib
+ import sys
+@@ -1862,4 +1866,6 @@
+     else:
+         print(f"  {_rel47}: already patched")
+ edit("app.py", 'from routes.emoji_routes import setup_emoji_routes\napp.include_router(setup_emoji_routes())\n', 'from routes.emoji_routes import setup_emoji_routes\napp.include_router(setup_emoji_routes())\nfrom routes.titan_workspace_routes import setup_titan_workspace_routes   # titan patch 47\napp.include_router(setup_titan_workspace_routes())\n', "titan patch 47")
++# ---- titan patch 48: stable system prompt between rounds with a fixed tool set
++edit("src/agent_loop.py", '    disabled = disabled_tools or set()\n    included = tool_names - disabled\n', "    disabled = disabled_tools or set()\n    included = tool_names - disabled\n    try:   # titan patch 48: a fixed tool set keeps the prompt's tool notes/rules the same in every round\n        from src.turn_contract import _titan_fixed_tool_patterns, _titan_tool_fixed\n        _t48 = _titan_fixed_tool_patterns()\n        if _t48:\n            _t48_known = set(TOOL_SECTIONS) | {t for _ts in _DOMAIN_TOOL_MAP.values() for t in _ts}\n            included = (set(included) | {t for t in _t48_known if _titan_tool_fixed(t, _t48)}) - disabled\n    except ImportError:\n        pass\n", "titan patch 48")
+ print("odysseus-patches: all applied")

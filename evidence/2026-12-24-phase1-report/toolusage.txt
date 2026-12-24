@@ -1,0 +1,48 @@
+37 tools offered, 38265 chars (~10.6K tokens) per agent call; 167 task runs
+
+tool                     ~tok  used in
+inspect_media            1652     0/167
+ws_video_edit             939     0/167
+ws_video_story            632     0/167
+create_document           346     0/167
+youtube_tool              311     0/167
+ws_video_people           291     0/167
+extract_text              255     0/167
+pdf_extract               241     0/167
+ws_video_remember         230     0/167
+trigger_research          191     0/167
+br_new_password           125     0/167
+update_document           119     0/167
+ws_reset                   88     0/167
+br_press                   80     0/167
+br_screenshot              62     0/167
+br_back                    51     0/167
+ws_edit_picture           197     1/167
+search_chats              139     1/167
+ask_user                  470     2/167
+ws_install                246     2/167
+ws_make_video             413     3/167
+manage_memory             224     3/167
+br_check_site              95     3/167
+web_search                247     4/167
+br_type                   147     4/167
+br_read                    73     4/167
+ws_make_images           1169     5/167
+br_scroll                  88     5/167
+ws_read_file               75     6/167
+ws_view_image             111     8/167
+ws_list_files              65     9/167
+br_click                  111    14/167
+ws_run_python             127    22/167
+ws_write_file              93    25/167
+ws_run_bash               353    28/167
+br_open                   121    35/167
+web_fetch                 453    38/167
+
+tools used in <= 0 runs: 16, 5.6K tokens = 53% of the schema block
+
+tools used in <= 1 runs: 18, 5.9K tokens = 56% of the schema block
+
+tools used in <= 2 runs: 20, 6.7K tokens = 63% of the schema block
+
+tools used in <= 5 runs: 28, 9.1K tokens = 86% of the schema block

@@ -29,6 +29,11 @@
 - `tests_document_processor.txt`: 163 passed, 1 failed. The failure is old and unrelated (patch 30 changed the Outlook message an upstream test still checks; backlog 1.12). It fails the same way without patch 45.
 - All titan-browser tests: 63 passed + 1 environment failure (no matplotlib in this sandbox; fails on the old ws_mcp too).
 
+- `png-stamp/`: Odysseus de-duplicates uploads by content and would rename a repeated picture to its first upload's name. Every exported PNG now carries a `tEXt` chunk with the edit id: unique bytes, same pixels. Checked with node running bar.js's own code plus an independent Python PNG parser (all CRCs valid, IHDR/IDAT unchanged).
+
+- Self-review fix: before `build_user_content`, Odysseus sends attached images to a vision model for a caption when the chat model can't see. Patch 45 now skips the painted files there too, so they only go to the workspace. `tests_chat_handler.txt`: 338 passed (all chat_handler / preprocess tests, patched tree).
+- Checked: `build_user_content` runs once per message (`chat_handler.preprocess_message`), so the files are not copied again when history is rebuilt.
+
 ## Not yet verified
 - **The painter in a browser.** bar.js section 6 is live in dev, but the screenshot / click-through waits until the benchmark is done: no browser load during an eval.
 - **A real render.** It needs the GPUs with the h3img workbench (ComfyUI + Qwen-Image), after the benchmark: a known picture, a painted mask, and a pixel diff showing changes only inside the mask.
@@ -37,3 +42,14 @@
 ## Files changed
 - titan-browser: `files/bar.js` (section 6), `files/ws_mcp.py` (mask argument, inbox pictures), `files/h3vid.py` (masked picedit), `files/h3img_client.py` (`masked_edit_graph`), `files/h3img` (`vrun picedit IMAGE "…" [MASK]`), `tests/test_masked_edit.py`.
 - Odysseus: patch 45 in `odysseus-patches.py` (`src/document_processor.py`).
+
+## Found in self-review: uploads moved through a symlinked `uploads` folder (fixed, needs promote)
+- Bug (also in the older patch-27 video handoff): ws_mcp `take_uploads` runs on titan and moved the inbox file into
+  `<workspace>/uploads/` with plain paths. The model controls the workspace, so it could make `uploads` a symlink to
+  any folder titan's user can write; the file would then be written there.
+- Test `test_inbox_never_writes_through_a_symlinked_uploads_folder` (tests/test_masked_edit.py) failed before the fix
+  (file landed in the outside folder) and passes after it.
+- Fix: open `uploads` with O_DIRECTORY|O_NOFOLLOW, check /proc/self/fd/N is exactly `<workspace>/uploads`, and do the
+  stat/rename relative to that folder fd (`dir_fd` / `dst_dir_fd`). On a violation the inbox file is dropped.
+- Output: tests_titan_browser_after_uploads_fix.txt (70 passed; 1 failure = matplotlib not installed in this sandbox,
+  pre-existing). Diff: ws_mcp_uploads_symlink_fix.diff.

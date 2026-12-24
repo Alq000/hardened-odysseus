@@ -168,3 +168,16 @@ def test_inbox_videos_still_work(ws, monkeypatch):
     drop(m, tmp, "clip.mp4", b"\0\0\0\x18ftypmp42", ext=".video")
     m.take_uploads()
     assert (work / "uploads" / "clip.mp4").exists()
+
+
+def test_inbox_never_writes_through_a_symlinked_uploads_folder(ws, monkeypatch):
+    """The model controls /work: an 'uploads' symlink pointing out of the workspace must not receive files."""
+    m, tmp, work, env, _ = ws
+    monkeypatch.setattr(m, "INBOX", str(tmp / "inbox"))
+    outside = tmp / "outside"; outside.mkdir()
+    os.symlink(outside, work / "uploads")
+    drop(m, tmp, "titan-edit-a1b2-mask.png")
+    drop(m, tmp, "clip.mp4", b"\0\0\0\x18ftypmp42", ext=".video")
+    m.take_uploads()
+    assert list(outside.iterdir()) == []
+    assert not list((tmp / "inbox").iterdir())

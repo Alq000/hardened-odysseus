@@ -18,8 +18,14 @@ The button only appears where Odysseus has patch 47 and the workspaces are mount
   - An unreadable file answers 403 instead of crashing.
 - **bar.js section 7:** the drawer.
 
+## Self-review hardening (symlink swap)
+- The model controls the workspace. A file checked by path could be swapped for a symlink before being opened, and the open would follow it, e.g. to Odysseus's own data. Those bytes would only reach the logged-in owner, but the hole is cheap to close.
+- Fix: files are opened with `O_NOFOLLOW`, then the opened descriptor's real path (`/proc/self/fd`) must lie inside the chat's folder.
+- `race_test_old_route.txt`: the first version **fails** the late-swap test (it served the outside file).
+- `race_test_hardened_route.txt`: all pass.
+
 ## Tests
-- `tests.txt`: **9 passed** (`test_titan_workspace_routes.py`, shipped with the patch).
+- `tests.txt`: **11 passed** (the 9 below plus 2 symlink-swap race tests) (`test_titan_workspace_routes.py`, shipped with the patch).
   - listing and subfolders, folders first, symlink hidden;
   - `../`, `/work/../..`, symlink to outside and another chat's folder all refused;
   - another owner's chat → 404;

@@ -1,0 +1,170 @@
+/usr/local/lib/python3.14/site-packages/pytest_asyncio/plugin.py:306: PytestDeprecationWarning: The configuration option "asyncio_default_fixture_loop_scope" is unset.
+The event loop scope for asynchronous fixtures will default to the fixture scope. Future versions of pytest-asyncio will default the loop scope for asynchronous fixtures to "function" scope. Set the default fixture loop scope explicitly in order to avoid unexpected behavior in the future. Valid fixture loop scopes are: "function", "class", "module", "package", "session". Set it to "fixture-scope" to keep the current behavior.
+
+  warnings.warn(PytestDeprecationWarning(_DEFAULT_FIXTURE_LOOP_SCOPE_UNSET))
+....................................FF..F............................... [ 29%]
+..F..................................................................... [ 59%]
+........................................................................ [ 89%]
+..........................                                               [100%]
+=================================== FAILURES ===================================
+___________ test_contextual_web_followup_trusts_topical_model_query ____________
+
+    def test_contextual_web_followup_trusts_topical_model_query():
+        block = al._normalize_web_search_block_query(
+            ToolBlock("web_search", "How much vram or unified memory will be available"),
+            "Search for current Mac chip for ai How much vram or unified memory will be available",
+        )
+    
+>       assert "current mac chip ai" in block.content
+E       AssertionError: assert 'current mac chip ai' in 'How much vram or unified memory will be available'
+E        +  where 'How much vram or unified memory will be available' = ToolBlock(tool_type='web_search', content='How much vram or unified memory will be available').content
+
+tests/test_tool_policy.py:290: AssertionError
+_________ test_contextual_browser_discovery_cannot_drop_prior_subject __________
+
+    def test_contextual_browser_discovery_cannot_drop_prior_subject():
+        block = al._contextual_browser_opens_to_web_search(
+            ToolBlock(
+                "private_browser",
+                json.dumps({
+                    "action": "batch",
+                    "commands": [
+                        ["open", "https://example.com/grilled-cheese-recipe"],
+                        ["open", "https://example.org/best-grilled-cheese"],
+                    ],
+                }),
+            ),
+            (
+                "use google maps and find closest coffee shop in todoroki "
+                "which one has grilled cheese sandwich on the menu?"
+            ),
+            "which one has grilled cheese sandwich on the menu?",
+        )
+    
+        assert block.tool_type == "web_search"
+        query = json.loads(block.content)["query"].lower()
+>       assert "todoroki" in query
+E       AssertionError: assert 'todoroki' in 'which one has grilled cheese sandwich on the menu?'
+
+tests/test_tool_policy.py:316: AssertionError
+_____ test_contextual_web_followup_matrix_restores_missing_subject_anchor ______
+
+    def test_contextual_web_followup_matrix_restores_missing_subject_anchor():
+        cases = [
+            (
+                "Where is statistically better to live Sweden or Japan",
+                "what about schools",
+                ("sweden", "japan", "schools"),
+            ),
+            (
+                "Compare Sweden Switzerland and Japan for family quality of life",
+                "nursery school levels",
+                ("sweden", "switzerland", "japan", "nursery"),
+            ),
+            (
+                "Search for current Mac chip for ai",
+                "release date",
+                ("current", "mac", "chip", "release"),
+            ),
+            (
+                "Search for current Mac chip for ai",
+                "how much unified memory is available",
+                ("current", "mac", "chip", "memory"),
+            ),
+            (
+                "Find current RTX 5090 laptop availability",
+                "what about pricing",
+                ("rtx", "5090", "laptop", "pricing"),
+            ),
+        ]
+        for prior_topic, model_query, expected_terms in cases:
+            block = al._normalize_web_search_block_query(
+                ToolBlock("web_search", model_query),
+                prior_topic,
+            )
+            normalized = block.content.lower()
+            for term in expected_terms:
+>               assert term in normalized, (prior_topic, model_query, block.content)
+E               AssertionError: ('Where is statistically better to live Sweden or Japan', 'what about schools', 'Where is statistically better to live Sweden or Japan')
+E               assert 'schools' in 'where is statistically better to live sweden or japan'
+
+tests/test_tool_policy.py:386: AssertionError
+_______________ test_agent_loop_retries_web_after_retry_preamble _______________
+
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x7f488b85d4e0>
+
+    def test_agent_loop_retries_web_after_retry_preamble(monkeypatch):
+        _patch_loop_basics(monkeypatch)
+        calls = []
+    
+        async def _fake_exec(block, *args, **kwargs):
+            query = al._web_search_query_from_block(block)
+            calls.append(query)
+            if len(calls) == 1:
+                return (
+                    "Check web",
+                    {
+                        "output": "[1] Can You Mix RAM Brands?\n  URL: https://example.test/ram\n  Snippet: PC RAM kits.",
+                        "exit_code": 0,
+                    },
+                )
+            return (
+                "Check web",
+                {
+                    "output": (
+                        "[1] Mac mini - Apple\n"
+                        "  URL: https://www.apple.com/shop/buy-mac/mac-mini\n"
+                        "  Snippet: Configure Mac mini with Apple silicon, unified memory, storage, and availability."
+                    ),
+                    "exit_code": 0,
+                },
+            )
+    
+        async def _fake_stream(_candidates, messages, **kwargs):
+            yield _delta_chunk(
+                "That search got garbled. Let me retry:\n"
+                '```web_search\n{"query":"How much vram or unified memory will be available"}\n```'
+            )
+            yield "data: [DONE]\n\n"
+    
+        async def _fake_synth(*args, **kwargs):
+            return "Apple lists unified memory and SSD storage separately on the configurator."
+    
+        monkeypatch.setattr(al, "execute_tool_block", _fake_exec, raising=False)
+        monkeypatch.setattr(al, "stream_llm_with_fallback", _fake_stream, raising=False)
+        monkeypatch.setattr("src.llm_core.llm_call_async", _fake_synth, raising=False)
+    
+        chunks = _collect(
+            al.stream_agent_loop(
+                "http://local.test/v1",
+                "local-model",
+                [{"role": "user", "content": "Search for current Mac chip for ai"}],
+                max_rounds=1,
+                relevant_tools={"web_search"},
+            )
+        )
+        events = _events(chunks)
+    
+        assert len(calls) == 2
+>       assert "current mac chip" in calls[1].lower()
+E       AssertionError: assert 'current mac chip' in 'how much vram or unified memory will be available official source'
+E        +  where 'how much vram or unified memory will be available official source' = <built-in method lower of str object at 0x7f488b85d370>()
+E        +    where <built-in method lower of str object at 0x7f488b85d370> = 'How much vram or unified memory will be available official source'.lower
+
+tests/test_tool_policy.py:1546: AssertionError
+=============================== warnings summary ===============================
+core/database.py:20
+  /tmp/clean48/core/database.py:20: MovedIn20Warning: The ``declarative_base()`` function is now available as sqlalchemy.orm.declarative_base(). (deprecated since: 2.0) (Background on SQLAlchemy 2.0 at: https://sqlalche.me/e/b8d9)
+    Base = declarative_base()
+
+tests/test_tool_policy.py::test_agent_loop_web_intent_cannot_reenable_caller_disabled_web_tools
+  /usr/local/lib/python3.14/site-packages/chromadb/telemetry/opentelemetry/__init__.py:128: DeprecationWarning: 'asyncio.iscoroutinefunction' is deprecated and slated for removal in Python 3.16; use inspect.iscoroutinefunction() instead
+    if asyncio.iscoroutinefunction(f):
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+FAILED tests/test_tool_policy.py::test_contextual_web_followup_trusts_topical_model_query
+FAILED tests/test_tool_policy.py::test_contextual_browser_discovery_cannot_drop_prior_subject
+FAILED tests/test_tool_policy.py::test_contextual_web_followup_matrix_restores_missing_subject_anchor
+FAILED tests/test_tool_policy.py::test_agent_loop_retries_web_after_retry_preamble
+4 failed, 238 passed, 2 warnings in 13.40s

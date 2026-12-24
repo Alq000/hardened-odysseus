@@ -1,0 +1,2 @@
+FAILED tests/test_titan_workspace_routes.py::test_swap_after_last_check_is_not_followed
+1 failed, 10 passed, 1 warning in 0.73s

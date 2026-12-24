@@ -10,7 +10,7 @@ import os
 import stat
 
 from fastapi import APIRouter, Depends, HTTPException, Request
-from fastapi.responses import FileResponse
+from fastapi.responses import StreamingResponse
 
 from routes.session_routes import _verify_session_owner
 from src.auth_helpers import require_chat_api_token_scope
@@ -92,26 +92,45 @@ def setup_titan_workspace_routes():
         if not os.path.isdir(ROOT):
             raise HTTPException(503, "Workspace files are not available here")
         base, p = resolve(session_id, path)
+        # open first, then check what was opened: the model controls the workspace and could swap a checked file
+        # for a symlink in between (O_NOFOLLOW + the descriptor's real path, as titan's ws_mcp does)
         try:
-            st = os.lstat(p)
+            fd = os.open(p, os.O_RDONLY | os.O_NOFOLLOW | getattr(os, "O_NONBLOCK", 0))
+        except PermissionError:
+            raise HTTPException(403, "this file is not readable from Odysseus (made private inside the workspace)")
         except OSError:
             raise HTTPException(404, "no such file")
-        if not stat.S_ISREG(st.st_mode):
-            raise HTTPException(404, "not a file")
-        if not os.access(p, os.R_OK):
-            raise HTTPException(403, "this file is not readable from Odysseus (made private inside the workspace)")
+        try:
+            st = os.fstat(fd)
+            real = os.path.realpath(f"/proc/self/fd/{fd}")
+            if not stat.S_ISREG(st.st_mode) or not real.startswith(base + os.sep):
+                raise HTTPException(404, "not a file in this chat's workspace")
+        except BaseException:
+            os.close(fd)
+            raise
         name = os.path.basename(p)
         ext = os.path.splitext(name)[1].lower()
-        headers = {"X-Content-Type-Options": "nosniff", "Cache-Control": "no-store",
+        headers = {"X-Content-Type-Options": "nosniff", "Cache-Control": "no-store", "Content-Length": str(st.st_size),
                    "Content-Security-Policy": "default-src 'none'; img-src 'self'; media-src 'self'; style-src 'unsafe-inline'"}
+        from urllib.parse import quote
+        disp = "inline"
         if not download and ext in INLINE:
+            media = INLINE[ext]
             if ext == ".pdf":
                 headers.pop("Content-Security-Policy")   # the browser's PDF viewer needs its own scripts
-            return FileResponse(p, media_type=INLINE[ext], headers=headers,
-                                content_disposition_type="inline", filename=name)
-        if not download and ext in TEXT:
-            return FileResponse(p, media_type="text/plain; charset=utf-8", headers=headers,
-                                content_disposition_type="inline", filename=name)
-        return FileResponse(p, media_type="application/octet-stream", headers=headers, filename=name)
+        elif not download and ext in TEXT:
+            media = "text/plain; charset=utf-8"
+        else:
+            media, disp = "application/octet-stream", "attachment"
+        headers["Content-Disposition"] = f"{disp}; filename*=utf-8''{quote(name)}"
+
+        def chunks(f=os.fdopen(fd, "rb")):
+            with f:
+                while True:
+                    b = f.read(1 << 20)
+                    if not b:
+                        break
+                    yield b
+        return StreamingResponse(chunks(), media_type=media, headers=headers)
 
     return router

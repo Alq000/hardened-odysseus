@@ -10,7 +10,7 @@ It runs on one workstation ("titan": EPYC, 2× RTX 3090, Arch Linux, rootless Po
 - **a sandboxed workspace per chat** (`ws_*` tools): one network-less container per chat for the agent's code.
 - **an agent mailbox**, an image/video pipeline (ComfyUI-based `h3img`), local model launchers, and an overlay
   for the Odysseus page (effort control on the message bar, live model speed bar, the browser preview, the gate cards).
-- **47 small, anchored patches to Odysseus itself**, applied to a pinned upstream commit before every image build.
+- **48 small, anchored patches to Odysseus itself**, applied to a pinned upstream commit before every image build.
 - **`cc`**: a sandbox for Claude Code with its own *dev* Odysseus (same containers, empty data) where changes are
   made and tested before being reviewed and promoted onto the real instance.
 
@@ -56,7 +56,8 @@ were added instead of being merged into the system prompt (opt-in) · 43. a requ
 server is retried once without them (the agent turn used to die with HTTP 400) · 44. the tools are sent in one fixed order
 (name and key order) on every agent round, so the ~10K-token tool block stays in the prompt cache · 45. pictures painted
 with "Paint & edit" go to the chat's workspace · 46. no "External operation … not independently verified" line after
-the agent browser or mail reads (kept for sending mail) · 47. the chat's workspace files, read-only, for the Files drawer.
+the agent browser or mail reads (kept for sending mail) · 47. the chat's workspace files, read-only, for the Files drawer · 48. the system prompt keeps the same sections on every
+round of a turn (document rules used to drop out of 14 of 152 follow-up calls).
 
 ## Change log (work done in the dev sandbox)
 
@@ -107,8 +108,12 @@ has been done).
   from the second round on). (`stable-tool-order`)
 - **Less noise**: the "External operation … not independently verified" line was on 38 of 166 evaluation answers,
   37 of them correct; dropped for browser tools and mail reads (patch 46). (`no-external-op-notice`)
-- Python halves of patches 32–47 are applied to the dev instance after a running benchmark finishes; their
-  browser checks and screenshots follow then. The `odysseus/` snapshot here is upstream + all 47 patches.
+- **Security fix in titan's workspace server**: attached pictures and videos were moved into the workspace's
+  `uploads` folder by path, so a symlink the agent created there could send them outside the workspace. The folder
+  is now opened without following links and the move happens relative to it; a test fails before and passes after.
+  (`paint-and-edit`)
+- Python halves of patches 32–48 are applied to the dev instance after a running benchmark finishes; their
+  browser checks and screenshots follow then. The `odysseus/` snapshot here is upstream + all 48 patches.
 
 ## Known problems
 - **The preview can't tell chats apart.** The browser's preview socket reports the tab shown last, not which
