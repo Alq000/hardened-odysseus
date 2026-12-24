@@ -1,0 +1,16 @@
+import fs from 'fs';
+const src = fs.readFileSync('/work/odysseus/static/js/chatRenderer.js', 'utf8');
+const m = src.match(/export function titanStatRows\(m\) \{[\s\S]*?\n\}\n/);
+const titanStatRows = new Function(m[0].replace('export function', 'return function').replace(/\n\}\n$/, '\n}'))();
+let ok = 0, n = 0;
+const t = (name, cond) => { n++; if (cond) ok++; else console.log('FAIL', name); };
+const full = titanStatRows({thinking_time_s: 12.345, thinking_tokens_est: 1234, tool_time_s: 4, agent_model_wait_time: 2, usage_buckets: [{input_tokens: 13260}]});
+console.log(full.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim());
+t('thinking row', full.includes('Thinking') && full.includes('12.3s') && full.includes('~1,234 tok'));
+t('tools row', full.includes('Tools') && full.includes('4.0s'));
+t('prefill est', full.includes('Prefill (est.)') && full.includes('6,630 tok/s'));
+t('backend prefill wins', titanStatRows({prefill_tps: 900.4, agent_model_wait_time: 2, usage_buckets: [{input_tokens: 10}]}).includes('>Prefill<'));
+t('empty', titanStatRows({}) === '' && titanStatRows(null) === '');
+t('tiny wait no prefill', titanStatRows({agent_model_wait_time: 0.01, usage_buckets: [{input_tokens: 5000}]}) === '');
+t('strings ignored (no injection)', titanStatRows({thinking_time_s: '<img src=x onerror=alert(1)>', tool_time_s: '<b>'}) === '');
+console.log(`${ok}/${n} passed`);

@@ -1,0 +1,18 @@
+import fs from 'fs';
+const s = fs.readFileSync('/work/odysseus/static/js/chatRenderer.js', 'utf8');
+const grab = (name) => s.slice(s.indexOf(`export function ${name}(`)).split('\n}\n')[0].replace('export ', '') + '\n}\n';
+const code = grab('safeToolScreenshotSrc') + grab('toolImagesHtml') + 'export { toolImagesHtml };';
+const m = await import('data:text/javascript,' + encodeURIComponent(code));
+const png = 'data:image/png;base64,iVBORw0KGgo=';
+const ok = (c, msg) => { console.log((c ? 'PASS ' : 'FAIL ') + msg); if (!c) process.exitCode = 1; };
+let h = m.toolImagesHtml({ tool: 'mcp__workspace__ws_run_python', screenshot: png, screenshots: [png, png] });
+ok((h.match(/<details/g) || []).length === 3, '3 figures for 1+2 images');
+ok(h.includes('Figure 1') && h.includes('Figure 3') && h.includes(' open>'), 'numbered + open');
+ok(h.includes('download="figure-2.png"'), 'download link per figure');
+h = m.toolImagesHtml({ tool: 'ws_run_python', screenshot: png });
+ok(h.includes('>Figure <a') && h.includes('download="figure.png"'), 'single figure, no number');
+h = m.toolImagesHtml({ tool: 'mcp__x__screenshot_page', screenshot: png });
+ok(h.includes('Screenshot') && !h.includes(' open>') && !h.includes('download'), 'other tools unchanged (collapsed Screenshot)');
+h = m.toolImagesHtml({ tool: 'ws_run_python', screenshot: png, screenshots: ['javascript:alert(1)', 'data:image/svg+xml;base64,AAAA', 'data:image/png;base64,AA"onerror=x'] });
+ok((h.match(/<details/g) || []).length === 1 && !h.includes('javascript') && !h.includes('svg') && !h.includes('onerror'), 'unsafe/SVG/injected srcs dropped');
+ok(m.toolImagesHtml({ tool: 'x' }) === '' && m.toolImagesHtml(null) === '', 'no images -> empty');

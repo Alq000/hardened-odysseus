@@ -99,6 +99,49 @@ export function safeToolScreenshotSrc(raw) {
   return '';
 }
 
+// titan patch 33: all images of a tool result. Python cells (ws_run_python) show their figures open, numbered,
+// each with a download link; other tools keep the collapsed "Screenshot" box.
+// titan patch 40: what the Message stats popup was missing - thinking time/tokens, tool time, prefill speed.
+// thinking_* and tool_time_s come from the server (src/titan_timing.py); prefill is backend-reported when the
+// backend gives it, else round 1's input tokens / the model wait before its first token (labelled "est.").
+export function titanStatRows(m) {
+  if (!m || typeof m !== 'object') return '';
+  const row = (label, value) => `<div class="ctx-stat-row"><span class="ctx-label">${label}</span><span class="ctx-stat-value">${value}</span></div>`;
+  const num = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
+  const out = [];
+  const tt = num(m.thinking_time_s), tk = num(m.thinking_tokens_est);
+  if (tt !== null || tk !== null) {
+    out.push(row('Thinking', [tt !== null ? `${tt.toFixed(1)}s` : '', tk !== null ? `~${Math.round(tk).toLocaleString()} tok` : ''].filter(Boolean).join(' · ')));
+  }
+  const tool = num(m.tool_time_s);
+  if (tool !== null) out.push(row('Tools', `${tool.toFixed(1)}s`));
+  let prefill = num(m.prefill_tps), est = false;
+  if (prefill === null) {
+    const b = Array.isArray(m.usage_buckets) ? m.usage_buckets[0] : null;
+    const inTok = b ? num(b.input_tokens) : null, wait = num(m.agent_model_wait_time);
+    if (inTok && wait && wait >= 0.05) { prefill = inTok / wait; est = true; }
+  }
+  if (prefill !== null && prefill > 0) {
+    const v = `${Math.round(prefill).toLocaleString()} tok/s`;
+    out.push(est ? row('<span title="Round 1 input tokens / wait before its first token. A cached prompt prefix counts as read, so this can exceed the real prefill speed.">Prefill (est.)</span>', v) : row('Prefill', v));
+  }
+  return out.join('');
+}
+
+export function toolImagesHtml(ev) {
+  const srcs = [ev && ev.screenshot].concat(Array.isArray(ev && ev.screenshots) ? ev.screenshots : [])
+    .map(safeToolScreenshotSrc).filter(Boolean);
+  if (!srcs.length) return '';
+  const figures = /(^|_)run_python$/.test(String((ev && ev.tool) || ''));
+  const e = (t) => String(t).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  return srcs.map((src, i) => {
+    const n = srcs.length > 1 ? ` ${i + 1}` : '';
+    const ext = (src.match(/^data:image\/(png|jpe?g|gif|webp)/i) || [, 'png'])[1].toLowerCase();
+    const dl = figures ? ` <a class="titan-figure-dl" href="${e(src)}" download="figure${n ? '-' + (i + 1) : ''}.${ext}" title="Download">download</a>` : '';
+    return `<details class="agent-tool-output${figures ? ' titan-figure' : ''}"${figures ? ' open' : ''}><summary>${figures ? 'Figure' : 'Screenshot'}${n}${dl}</summary><img src="${e(src)}" style="max-width:100%;border-radius:6px;margin-top:6px;border:1px solid var(--border)${figures ? ';background:#fff' : ''}" /></details>`;
+  }).join('');
+}
+
 export function safeDisplayImageSrc(raw) {
   const src = String(raw || '').trim();
   if (!src) return '';
@@ -2719,6 +2762,7 @@ export function displayMetrics(messageElement, metrics) {
         ${prepTime != null ? `<div class="ctx-stat-row"><span class="ctx-label">Prep</span><span class="ctx-stat-value">${prepTime}s</span></div>` : ''}
         ${modelWaitTime != null ? `<div class="ctx-stat-row"><span class="ctx-label">Model wait</span><span class="ctx-stat-value">${modelWaitTime}s</span></div>` : ''}
         ${visibleTtft != null ? `<div class="ctx-stat-row"><span class="ctx-label">TTFT</span><span class="ctx-stat-value">${Number(visibleTtft).toFixed(3)}s</span></div>` : ''}
+        ${titanStatRows(metrics)}
       </div>
       <div class="ctx-stat-section">
         ${schemaCount != null ? `<div class="ctx-stat-row ctx-tool-schemas" tabindex="0"><span class="ctx-label">Tool schemas</span><span class="ctx-stat-value">${Number(schemaCount).toLocaleString()}</span></div>` : ''}
@@ -3406,7 +3450,7 @@ export function addMessage(role, content, modelName, metadata) {
               if (currentBrowserUrl) lastPrivateBrowserUrl = currentBrowserUrl;
               outHtml += _browserPreviewHtml(ev.command, screenshotSrc, currentBrowserUrl);
             } else if (screenshotSrc) {
-              outHtml += `<details class="agent-tool-output"><summary>Screenshot</summary><img src="${uiModule.esc(screenshotSrc)}" style="max-width:100%;border-radius:6px;margin-top:6px;border:1px solid var(--border)" /></details>`;
+              outHtml += toolImagesHtml(ev);  // titan patch 33
             }
             // File-write/edit diff (persisted in the tool event) \u2014 re-render it
             // so it survives reload, matching the live stream.
@@ -3864,6 +3908,8 @@ const chatRenderer = {
   stripToolBlocks,
   copyMessageText,
   safeToolScreenshotSrc,
+  toolImagesHtml,  // titan patch 33
+  titanStatRows,  // titan patch 40
   safeDisplayImageSrc,
   removeAskUserCards,
   renderAskUserCard,

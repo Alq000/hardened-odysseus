@@ -4609,6 +4609,8 @@ def setup_chat_routes(
                     if _turn_contract is not None:
                         _forced_tools = set(_turn_contract.offered)
 
+                    from src import titan_timing as _t40   # titan patch 40: thinking/tool time for the stats popup
+                    _t40_timer = _t40.Timer()
                     async for chunk in _stream_agent_with_execution_bridge(
                         _external_execution_bridge(client_runtime_context),
                         sess.endpoint_url,
@@ -4661,6 +4663,7 @@ def setup_chat_routes(
                         if chunk.startswith("data: ") and not chunk.startswith("data: [DONE]"):
                             try:
                                 data = _render_state.consume(json.loads(chunk[6:]))
+                                _t40_timer.observe(data)   # titan patch 40
                                 chunk = "data: " + json.dumps(data) + "\n\n"
                                 if "delta" in data and data.get("type") != "final_response":
                                     # Reasoning tokens arrive flagged thinking:true.
@@ -4794,6 +4797,7 @@ def setup_chat_routes(
                                     yield chunk
                                 elif data.get("type") == "metrics":
                                     last_metrics = _render_state.metadata(data.get("data"))
+                                    last_metrics.update(_t40_timer.summary())   # titan patch 40
                                     if thinking_mode == "off":
                                         last_metrics.pop("thinking", None)
                                     _reported_model = last_metrics.get("model")
@@ -4960,11 +4964,31 @@ def setup_chat_routes(
         async def _safe_stream() -> AsyncGenerator[str, None]:
             """Wrapper that guarantees _active_streams cleanup even if stream_with_save
             raises before reaching a mode-specific finally block."""
+            # titan patch 32: per-chat state for titan's status export (no-op unless /titan-status is mounted)
+            try:
+                from src import titan_status as _t32
+                _t32.start(session)
+            except Exception:  # noqa: BLE001
+                _t32 = None
+            _t32_cancelled = False
             try:
                 async for chunk in stream_with_save():
+                    if _t32 is not None:
+                        try:
+                            _t32.observe(session, chunk)
+                        except Exception:  # noqa: BLE001
+                            pass
                     yield chunk
+            except (asyncio.CancelledError, GeneratorExit):
+                _t32_cancelled = True
+                raise
             finally:
                 _active_streams.pop(session, None)
+                if _t32 is not None:
+                    try:
+                        _t32.end(session, cancelled=_t32_cancelled)
+                    except Exception:  # noqa: BLE001
+                        pass
 
         # Compare panes and explicitly unattended native clients are
         # short-lived, single-shot generations with nobody to resume them.

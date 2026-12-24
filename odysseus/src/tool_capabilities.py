@@ -331,6 +331,7 @@ def capabilities_for_tool(tool_name: Any) -> ToolCapabilities:
             "br_new_password", "mail_list", "mail_read",
             "ws_list_files", "ws_read_file", "ws_write_file", "ws_run_bash", "ws_run_python",
             "ws_reset", "ws_view_image",   # the chat's own offline sandbox container
+            "ws_edit_file", "ws_show_file", "ws_video_remember",   # titan patch 38
             "ws_install", "ws_make_images", "ws_make_video",   # titan's own gate asks (patches 22, 25)
             "ws_video_people", "ws_video_edit", "ws_video_story", "ws_edit_picture",   # patch 27
             "br_click", "br_type", "br_press", "mail_send"}:   # these four: titan's own gate asks

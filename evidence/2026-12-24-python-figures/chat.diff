@@ -1,0 +1,20 @@
+--- /tmp/chat.js.orig	2026-12-24 02:02:32.673375135 +0000
++++ static/js/chat.js	2026-12-24 02:02:32.709513701 +0000
+@@ -4966,16 +4966,7 @@
+                     _updatePrivateBrowserPreview(json, contentEl);
+                     const screenshotSrc = chatRenderer.safeToolScreenshotSrc(json.screenshot);
+                     if (screenshotSrc && !_isPrivateBrowserTool(json.tool)) {
+-                      const details = document.createElement('details');
+-                      details.className = 'agent-tool-output';
+-                      const summary = document.createElement('summary');
+-                      summary.textContent = 'Screenshot';
+-                      const img = document.createElement('img');
+-                      img.src = screenshotSrc;
+-                      img.style.cssText = 'max-width:100%;border-radius:6px;margin-top:6px;border:1px solid var(--border)';
+-                      details.appendChild(summary);
+-                      details.appendChild(img);
+-                      contentEl.appendChild(details);
++                      contentEl.insertAdjacentHTML('beforeend', chatRenderer.toolImagesHtml(json));  // titan patch 33
+                     }
+                   }
+                 }

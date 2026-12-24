@@ -7040,7 +7040,7 @@ import { attachColorPicker } from './colorPicker.js?v=20260910eyedropper1';
     const staleHtmlPreview = document.getElementById('doc-html-preview');
     if (staleHtmlPreview) {
       staleHtmlPreview.style.display = 'none';
-      staleHtmlPreview.srcdoc = '';
+      _titanPreview(staleHtmlPreview, '');  // titan patch 35
     }
     const staleCsvPreview = document.getElementById('doc-csv-preview');
     if (staleCsvPreview) staleCsvPreview.style.display = 'none';
@@ -7642,7 +7642,7 @@ import { attachColorPicker } from './colorPicker.js?v=20260910eyedropper1';
       <div id="doc-md-preview" class="doc-md-preview" style="display:none"></div>
       <div id="doc-docx-preview" class="doc-docx-preview" style="display:none"></div>
       <div id="doc-csv-preview" class="doc-csv-preview" style="display:none"></div>
-      <iframe id="doc-html-preview" class="doc-html-preview" sandbox="allow-scripts allow-modals" style="display:none"></iframe>
+      <iframe id="doc-html-preview" class="doc-html-preview" sandbox="allow-scripts" referrerpolicy="no-referrer" data-note="titan patch 35: artifact sandbox" style="display:none"></iframe>
       <div id="doc-pdf-view" style="display:none;width:100%;flex:1;min-height:0;overflow:auto;background:#525659;padding:20px 0;position:relative;">
         <div id="doc-pdf-save-pill" style="display:none;position:absolute;top:8px;right:14px;padding:4px 10px;border-radius:12px;font-size:11px;z-index:5;pointer-events:none;background:transparent;color:transparent;"></div>
       </div>
@@ -14327,7 +14327,7 @@ import { attachColorPicker } from './colorPicker.js?v=20260910eyedropper1';
       _refreshMarkdownPreviewIfVisible(doc.id, content);
       if (_htmlPreviewActive && _isRenderLang(doc.language)) {
         const iframe = document.getElementById('doc-html-preview');
-        if (iframe) iframe.srcdoc = _themedRenderSrcdoc(content, doc.language);
+        if (iframe) _titanPreview(iframe, _themedRenderSrcdoc(content, doc.language));  // titan patch 35
       }
     }
     saveDocument({ silent: true });
@@ -16432,6 +16432,24 @@ import { attachColorPicker } from './colorPicker.js?v=20260910eyedropper1';
     return `<style>${theme}</style>${source}`;
   }
 
+  // titan patch 35: the HTML/SVG preview runs in the artifact sandbox (/static/titan-artifact.html: opaque origin,
+  // own CSP without network) instead of a srcdoc frame that inherited Odysseus's origin policy.
+  function _titanPreview(iframe, html) {
+    if (!iframe) return;
+    if (iframe._titanOff) { iframe._titanOff(); iframe._titanOff = null; }
+    iframe.setAttribute('sandbox', 'allow-scripts');
+    iframe.removeAttribute('srcdoc');
+    if (!html) { iframe.src = 'about:blank'; return; }
+    const onMessage = (e) => {
+      if (e.source === iframe.contentWindow && e.data && e.data.type === 'titan-artifact-ready') {
+        iframe.contentWindow.postMessage({ type: 'titan-artifact', html: String(html), mode: 'html' }, '*');
+      }
+    };
+    window.addEventListener('message', onMessage);
+    iframe._titanOff = () => window.removeEventListener('message', onMessage);
+    iframe.src = '/static/titan-artifact.html?r=' + Date.now();
+  }
+
   function toggleHtmlPreview() {
     const iframe = document.getElementById('doc-html-preview');
     const wrap = document.getElementById('doc-editor-wrap');
@@ -16444,7 +16462,7 @@ import { attachColorPicker } from './colorPicker.js?v=20260910eyedropper1';
       if (mdPreview) mdPreview.style.display = 'none';
       const code = textarea.value || '';
       const lang = document.getElementById('doc-language-select')?.value || '';
-      iframe.srcdoc = _themedRenderSrcdoc(code, lang);
+      _titanPreview(iframe, _themedRenderSrcdoc(code, lang));  // titan patch 35
       iframe.style.display = '';
       wrap.style.display = 'none';
       _htmlPreviewActive = true;
@@ -16460,7 +16478,7 @@ import { attachColorPicker } from './colorPicker.js?v=20260910eyedropper1';
     const wrap = document.getElementById('doc-editor-wrap');
     if (!_htmlPreviewActive) return;
     _htmlPreviewActive = false;
-    if (iframe) { iframe.style.display = 'none'; iframe.srcdoc = ''; }
+    if (iframe) { iframe.style.display = 'none'; _titanPreview(iframe, ''); }  // titan patch 35
     if (wrap) wrap.style.display = '';
     renderTabs();
   }
@@ -17191,7 +17209,7 @@ import { attachColorPicker } from './colorPicker.js?v=20260910eyedropper1';
         if (!_htmlPreviewActive) toggleHtmlPreview();
         else {
           const iframe = document.getElementById('doc-html-preview');
-          if (iframe) iframe.srcdoc = _themedRenderSrcdoc(docs.get(docId)?.content || '', 'svg');
+          if (iframe) _titanPreview(iframe, _themedRenderSrcdoc(docs.get(docId)?.content || '', 'svg'));  // titan patch 35
         }
       });
     } else if (finalLangLower === 'csv') {

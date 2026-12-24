@@ -1,0 +1,21 @@
+$ python3 -m pytest -q -p no:cacheprovider tests/test_email_microsoft_oauth.py -v
+tests/test_email_microsoft_oauth.py::test_authorize_sends_pkce_challenge_scopes_and_sets_bound_cookie PASSED [  7%]
+tests/test_email_microsoft_oauth.py::test_authorize_without_client_id_refuses PASSED [ 15%]
+tests/test_email_microsoft_oauth.py::test_tenant_env_is_used_and_garbage_falls_back PASSED [ 23%]
+tests/test_email_microsoft_oauth.py::test_callback_writes_encrypted_tokens_and_fills_outlook_hosts PASSED [ 30%]
+tests/test_email_microsoft_oauth.py::test_callback_without_pkce_cookie_writes_nothing PASSED [ 38%]
+tests/test_email_microsoft_oauth.py::test_callback_with_cookie_from_another_flow_writes_nothing PASSED [ 46%]
+tests/test_email_microsoft_oauth.py::test_callback_rejects_a_different_mailbox PASSED [ 53%]
+tests/test_email_microsoft_oauth.py::test_callback_requires_an_identity_and_a_refresh_token PASSED [ 61%]
+tests/test_email_microsoft_oauth.py::test_callback_tampered_state_rejected PASSED [ 69%]
+tests/test_email_microsoft_oauth.py::test_refresh_stores_rotated_refresh_token PASSED [ 76%]
+tests/test_email_microsoft_oauth.py::test_refresh_failure_returns_none PASSED [ 84%]
+tests/test_email_microsoft_oauth.py::test_imap_and_smtp_use_xoauth2_with_microsoft_token PASSED [ 92%]
+tests/test_email_microsoft_oauth.py::test_expired_token_without_client_id_gives_reconnect_error PASSED [100%]
+======================== 13 passed, 1 warning in 1.76s =========================
+
+$ python3 -m pytest -q -p no:cacheprovider $(ls tests/*.py | grep -i "email\|mail")   # every mail test in the repo
+=========================== short test summary info ============================
+FAILED tests/test_email_library_module_graph_js.py::test_every_package_module_evaluates_on_its_own_in_a_browser
+FAILED tests/test_email_library_module_graph_js.py::test_wrapper_and_entry_module_hand_out_the_same_functions
+2 failed, 496 passed, 35 skipped, 85 warnings in 38.39s

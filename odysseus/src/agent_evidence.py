@@ -496,9 +496,15 @@ def _path_is_mentioned(command: str, required_path: str) -> bool:
     return path in command or Path(path).name in command
 
 
+def _titan_virtual(path: str) -> str:   # titan patch 37
+    """titan's chat sandbox reports /work/<file>; upstream's virtual workspace is /workspace/<file>."""
+    path = str(path or "").strip()
+    return "/workspace" + path[5:] if path == "/work" or path.startswith("/work/") else path
+
+
 def _artifact_path_matches_required(artifact_path: str, required_path: str, workspace: str = "") -> bool:
-    artifact = str(artifact_path or '').strip()
-    required = _clean_path(required_path)
+    artifact = _titan_virtual(str(artifact_path or '').strip())   # titan patch 37
+    required = _titan_virtual(_clean_path(required_path))
     if not artifact or not required:
         return False
     return artifact_identity(artifact, workspace) == artifact_identity(required, workspace)
@@ -526,7 +532,8 @@ def _titan_ws_changed(tool: str, output: Any) -> list[str]:   # titan patch 23
 def _titan_ws_alias(tool: str, command: str) -> tuple[str, str]:   # titan patch 21
     """Read the chat's sandbox tools (mcp__<id>__ws_*) as the native tools they mirror."""
     short = str(tool or "").rsplit("__", 1)[-1]
-    if not str(tool or "").startswith("mcp__") or short not in ("ws_write_file", "ws_run_bash", "ws_run_python"):
+    if not str(tool or "").startswith("mcp__") or short not in ("ws_write_file", "ws_edit_file",   # titan patch 38
+                                                                "ws_run_bash", "ws_run_python"):
         return tool, command
     try:
         args = json.loads(command or "{}")
@@ -539,6 +546,11 @@ def _titan_ws_alias(tool: str, command: str) -> tuple[str, str]:   # titan patch
         if path and not path.startswith("/"):
             path = "/work/" + path
         return "write_file", json.dumps({"path": path, "content": str(args.get("content") or "")})
+    if short == "ws_edit_file":   # titan patch 38: an exact in-place edit is an edit_file
+        path = str(args.get("path") or "").strip()
+        if path and not path.startswith("/"):
+            path = "/work/" + path
+        return "edit_file", json.dumps({"path": path})
     if short == "ws_run_bash":
         return "bash", str(args.get("command") or "")
     return "python", str(args.get("code") or "")

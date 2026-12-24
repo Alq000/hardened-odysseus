@@ -1,0 +1,1 @@
+daemon CPU over 60 s idle-with-all-sources: 0.14 s = 0.23% of one core; VmRSS:	   25664 kB

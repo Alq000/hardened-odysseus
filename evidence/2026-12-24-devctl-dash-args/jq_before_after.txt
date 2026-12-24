@@ -1,0 +1,9 @@
+$ jq -nc --argjson t 600 '{argv:$ARGS.positional, timeout:$t}' --args ls -la /x   # before
+jq: Unknown option -la
+Use jq --help for help with command-line options,
+or see the jq manpage, or online docs  at https://jqlang.github.io/jq
+$ jq -nc --argjson t 600 '{argv:$ARGS.positional, timeout:$t}' --args -- ls -la /x   # after
+{"argv":["ls","-la","/x"],"timeout":600}
+$ ... --args -- -- x   # a literal -- argument survives
+["--","x"]
+jq-1.7

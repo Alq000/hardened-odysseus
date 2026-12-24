@@ -1,0 +1,42 @@
+--- /tmp/chatRenderer.js.orig	2026-12-24 02:02:32.671146756 +0000
++++ static/js/chatRenderer.js	2026-12-24 02:02:40.916600803 +0000
+@@ -99,6 +99,22 @@
+   return '';
+ }
+ 
++// titan patch 33: all images of a tool result. Python cells (ws_run_python) show their figures open, numbered,
++// each with a download link; other tools keep the collapsed "Screenshot" box.
++export function toolImagesHtml(ev) {
++  const srcs = [ev && ev.screenshot].concat(Array.isArray(ev && ev.screenshots) ? ev.screenshots : [])
++    .map(safeToolScreenshotSrc).filter(Boolean);
++  if (!srcs.length) return '';
++  const figures = /(^|_)run_python$/.test(String((ev && ev.tool) || ''));
++  const e = (t) => String(t).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
++  return srcs.map((src, i) => {
++    const n = srcs.length > 1 ? ` ${i + 1}` : '';
++    const ext = (src.match(/^data:image\/(png|jpe?g|gif|webp)/i) || [, 'png'])[1].toLowerCase();
++    const dl = figures ? ` <a class="titan-figure-dl" href="${e(src)}" download="figure${n ? '-' + (i + 1) : ''}.${ext}" title="Download">download</a>` : '';
++    return `<details class="agent-tool-output${figures ? ' titan-figure' : ''}"${figures ? ' open' : ''}><summary>${figures ? 'Figure' : 'Screenshot'}${n}${dl}</summary><img src="${e(src)}" style="max-width:100%;border-radius:6px;margin-top:6px;border:1px solid var(--border)${figures ? ';background:#fff' : ''}" /></details>`;
++  }).join('');
++}
++
+ export function safeDisplayImageSrc(raw) {
+   const src = String(raw || '').trim();
+   if (!src) return '';
+@@ -3406,7 +3422,7 @@
+               if (currentBrowserUrl) lastPrivateBrowserUrl = currentBrowserUrl;
+               outHtml += _browserPreviewHtml(ev.command, screenshotSrc, currentBrowserUrl);
+             } else if (screenshotSrc) {
+-              outHtml += `<details class="agent-tool-output"><summary>Screenshot</summary><img src="${uiModule.esc(screenshotSrc)}" style="max-width:100%;border-radius:6px;margin-top:6px;border:1px solid var(--border)" /></details>`;
++              outHtml += toolImagesHtml(ev);  // titan patch 33
+             }
+             // File-write/edit diff (persisted in the tool event) \u2014 re-render it
+             // so it survives reload, matching the live stream.
+@@ -3864,6 +3880,7 @@
+   stripToolBlocks,
+   copyMessageText,
+   safeToolScreenshotSrc,
++  toolImagesHtml,  // titan patch 33
+   safeDisplayImageSrc,
+   removeAskUserCards,
+   renderAskUserCard,

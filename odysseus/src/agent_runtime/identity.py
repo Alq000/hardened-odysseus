@@ -147,6 +147,8 @@ def is_test_command(command: str) -> bool:
         args = list(words[1:])
         while args and args[0] in {'-I', '-S', '-s', '-E', '-B', '-u'}:
             args.pop(0)
+        if args and re.fullmatch(r'(?:[\w./-]*/)?(?:test_[\w-]+|[\w-]+_test)\.py', args[0]):
+            return True   # titan patch 37: `python3 test_x.py` (unittest.main() script) is a test run
         return len(args) >= 2 and args[:2] in (['-m', 'pytest'], ['-m', 'unittest'])
     if binary in {'npm', 'pnpm', 'yarn', 'make', 'cargo', 'go'}:
         args = words[1:]

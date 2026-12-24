@@ -1,0 +1,28 @@
+--- /tmp/odysseus-patches.pre39.py	2026-12-24 02:51:20.653365671 +0000
++++ /work/titan-browser/files/odysseus-patches.py	2026-12-24 02:52:43.029167798 +0000
+@@ -144,6 +144,8 @@
+      incomplete: required artifacts lack successful mutation evidence" (7 of 12 such eval runs).
+  38. titan's ws_edit_file / ws_show_file / ws_video_remember are known sandbox tools (no approval prompt, no
+      "external operation" line), and ws_edit_file counts as an edit for the fact-checker.
++ 39. Gmail accounts connected with Google OAuth get smtp_security=starttls with port 587 (the column default
++     "ssl" made sending fail).
+ """
+ import pathlib
+ import sys
+@@ -1718,4 +1720,16 @@
+      '    if short == "ws_run_bash":\n        return "bash", str(args.get("command") or "")\n',
+      '    if short == "ws_edit_file":   # titan patch 38: an exact in-place edit is an edit_file\n        path = str(args.get("path") or "").strip()\n        if path and not path.startswith("/"):\n            path = "/work/" + path\n        return "edit_file", json.dumps({"path": path})\n    if short == "ws_run_bash":\n        return "bash", str(args.get("command") or "")\n',
+      'titan patch 38: an exact in-place edit is an edit_file')
++# ---- titan patch 39: Gmail OAuth accounts get STARTTLS for port 587 (like the Microsoft path)
++edit('routes/email/email_routes.py',
++     '            if not row.smtp_host:\n                row.smtp_host = "smtp.gmail.com"\n                row.smtp_port = 587\n',
++     '            if not row.smtp_host:\n                row.smtp_host = "smtp.gmail.com"\n                row.smtp_port = 587\n                row.smtp_security = "starttls"   # titan patch 39: the column defaults to "ssl" (wrong for 587)\n',
++     'titan patch 39: the column defaults to "ssl"')
++_p39 = SRC / "tests/test_titan_gmail_starttls.py"
++_c39 = '"""titan patch 39: a Gmail account connected via Google OAuth gets STARTTLS for smtp.gmail.com:587."""\nfrom unittest import mock\nimport pytest\nfrom tests.test_email_oauth import _make_db, _make_account, _callback_endpoint, _FakeRequest, _location\n\n\n@pytest.mark.asyncio\nasync def test_google_callback_sets_starttls_for_587():\n    from routes.email_helpers import make_oauth_state, _smtp_security_mode\n    from core.database import EmailAccount\n    db, Factory = _make_db()\n    row = _make_account(db, account_id="acct-g", owner="alice", imap_host="", smtp_host="", smtp_port=None,\n                       imap_user="alice@gmail.com", smtp_user="alice@gmail.com")\n    assert row.smtp_security == "ssl"          # the column default the bug came from\n    db.close()\n    tok = mock.MagicMock(); tok.raise_for_status = mock.MagicMock()\n    tok.json.return_value = {"access_token": "ya29.x", "refresh_token": "1//y", "expires_in": 3600}\n    info = mock.MagicMock(); info.is_success = True; info.json.return_value = {"email": "alice@gmail.com", "name": "A"}\n    with mock.patch("httpx.post", return_value=tok), mock.patch("httpx.get", return_value=info), \\\n         mock.patch("core.database.SessionLocal", Factory):\n        resp = await _callback_endpoint()(code="4/c", state=make_oauth_state("acct-g", "alice"), error=None,\n                                          request=_FakeRequest())\n    assert "email_oauth_success=1" in _location(resp)\n    v = Factory(); t = v.query(EmailAccount).filter(EmailAccount.id == "acct-g").first(); v.close()\n    assert (t.smtp_host, t.smtp_port, t.smtp_security) == ("smtp.gmail.com", 587, "starttls")\n    assert _smtp_security_mode({"smtp_security": t.smtp_security, "smtp_port": t.smtp_port}) == "starttls"\n\n\n@pytest.mark.asyncio\nasync def test_existing_smtp_settings_are_left_alone():\n    from routes.email_helpers import make_oauth_state\n    from core.database import EmailAccount\n    db, Factory = _make_db()\n    _make_account(db, account_id="acct-h", owner="alice", smtp_host="smtp.gmail.com", smtp_port=465, smtp_security="ssl",\n                  imap_user="alice@gmail.com", smtp_user="alice@gmail.com")\n    db.close()\n    tok = mock.MagicMock(); tok.raise_for_status = mock.MagicMock()\n    tok.json.return_value = {"access_token": "ya29.x", "refresh_token": "1//y", "expires_in": 3600}\n    info = mock.MagicMock(); info.is_success = True; info.json.return_value = {"email": "alice@gmail.com"}\n    with mock.patch("httpx.post", return_value=tok), mock.patch("httpx.get", return_value=info), \\\n         mock.patch("core.database.SessionLocal", Factory):\n        await _callback_endpoint()(code="4/c", state=make_oauth_state("acct-h", "alice"), error=None, request=_FakeRequest())\n    v = Factory(); t = v.query(EmailAccount).filter(EmailAccount.id == "acct-h").first(); v.close()\n    assert (t.smtp_port, t.smtp_security) == (465, "ssl")\n'
++if not _p39.exists() or _p39.read_text(encoding="utf-8") != _c39:
++    _p39.write_text(_c39, encoding="utf-8")
++    print("  tests/test_titan_gmail_starttls.py: written")
++else:
++    print("  tests/test_titan_gmail_starttls.py: already patched")
+ print("odysseus-patches: all applied")

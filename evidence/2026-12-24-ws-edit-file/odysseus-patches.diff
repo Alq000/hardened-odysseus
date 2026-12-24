@@ -1,0 +1,40 @@
+--- /tmp/odysseus-patches.pre38.py	2026-12-24 02:49:44.924816899 +0000
++++ odysseus-patches.py	2026-12-24 02:50:35.139600507 +0000
+@@ -136,6 +136,14 @@
+      src/titan_status.py (prep / thinking / writing / tool <name> / approval / done / error / stopped, model,
+      tok/s), written atomically to /titan-status/odysseus.json (launcher mount) at most once a second. No-op when
+      the folder isn't mounted. Hook: chat_routes _safe_stream only.
++ 36. A forced final answer (loop breaker, budgets) repeats its "tools are off, answer now" note as the last
++     message of that request (it used to sit only in the merged top system prompt, thousands of tokens back; the
++     model tried another tool call, the parser swallowed it and the user got HTTP 502).
++ 37. The fact-checker understands titan's workspace: /work/<file> counts as the virtual /workspace/<file>, and
++     `python3 test_x.py` counts as a test run. Before, answers about files the model had written got "The task is
++     incomplete: required artifacts lack successful mutation evidence" (7 of 12 such eval runs).
++ 38. titan's ws_edit_file / ws_show_file / ws_video_remember are known sandbox tools (no approval prompt, no
++     "external operation" line), and ws_edit_file counts as an edit for the fact-checker.
+ """
+ import pathlib
+ import sys
+@@ -1692,4 +1700,22 @@
+      "        return len(args) >= 2 and args[:2] in (['-m', 'pytest'], ['-m', 'unittest'])\n",
+      "        if args and re.fullmatch(r'(?:[\\w./-]*/)?(?:test_[\\w-]+|[\\w-]+_test)\\.py', args[0]):\n            return True   # titan patch 37: `python3 test_x.py` (unittest.main() script) is a test run\n        return len(args) >= 2 and args[:2] in (['-m', 'pytest'], ['-m', 'unittest'])\n",
+      'titan patch 37: `python3 test_x.py`')
++# ---- titan patch 38: titan's ws_edit_file / ws_show_file / ws_video_remember are known sandbox tools (no approval
++#      prompt, no 'external operation' line); ws_edit_file counts as an edit for the fact-checker
++edit('src/tool_capabilities.py',
++     '            "ws_reset", "ws_view_image",   # the chat\'s own offline sandbox container\n',
++     '            "ws_reset", "ws_view_image",   # the chat\'s own offline sandbox container\n            "ws_edit_file", "ws_show_file", "ws_video_remember",   # titan patch 38\n',
++     '"ws_edit_file", "ws_show_file", "ws_video_remember",   # titan patch 38')
++edit('src/agent_runtime/effect_adapters.py',
++     '                "ws_edit_picture"):   # titan patches 22, 25, 27\n',
++     '                "ws_edit_picture", "ws_edit_file", "ws_show_file", "ws_video_remember"):   # titan patches 22, 25, 27, 38\n',
++     '"ws_edit_file", "ws_show_file", "ws_video_remember"):   # titan patches 22, 25, 27, 38')
++edit('src/agent_evidence.py',
++     '    if not str(tool or "").startswith("mcp__") or short not in ("ws_write_file", "ws_run_bash", "ws_run_python"):\n',
++     '    if not str(tool or "").startswith("mcp__") or short not in ("ws_write_file", "ws_edit_file",   # titan patch 38\n                                                                "ws_run_bash", "ws_run_python"):\n',
++     '"ws_edit_file",   # titan patch 38')
++edit('src/agent_evidence.py',
++     '    if short == "ws_run_bash":\n        return "bash", str(args.get("command") or "")\n',
++     '    if short == "ws_edit_file":   # titan patch 38: an exact in-place edit is an edit_file\n        path = str(args.get("path") or "").strip()\n        if path and not path.startswith("/"):\n            path = "/work/" + path\n        return "edit_file", json.dumps({"path": path})\n    if short == "ws_run_bash":\n        return "bash", str(args.get("command") or "")\n',
++     'titan patch 38: an exact in-place edit is an edit_file')
+ print("odysseus-patches: all applied")

@@ -1,0 +1,8 @@
+--- PATCHED W01-fibonacci.r1: satisfied | all declared artifacts have successful execution evidence; no executable verifier was reported
+Output available: fib.py. No passing executable test result was recorded.
+
+--- PATCHED X01-tdd-parse-duration.r1: failed | the latest executable verifier failed
+The task is incomplete: the latest executable verifier failed.
+
+status changes:
+incomplete-notice before: 1 after: 1 of 12

@@ -99,6 +99,8 @@ class SecurityHeadersMiddleware(BaseHTTPMiddleware):
         is_document_pdf_preview = path.startswith("/api/document/") and path.endswith("/render-pdf")
         # Visual report pages are self-contained HTML — need inline scripts + external images
         is_report = path.startswith("/api/research/report/")
+        # titan patch 35: the artifact frame (static/titan-artifact.html) - its own strict, sandboxed policy
+        is_titan_artifact = path == "/static/titan-artifact.html"
 
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["Referrer-Policy"] = "no-referrer"
@@ -111,7 +113,29 @@ class SecurityHeadersMiddleware(BaseHTTPMiddleware):
         if is_https:
             response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
 
-        if is_report:
+        if is_titan_artifact:
+            # titan patch 35: opaque origin even if opened directly (CSP sandbox), scripts only inline, no network
+            # of any kind, framable only by Odysseus itself.
+            response.headers["X-Frame-Options"] = "SAMEORIGIN"
+            response.headers["Cache-Control"] = "no-store"
+            response.headers["Content-Security-Policy"] = (
+                "sandbox allow-scripts; "
+                "default-src 'none'; "
+                "script-src 'unsafe-inline' 'unsafe-eval'; "
+                "style-src 'unsafe-inline'; "
+                "img-src data: blob:; "
+                "media-src data: blob:; "
+                "font-src data:; "
+                "connect-src 'none'; "
+                "form-action 'none'; "
+                "base-uri 'none'; "
+                "frame-src 'none'; "
+                "worker-src 'none'; "
+                "manifest-src 'none'; "
+                "object-src 'none'; "
+                "frame-ancestors 'self'"
+            )
+        elif is_report:
             response.headers["Content-Security-Policy"] = (
                 "default-src 'self'; "
                 "script-src 'self' 'unsafe-inline'; "

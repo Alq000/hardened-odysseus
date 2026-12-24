@@ -1,0 +1,13 @@
+--- /tmp/chat.js.pre34	2026-12-24 02:10:15.292032940 +0000
++++ /work/odysseus/static/js/chat.js	2026-12-24 02:10:15.325034358 +0000
+@@ -4999,6 +4999,10 @@
+                 // document editor from the real doc metadata carried on the
+                 // tool result so "create a document" never leaves only a chat
+                 // link behind if the later doc_update event is missed.
++                if (documentModule && json.doc_id && /(^|_)ws_show_file$/.test(String(json.tool || ''))
++                    && documentModule.loadDocument) {
++                  documentModule.loadDocument(json.doc_id);  // titan patch 34: a workspace file the model showed
++                }
+                 if (
+                   documentModule
+                   && json.doc_id

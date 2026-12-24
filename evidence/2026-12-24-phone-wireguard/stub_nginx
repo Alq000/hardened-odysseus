@@ -1,0 +1,2 @@
+#!/bin/sh
+echo "configure arguments: --with-http_ssl_module ${NGX_MODS:---with-http_auth_request_module}" >&2

@@ -1,0 +1,2 @@
+Thinking 12.3s · ~1,234 tok Tools 4.0s Prefill (est.) 6,630 tok/s
+7/7 passed

@@ -1,0 +1,26 @@
+#!/bin/sh
+# Polybar module for the Odysseus status export (see odysseus_status.schema.md). It follows the change stream,
+# so it uses no CPU while nothing changes. Needs socat and jq (both in Arch's repos).
+#   [module/odysseus]
+#   type = custom/script
+#   exec = ~/.local/bin/odysseus-status-polybar
+#   tail = true
+S="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/odysseus/status.sock"
+while :; do
+  if [ -S "$S" ]; then
+    socat -u "UNIX-CONNECT:$S" - 2>/dev/null | while IFS= read -r line; do
+      [ -n "$line" ] || continue          # keep-alive
+      printf '%s\n' "$line" | jq -r '
+        [ (.model | select(.state != "stopped") | "\(.slot // "llm") \(.state)" + (if .state == "busy" then " \(.gen_tok_s // 0)t/s" else "" end)),
+          (.odysseus.chats[]? | select(.state | IN("prep","thinking","writing","tool","approval")) | .state + (if .tool then ":" + .tool else "" end)),
+          (if .gate.pending > 0 then "! \(.gate.pending) approve" else empty end),
+          (.browser | select(.state == "busy") | "web " + (.tool // "")),
+          (.h3img.job | select(. != null and ((.text // "") | test("done|failed|delivered$") | not)) | "\(.kind) \(.item // "")/\(.of // "")"),
+          (if (.gpus | length) > 0 then (.gpus | map("\(.temp_c)°") | join(" ")) else empty end)
+        ] | join("  ")'
+    done
+  else
+    echo "odysseus off"
+  fi
+  sleep 5
+done

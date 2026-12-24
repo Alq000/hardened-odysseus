@@ -57,6 +57,8 @@ from .email_helpers import (
     _IMAP_TIMEOUT_SECONDS, _open_imap_connection,
     _get_valid_google_token, _xoauth2_bytes, _xoauth2_raw,
     make_oauth_state, verify_oauth_state,
+    _get_valid_microsoft_token, OAUTH_PROVIDERS, MS_OAUTH_IMAP_HOST, MS_OAUTH_SMTP_HOST,  # titan patch 30e
+    MS_OAUTH_SCOPES, ms_oauth_url, ms_token_request, ms_id_token_email,
     EmailNotConfiguredError,
     _imap_connect, _imap, _decode_header, _detect_sent_folder, _detect_drafts_folder,
     _extract_attachment_text, _list_attachments_from_msg, _has_visible_attachments, _is_likely_signature_image_attachment,
@@ -7417,27 +7419,33 @@ def setup_email_routes():
         google_token_loaded = False
         google_ssl_context = (
             ssl.create_default_context()
-            if oauth_provider == "google"
+            if oauth_provider in OAUTH_PROVIDERS
             else None
         )
 
-        def _google_token():
+        def _google_token():  # titan patch 30f: either OAuth provider
             nonlocal google_token, google_token_loaded
             if not google_token_loaded:
-                google_token = _get_valid_google_token(body.get("account_id"), body)
+                getter = _get_valid_microsoft_token if oauth_provider == "microsoft" else _get_valid_google_token
+                google_token = getter(body.get("account_id"), body)
                 google_token_loaded = True
             if not google_token:
-                raise RuntimeError("Google OAuth token unavailable — reconnect the account")
+                name = "Microsoft" if oauth_provider == "microsoft" else "Google"
+                raise RuntimeError(f"{name} OAuth token unavailable — reconnect the account")
             return google_token
 
         if imap_port_err:
             imap_result = {"ok": False, "error": imap_port_err}
-        elif not (imap_host and imap_user and (imap_pass or oauth_provider == "google")):
+        elif not (imap_host and imap_user and (imap_pass or oauth_provider in OAUTH_PROVIDERS)):   # titan patch 30g
             imap_result = {"ok": False, "error": "Need IMAP host, username, and password"}
         elif oauth_provider == "google" and _normalized_mail_host(imap_host) != _GOOGLE_OAUTH_IMAP_HOST:
             imap_result = {"ok": False, "error": "Google OAuth IMAP requires imap.gmail.com"}
         elif oauth_provider == "google" and not _google_oauth_imap_transport_allowed(imap_port, imap_starttls):
             imap_result = {"ok": False, "error": "Google OAuth IMAP requires TLS on port 993 or STARTTLS on port 143"}
+        elif oauth_provider == "microsoft" and _normalized_mail_host(imap_host) != MS_OAUTH_IMAP_HOST:   # titan patch 30h
+            imap_result = {"ok": False, "error": f"Microsoft OAuth IMAP requires {MS_OAUTH_IMAP_HOST}"}
+        elif oauth_provider == "microsoft" and not _google_oauth_imap_transport_allowed(imap_port, imap_starttls):
+            imap_result = {"ok": False, "error": "Microsoft OAuth IMAP requires TLS on port 993 or STARTTLS on port 143"}
         else:
             # Connection mode resolution:
             #   STARTTLS on  → plain IMAP4 + .starttls() (upgrade)
@@ -7460,7 +7468,7 @@ def setup_email_routes():
                     **imap_kwargs,
                 )
                 try:
-                    if oauth_provider == "google":
+                    if oauth_provider in OAUTH_PROVIDERS:   # titan patch 30i
                         token = _google_token()
                         conn.authenticate("XOAUTH2", lambda x: _xoauth2_bytes(imap_user, token))
                     else:
@@ -7487,6 +7495,14 @@ def setup_email_routes():
             )
         ):
             smtp_result = {"ok": False, "error": "Google OAuth SMTP requires TLS on port 465 or STARTTLS on port 587"}
+        elif oauth_provider == "microsoft" and smtp_host and _normalized_mail_host(smtp_host) != MS_OAUTH_SMTP_HOST:   # titan patch 30j
+            smtp_result = {"ok": False, "error": f"Microsoft OAuth SMTP requires {MS_OAUTH_SMTP_HOST}"}
+        elif (
+            oauth_provider == "microsoft"
+            and smtp_host
+            and not (smtp_port == 587 and _smtp_security_mode({"smtp_security": body.get("smtp_security"), "smtp_port": smtp_port}) == "starttls")
+        ):
+            smtp_result = {"ok": False, "error": "Microsoft OAuth SMTP requires STARTTLS on port 587"}
         elif smtp_host:
             smtp_security = _smtp_security_mode({"smtp_security": body.get("smtp_security"), "smtp_port": smtp_port})
             smtp_user = (body.get("smtp_user") or imap_user).strip()
@@ -7523,7 +7539,7 @@ def setup_email_routes():
                                 pass
                             smtp = None
                             raise
-                if oauth_provider == "google":
+                if oauth_provider in OAUTH_PROVIDERS:   # titan patch 30k
                     token = _google_token()
                     smtp.ehlo()
                     smtp.auth("XOAUTH2", lambda challenge=None: _xoauth2_raw(smtp_user, token), initial_response_ok=True)
@@ -7763,6 +7779,7 @@ def setup_email_routes():
             if not row.smtp_host:
                 row.smtp_host = "smtp.gmail.com"
                 row.smtp_port = 587
+                row.smtp_security = "starttls"   # titan patch 39: the column defaults to "ssl" (wrong for 587)
             if email_addr:
                 if not row.imap_user:
                     row.imap_user = email_addr
@@ -7778,5 +7795,141 @@ def setup_email_routes():
         finally:
             db.close()
         return _RR("/?section=integrations&email_oauth_success=1")
+
+    # ── Microsoft OAuth2 routes (Outlook.com / Microsoft 365) ── titan patch 30l
+    # Authorization code + PKCE. The PKCE verifier lives in an encrypted,
+    # HttpOnly cookie scoped to the callback path, bound to the signed state's
+    # nonce, so the code can only be redeemed by the browser that started the flow.
+    _MS_PKCE_COOKIE = "odysseus_ms_oauth"
+    _MS_CB_PATH = "/api/email/oauth/microsoft/callback"
+
+    def _ms_redirect_uri(request) -> str:
+        return (
+            os.environ.get("MS_OAUTH_REDIRECT_URI")
+            or f"{request.url.scheme}://{request.headers.get('host', 'localhost:7000')}{_MS_CB_PATH}"
+        )
+
+    @router.get("/oauth/microsoft/authorize")
+    async def microsoft_oauth_authorize(account_id: str = Query(...), request: Request = None, owner: str = Depends(require_user)):
+        import base64 as _b64, hashlib as _hl, secrets as _sec, urllib.parse
+        from fastapi.responses import RedirectResponse as _RR
+        from src.secret_storage import encrypt as _enc
+        _assert_owns_account(account_id, owner)
+        client_id = os.environ.get("MS_OAUTH_CLIENT_ID", "")
+        if not client_id:
+            raise HTTPException(400, "MS_OAUTH_CLIENT_ID not set — register an app in Microsoft Entra and set it (see the Outlook note in Settings)")
+        state = make_oauth_state(account_id, owner)
+        nonce = (verify_oauth_state(state) or {}).get("n", "")
+        verifier = _sec.token_urlsafe(64)
+        challenge = _b64.urlsafe_b64encode(_hl.sha256(verifier.encode()).digest()).decode().rstrip("=")
+        params = urllib.parse.urlencode({
+            "client_id": client_id,
+            "response_type": "code",
+            "redirect_uri": _ms_redirect_uri(request),
+            "response_mode": "query",
+            "scope": MS_OAUTH_SCOPES,
+            "state": state,
+            "code_challenge": challenge,
+            "code_challenge_method": "S256",
+            "prompt": "select_account",
+        })
+        resp = _RR(f"{ms_oauth_url('authorize')}?{params}")
+        resp.set_cookie(_MS_PKCE_COOKIE, _enc(json.dumps({"n": nonce, "v": verifier})), max_age=900,
+                        path=_MS_CB_PATH, httponly=True, samesite="lax",
+                        secure=request.url.scheme == "https")
+        return resp
+
+    @router.get("/oauth/microsoft/callback")
+    async def microsoft_oauth_callback(
+        code: str = Query(None),
+        state: str = Query(None),
+        error: str = Query(None),
+        request: Request = None,
+    ):
+        from fastapi.responses import RedirectResponse as _RR
+        from src.secret_storage import encrypt as _enc, decrypt as _dec
+
+        def _done(query: str):
+            r = _RR(f"/?section=integrations&{query}&email_oauth_provider=microsoft")
+            r.delete_cookie(_MS_PKCE_COOKIE, path=_MS_CB_PATH)
+            return r
+
+        if error:
+            return _done("email_oauth_error=microsoft_error")
+        if not code or not state:
+            return _done("email_oauth_error=missing_code")
+        state_data = verify_oauth_state(state)
+        if not state_data:
+            return _done("email_oauth_error=invalid_state")
+        try:
+            pkce = json.loads(_dec(request.cookies.get(_MS_PKCE_COOKIE, "")) or "{}")
+        except Exception:
+            pkce = {}
+        verifier = pkce.get("v") if isinstance(pkce, dict) else None
+        if not verifier or not state_data.get("n") or pkce.get("n") != state_data.get("n"):
+            return _done("email_oauth_error=invalid_state")
+        account_id = state_data.get("a", "")
+        owner = state_data.get("o", "")
+        try:
+            data = await asyncio.to_thread(ms_token_request, {
+                "grant_type": "authorization_code",
+                "code": code,
+                "redirect_uri": _ms_redirect_uri(request),
+                "code_verifier": verifier,
+            })
+        except Exception:
+            logger.warning("Microsoft token exchange failed")
+            return _done("email_oauth_error=token_exchange_failed")
+        access_token = data.get("access_token", "")
+        refresh_token = data.get("refresh_token", "")
+        if not access_token or not refresh_token:
+            logger.warning("Microsoft token exchange omitted required offline credentials")
+            return _done("email_oauth_error=token_exchange_failed")
+        expiry = str(int(time.time()) + int(data.get("expires_in", 3600)))
+        email_addr = ms_id_token_email(data.get("id_token", ""))
+        from core.database import SessionLocal, EmailAccount
+        db = SessionLocal()
+        try:
+            row = db.query(EmailAccount).filter(EmailAccount.id == account_id).first()
+            if not row:
+                return _done("email_oauth_error=account_not_found")
+            if owner and row.owner and row.owner != owner:
+                logger.warning("OAuth callback owner mismatch — rejecting token write")
+                return _done("email_oauth_error=ownership_error")
+            # Same rule as Google: the signed-in mailbox must be the one this
+            # account row is configured for (when usernames are already set).
+            verified_email = email_addr.strip().casefold()
+            configured_logins = {
+                value.strip().casefold()
+                for value in (row.imap_user or "", row.smtp_user or "")
+                if value.strip()
+            }
+            if not verified_email or any(login != verified_email for login in configured_logins):
+                logger.warning("Microsoft OAuth mailbox identity verification failed for account %s", account_id)
+                return _done("email_oauth_error=identity_verification_failed")
+            row.oauth_provider = "microsoft"
+            row.oauth_access_token = _enc(access_token)
+            row.oauth_refresh_token = _enc(refresh_token)
+            row.oauth_token_expiry = expiry
+            if not row.imap_host:
+                row.imap_host = MS_OAUTH_IMAP_HOST
+                row.imap_port = 993
+                row.imap_starttls = False
+            if not row.smtp_host:
+                row.smtp_host = MS_OAUTH_SMTP_HOST
+                row.smtp_port = 587
+                row.smtp_security = "starttls"
+            if not row.imap_user:
+                row.imap_user = email_addr
+            if not row.smtp_user:
+                row.smtp_user = email_addr
+            if not row.from_address:
+                row.from_address = email_addr
+            if not row.name or row.name == row.id:
+                row.name = email_addr
+            db.commit()
+        finally:
+            db.close()
+        return _done("email_oauth_success=1")
 
     return router

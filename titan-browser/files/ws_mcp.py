@@ -89,15 +89,25 @@ TOOLS = [
      "inputSchema": {"type": "object", "properties": {
          "command": {"type": "string"},
          "timeout_s": {"type": "integer", "description": "seconds, 1-1800 (default 120)"}}, "required": ["command"]}},
-    {"name": "ws_run_python", "description": "Run a Python script in this chat's environment (no network; numpy, "
-     "pandas, scipy, sympy, matplotlib installed). Working directory /work. Returns exit code and output.",
+    {"name": "ws_run_python", "description": "Run Python in this chat's environment, like a notebook cell (no network; "
+     "numpy, pandas, scipy, sympy, matplotlib installed). Variables and imports are kept between calls in this chat "
+     "(fresh=true starts clean). The value of the last line is shown (DataFrames as a table); matplotlib figures are "
+     "saved to /work/outputs/ and shown to the user. Working directory /work.",
      "inputSchema": {"type": "object", "properties": {
          "code": {"type": "string"},
+         "fresh": {"type": "boolean", "description": "forget all variables first (default false)"},
          "timeout_s": {"type": "integer", "description": "seconds, 1-1800 (default 120)"}}, "required": ["code"]}},
     {"name": "ws_write_file", "description": "Write a text file under /work (creates folders).",
      "inputSchema": {"type": "object", "properties": {
          "path": {"type": "string", "description": "relative to /work"}, "content": {"type": "string"}},
          "required": ["path", "content"]}},
+    {"name": "ws_edit_file", "description": "Change part of a text file under /work: replaces old_text (exact, "
+     "including spaces and indentation; must occur once unless replace_all) with new_text. Cheaper and safer than "
+     "rewriting the whole file with ws_write_file.",
+     "inputSchema": {"type": "object", "properties": {
+         "path": {"type": "string", "description": "relative to /work"}, "old_text": {"type": "string"},
+         "new_text": {"type": "string"}, "replace_all": {"type": "boolean", "description": "default false"}},
+         "required": ["path", "old_text", "new_text"]}},
     {"name": "ws_read_file", "description": "Read a text file under /work.",
      "inputSchema": {"type": "object", "properties": {
          "path": {"type": "string"}, "max_chars": {"type": "integer"}}, "required": ["path"]}},
@@ -107,6 +117,12 @@ TOOLS = [
                      "required": ["path"]}},
     {"name": "ws_list_files", "description": "List files under /work (recursive, up to 500).",
      "inputSchema": {"type": "object", "properties": {"path": {"type": "string"}}}},
+    {"name": "ws_show_file", "description": "Show a file from /work to the user in Odysseus's side panel: PDFs open "
+     "in the PDF viewer (pages, zoom, annotate), text/Markdown/CSV/JSON as a document. Use it when the user wants "
+     "to see, read or check a file you made or got (e.g. a report.pdf). Up to 20 MB.",
+     "inputSchema": {"type": "object", "properties": {"path": {"type": "string", "description": "relative to /work"},
+                                                       "title": {"type": "string", "description": "optional title"}},
+                     "required": ["path"]}},
     {"name": "ws_install", "description": "Install software into this chat's environment: ONE shell command run "
      "as root WITH network (e.g. 'apt-get update && apt-get install -y ffmpeg' or 'pip install requests'); "
      "/work is read-only during it. The result becomes part of this environment. Normal runs stay offline. "
@@ -366,9 +382,13 @@ def ensure(env):
 
 
 def inside(rel):
-    """`rel` as a path under /work, refusing anything that leaves it."""
+    """`rel` as a path under /work, refusing anything that leaves it. "/work/x" and "x" both mean /work/x (the
+    model usually writes the absolute form; it used to become /work/work/x)."""
     parts = []
-    for seg in (rel or ".").replace("\\", "/").split("/"):
+    rel = (rel or ".").replace("\\", "/")
+    if rel == "/work" or rel.startswith("/work/"):
+        rel = rel[len("/work"):]
+    for seg in rel.split("/"):
         if seg in ("", "."):
             continue
         if seg == "..":
@@ -410,6 +430,50 @@ def run_in(env, argv, timeout, stdin=None, track=False):
     return head + cap(out), rc != 0
 
 
+# Runs inside the chat's container (its own view of /work); args come as JSON on stdin, never on the command line.
+EDIT_PY = r"""
+import json, os, shutil, sys
+a = json.load(sys.stdin)
+p, old, new, every = a["p"], a["old"], a["new"], a["all"]
+def out(msg, rc):
+    print(msg)
+    sys.exit(rc)
+if not old:
+    out("old_text is empty - use ws_write_file to write a whole file", 2)
+try:
+    with open(p, encoding="utf-8", newline="") as f:
+        s = f.read()
+except FileNotFoundError:
+    out(p + " does not exist - use ws_write_file to create it", 2)
+except IsADirectoryError:
+    out(p + " is a folder", 2)
+except UnicodeDecodeError:
+    out(p + " is not a UTF-8 text file", 2)
+n = s.count(old)
+if n == 0:
+    hint = " (it is there with different line endings: the file uses CRLF)" if old.replace("\n", "\r\n") in s else ""
+    out("old_text was not found in " + p + hint + ". Read the file again (ws_read_file) and copy the text exactly,"
+        " including spaces and indentation.", 1)
+if n > 1 and not every:
+    out("old_text occurs %d times in %s - include more surrounding lines so it is unique, or set replace_all" % (n, p), 1)
+s = s.replace(old, new) if every else s.replace(old, new, 1)
+tmp = p + ".ws-edit.tmp"
+with open(tmp, "w", encoding="utf-8", newline="") as f:
+    f.write(s)
+shutil.copymode(p, tmp)
+os.replace(tmp, p)
+print("replaced %d occurrence%s in %s" % (n if every else 1, "" if (n if every else 1) == 1 else "s", p))
+"""
+
+
+def edit_file(env, a):
+    p = inside(a["path"])
+    payload = json.dumps({"p": p, "old": str(a.get("old_text") or ""), "new": str(a.get("new_text") or ""),
+                          "all": bool(a.get("replace_all"))}).encode()
+    text, failed = run_in(env, ["python3", "-I", "-c", EDIT_PY], 60, stdin=payload)
+    return text.split("\n", 1)[1].strip() if text.startswith("[exit code") else text, failed
+
+
 def gate_ask(session, summary, tool="ws_install"):
     """Ask the user via titan's gate (Approve once / Always in this chat / Deny, or the chat's Auto switch).
     Returns (allowed, reason, seconds spent waiting)."""
@@ -446,6 +510,116 @@ buf = io.BytesIO()
 im.save(buf, "PNG")
 sys.stdout.write(f"{w}x{h} {im.size[0]}x{im.size[1]}\n" + base64.b64encode(buf.getvalue()).decode())
 """
+
+
+PYK_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "ws_pykernel.py")
+# Runs in the container: put ws_pykernel.py at /tmp/.titan-py/ (rewritten if it differs) and run its client with the
+# cell's code. stdin is {"src", "code"} JSON written by this server.
+PYK_BOOT = ("import io,json,os,sys\n"
+            "d=json.load(sys.stdin)\n"
+            "k=os.environ.get('TITAN_PY_DIR','/tmp/.titan-py')\n"
+            "os.makedirs(k,0o700,exist_ok=True)\n"
+            "p=os.path.join(k,'ws_pykernel.py')\n"
+            "old=open(p).read() if os.path.isfile(p) else None\n"
+            "if old!=d['src']:\n"
+            " open(p,'w').write(d['src'])\n"
+            "sys.argv=[p]+sys.argv[1:]\n"
+            "sys.stdin=io.StringIO(d['code'])\n"
+            "exec(compile(d['src'],p,'exec'),{'__name__':'__main__','__file__':p})\n")
+MAX_FIG_BYTES = 5 * 1024 * 1024
+
+
+def read_host_png(env, rel):
+    """A figure the kernel reported, read from this chat's folder on titan: must be a regular file inside it
+    (no symlinks anywhere, checked on the opened file), PNG, at most MAX_FIG_BYTES. Returns base64 or None."""
+    import base64
+    try:
+        hp = host_file(env, rel, (".png",), "figure")
+        fd = os.open(hp, os.O_RDONLY | os.O_NOFOLLOW)
+    except (ValueError, OSError):
+        return None
+    try:
+        st = os.fstat(fd)
+        root = os.path.realpath(os.path.join(WORK, env))
+        if not stat.S_ISREG(st.st_mode) or st.st_size > MAX_FIG_BYTES \
+                or os.path.realpath(f"/proc/self/fd/{fd}") != hp or not hp.startswith(root + os.sep):
+            return None
+        with os.fdopen(fd, "rb") as f:
+            fd = None
+            data = f.read(MAX_FIG_BYTES + 1)
+        if len(data) > MAX_FIG_BYTES or not data.startswith(b"\x89PNG\r\n\x1a\n"):
+            return None
+        return base64.b64encode(data).decode()
+    finally:
+        if fd is not None:
+            os.close(fd)
+
+
+def fmt_table(item):
+    cols, rows = item.get("columns") or [], item.get("rows") or []
+    cells = [[str(c) for c in cols]] + [[str(c) for c in r] for r in rows]
+    width = [min(40, max(len(r[i]) if i < len(r) else 0 for r in cells)) for i in range(len(cols))]
+    line = lambda r: " | ".join((r[i] if i < len(r) else "")[:40].ljust(width[i]) for i in range(len(cols))).rstrip()
+    out = [line(cells[0]), "-+-".join("-" * w for w in width)] + [line(r) for r in cells[1:]]
+    more = ""
+    if item.get("total_rows", len(rows)) > len(rows) or item.get("total_columns", len(cols) - 1) > len(cols) - 1:
+        more = f"\n({item.get('total_rows')} rows x {item.get('total_columns')} columns, first {len(rows)} shown)"
+    return "\n".join(out) + more
+
+
+def run_python(env, code, timeout, fresh=False):
+    """ws_run_python: one cell in the chat's kernel. Returns (text, failed, [png base64, ...])."""
+    t = max(1, min(int(timeout or 120), 1800))
+    try:
+        with open(PYK_FILE, encoding="utf-8") as f:
+            src = f.read()
+    except OSError as e:
+        return f"error: ws_pykernel.py missing next to ws_mcp.py ({e})", True, []
+    name = ensure(env)
+    t0 = time.time() - 1.0
+    rc, out = pod("exec", "-i", name, "python3", "-I", "-c", PYK_BOOT, "client", str(t), "1" if fresh else "0",
+                  timeout=t + 60, stdin=json.dumps({"src": src, "code": code}).encode())
+    touch(env)
+    res = None
+    for ln in reversed((out or "").strip().splitlines()):
+        try:
+            cand = json.loads(ln)
+        except ValueError:
+            continue
+        if isinstance(cand, dict):
+            res = cand
+        break
+    files, total = changed_since(env, t0)
+    more = f" (+{total - len(files)} more)" if total > len(files) else ""
+    changed = "[changed files: " + (", ".join(f.replace(", ", ",") for f in files) or "none") + more + "]\n"
+    if res is None:
+        return f"[python failed to run: exit code {rc}]\n" + changed + cap(out), True, []
+    ok = bool(res.get("ok"))
+    head = ("[ok" if ok else "[timeout" if res.get("timeout") else "[error") + \
+           f", {res.get('seconds', '?')} s" + (", new Python session" if res.get("new_kernel") else "") + "]\n"
+    parts = [head + changed]
+    for key in ("stdout", "stderr"):
+        v = str(res.get(key) or "")
+        if v.strip():
+            parts.append(("" if key == "stdout" else "[stderr]\n") + v.rstrip() + "\n")
+    for item in res.get("display") or []:
+        if not isinstance(item, dict):
+            continue
+        if item.get("kind") == "table":
+            parts.append("[table]\n" + fmt_table(item) + "\n")
+        else:
+            parts.append("[result] " + str(item.get("text") or "")[:MAX_OUT] + "\n")
+    if res.get("error"):
+        parts.append(str(res["error"]).rstrip() + "\n")
+    images, shown = [], []
+    for p in (res.get("figures") or [])[:8]:
+        b64 = read_host_png(env, str(p))
+        if b64:
+            images.append(b64)
+            shown.append(str(p))
+    if shown:
+        parts.append("[figures: " + ", ".join(shown) + "]\n")
+    return cap("".join(parts)), not ok, images
 
 
 def view_image(env, rel):
@@ -723,6 +897,77 @@ def host_file(env, rel, exts=None, what="file"):
     return hp
 
 
+SHOW_EXT = {".pdf": b"%PDF-", ".txt": None, ".md": None, ".csv": None, ".json": None}
+MAX_SHOW_BYTES = 20 << 20
+SHOW_KEEP_S = 3 * 86400
+
+
+def show_file(env, rel, title=None):
+    """ws_show_file: copy one file of this chat's folder into SHOW/files/<env>/<random>/ (read-only for Odysseus
+    at /titan-show) and return a marker line Odysseus turns into a side-panel document. Same checks as figures:
+    regular file inside the chat's own folder, opened without following symlinks, size and type checked."""
+    import secrets
+    try:
+        hp = host_file(env, rel, tuple(SHOW_EXT), "file to show (pdf, txt, md, csv, json)")
+        fd = os.open(hp, os.O_RDONLY | os.O_NOFOLLOW)
+    except (ValueError, OSError) as e:
+        return f"error: {e}", True
+    try:
+        st = os.fstat(fd)
+        root = os.path.realpath(os.path.join(WORK, env))
+        if not stat.S_ISREG(st.st_mode) or os.path.realpath(f"/proc/self/fd/{fd}") != hp \
+                or not hp.startswith(root + os.sep):
+            return f"error: {rel} is not a regular file in /work", True
+        if st.st_size > MAX_SHOW_BYTES:
+            return f"error: {rel} is {st.st_size >> 20} MB; at most {MAX_SHOW_BYTES >> 20} MB can be shown", True
+        with os.fdopen(fd, "rb") as f:
+            fd = None
+            data = f.read(MAX_SHOW_BYTES + 1)
+    finally:
+        if fd is not None:
+            os.close(fd)
+    ext = os.path.splitext(hp)[1].lower()
+    magic = SHOW_EXT[ext]
+    if magic and not data.startswith(magic):
+        return f"error: {rel} does not look like a {ext[1:].upper()} file", True
+    if not magic:
+        try:
+            data.decode("utf-8")
+        except UnicodeDecodeError:
+            return f"error: {rel} is not UTF-8 text", True
+    base = re.sub(r"[^A-Za-z0-9._-]+", "_", os.path.basename(hp))[-100:].lstrip(".") or f"file{ext}"
+    top = os.path.join(SHOW, "files")
+    rid = secrets.token_hex(8)
+    d = os.path.join(top, env, rid)
+    os.makedirs(d, mode=0o755, exist_ok=True)
+    for x in (SHOW, top, os.path.join(top, env), d):
+        os.chmod(x, 0o755)                                # the app's user (another uid) reads it
+    with open(os.path.join(d, base + ".part"), "wb") as f:
+        f.write(data)
+    os.chmod(os.path.join(d, base + ".part"), 0o644)
+    meta = {"name": base, "title": str(title or os.path.basename(hp))[:120], "bytes": len(data), "path": inside(rel)}
+    with open(os.path.join(d, "show.json"), "w") as f:
+        json.dump(meta, f)
+    os.chmod(os.path.join(d, "show.json"), 0o644)
+    os.replace(os.path.join(d, base + ".part"), os.path.join(d, base))
+    prune_shown(top)
+    return (f"Shown in the side panel: {meta['path']} ({len(data)} bytes).\n"
+            f"[titan-show-file] files/{env}/{rid}/{base}"), False
+
+
+def prune_shown(top):
+    """Shown copies older than SHOW_KEEP_S are removed (Odysseus keeps its own copy once displayed)."""
+    now = time.time()
+    try:
+        for env in os.listdir(top):
+            for rid in os.listdir(os.path.join(top, env)):
+                d = os.path.join(top, env, rid)
+                if now - os.lstat(d).st_mtime > SHOW_KEEP_S:
+                    shutil.rmtree(d, ignore_errors=True)
+    except OSError:
+        pass
+
+
 PIC_EXT = (".png", ".jpg", ".jpeg", ".webp")
 AUDIO_EXT = (".wav", ".mp3", ".m4a", ".ogg", ".flac")
 
@@ -997,12 +1242,14 @@ def call(name, a):
         if name == "ws_run_bash":
             return run_in(env, ["bash", "-c", a["command"]], a.get("timeout_s"), track=True)
         if name == "ws_run_python":
-            return run_in(env, ["python3", "-"], a.get("timeout_s"), stdin=a["code"].encode(), track=True)
+            return run_python(env, a["code"], a.get("timeout_s"), bool(a.get("fresh")))
         if name == "ws_write_file":
             p = inside(a["path"])
             text, failed = run_in(env, ["sh", "-c", 'mkdir -p "$(dirname "$1")" && cat > "$1"', "sh", p], 60,
                                   stdin=a["content"].encode())
             return (text if failed else f"wrote {len(a['content'])} characters to {p}"), failed
+        if name == "ws_edit_file":
+            return edit_file(env, a)
         if name == "ws_read_file":
             n = max(1, min(int(a.get("max_chars") or MAX_OUT), MAX_OUT))
             return run_in(env, ["head", "-c", str(n * 4), inside(a["path"])], 60)
@@ -1011,6 +1258,8 @@ def call(name, a):
                                 "sh", inside(a.get("path"))], 60)
         if name == "ws_view_image":
             return view_image(env, a["path"])
+        if name == "ws_show_file":
+            return show_file(env, a["path"], a.get("title"))
         if name == "ws_install":
             return install(env, a["command"], a.get("timeout_s"), sid)
         if name == "ws_reset":
@@ -1078,8 +1327,9 @@ def handle(msg):
             res = (f"error: {e}", True)
         text, failed = res[0], res[1]
         content = [{"type": "text", "text": text}]
-        if len(res) > 2 and res[2]:
-            content.append({"type": "image", "data": res[2], "mimeType": "image/png"})
+        extra = res[2] if len(res) > 2 else None
+        for b64 in (extra if isinstance(extra, list) else [extra] if extra else []):
+            content.append({"type": "image", "data": b64, "mimeType": "image/png"})
         result = {"content": content, "isError": failed}
     else:
         return {"jsonrpc": "2.0", "id": mid, "error": {"code": -32601, "message": f"no method {method}"}}

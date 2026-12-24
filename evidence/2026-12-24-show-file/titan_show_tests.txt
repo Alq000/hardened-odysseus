@@ -1,0 +1,18 @@
+/usr/local/lib/python3.14/site-packages/pytest_asyncio/plugin.py:306: PytestDeprecationWarning: The configuration option "asyncio_default_fixture_loop_scope" is unset.
+The event loop scope for asynchronous fixtures will default to the fixture scope. Future versions of pytest-asyncio will default the loop scope for asynchronous fixtures to "function" scope. Set the default fixture loop scope explicitly in order to avoid unexpected behavior in the future. Valid fixture loop scopes are: "function", "class", "module", "package", "session". Set it to "fixture-scope" to keep the current behavior.
+
+  warnings.warn(PytestDeprecationWarning(_DEFAULT_FIXTURE_LOOP_SCOPE_UNSET))
+============================= test session starts ==============================
+platform linux -- Python 3.14.9, pytest-9.2.0, pluggy-1.7.0 -- /usr/local/bin/python3
+rootdir: /tmp/stage
+plugins: asyncio-1.5.0, anyio-4.16.0
+asyncio: mode=Mode.STRICT, debug=False, asyncio_default_fixture_loop_scope=None, asyncio_default_test_loop_scope=function
+collecting ... collected 5 items
+
+tests/test_titan_show.py::test_pdf_becomes_upload_and_pdf_document PASSED [ 20%]
+tests/test_titan_show.py::test_text_and_csv_documents PASSED             [ 40%]
+tests/test_titan_show.py::test_other_chats_workspace_refused PASSED      [ 60%]
+tests/test_titan_show.py::test_bad_markers_and_files PASSED              [ 80%]
+tests/test_titan_show.py::test_marker_must_be_its_own_line PASSED        [100%]
+
+============================== 5 passed in 0.05s ===============================

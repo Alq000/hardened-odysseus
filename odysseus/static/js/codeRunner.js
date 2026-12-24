@@ -250,70 +250,57 @@ finally:
 }
 
 /**
- * Run JavaScript code in a sandboxed iframe
+ * titan patch 35: artifacts. Model-written HTML/JS runs in /static/titan-artifact.html inside
+ * <iframe sandbox="allow-scripts"> (no allow-same-origin): an opaque origin with its own CSP (no network, no
+ * cookies/storage, no parent access). The HTML is handed over by postMessage once the frame says it is ready.
+ */
+export const ARTIFACT_URL = '/static/titan-artifact.html';
+
+export function mountArtifact(container, html, opts = {}) {
+  const iframe = document.createElement('iframe');
+  iframe.className = 'titan-artifact-frame';
+  iframe.setAttribute('sandbox', 'allow-scripts');
+  iframe.setAttribute('referrerpolicy', 'no-referrer');
+  iframe.setAttribute('title', opts.title || 'Artifact (sandboxed)');
+  if (opts.hidden) iframe.style.display = 'none';
+  else iframe.style.cssText = `width:100%;height:${opts.height || 420}px;border:1px solid var(--border);border-radius:6px;background:#fff;resize:vertical;display:block`;
+  const onMessage = (e) => {
+    if (e.source !== iframe.contentWindow || !e.data) return;
+    if (e.data.type === 'titan-artifact-ready') {
+      iframe.contentWindow.postMessage({ type: 'titan-artifact', html: String(html || ''), mode: opts.mode || 'html' }, '*');
+    } else if (e.data.type === 'titan-artifact-logs' && opts.onLogs) {
+      opts.onLogs(Array.isArray(e.data.logs) ? e.data.logs.map(String) : []);
+    }
+  };
+  window.addEventListener('message', onMessage);
+  iframe.titanDispose = () => { window.removeEventListener('message', onMessage); iframe.remove(); };
+  iframe.src = ARTIFACT_URL;
+  container.appendChild(iframe);
+  return iframe;
+}
+
+/**
+ * Run JavaScript code in the artifact sandbox (console output comes back as messages)
  */
 export function runJavaScript(code, panel) {
   showLoading(panel, 'Running...');
-
-  const iframe = document.createElement('iframe');
-  iframe.style.display = 'none';
-  iframe.sandbox = 'allow-scripts';
-  document.body.appendChild(iframe);
-
   let settled = false;
-  const cleanup = () => {
-    if (iframe.parentNode) iframe.remove();
-  };
-
-  const failsafe = setTimeout(() => {
-    if (!settled) {
-      settled = true;
-      showOutput(panel, 'Execution timed out (10 s)', true);
-      addCloseBtn(panel);
-      cleanup();
-    }
-  }, 15000);
-
-  const onMessage = (e) => {
-    if (e.source !== iframe.contentWindow) return;
+  let frame = null;
+  const finish = (logs, err) => {
     if (settled) return;
     settled = true;
     clearTimeout(failsafe);
-    window.removeEventListener('message', onMessage);
-
-    const data = e.data;
-    panel.innerHTML = '';
-    if (data.error) {
-      showOutput(panel, data.error, true);
-    } else if (data.logs && data.logs.length > 0) {
-      showOutput(panel, data.logs.join('\n'), false);
-    } else {
-      showOutput(panel, '(no output)', false);
-    }
+    if (err) showOutput(panel, err, true);
+    else showOutput(panel, logs.length ? logs.join('\n') : '(no output)', logs.some(l => l.startsWith('[error]')));
     addCloseBtn(panel);
-    cleanup();
+    if (frame) frame.titanDispose();
   };
-
-  window.addEventListener('message', onMessage);
-
-  const wrappedCode = `
-<!DOCTYPE html><html><body><script>
-var _logs = [];
-var _origLog = console.log;
-console.log = function() { _logs.push([].map.call(arguments, function(a) { try { return typeof a === 'object' ? JSON.stringify(a) : String(a); } catch(e) { return String(a); } }).join(' ')); };
-console.warn = function() { _logs.push('[warn] ' + [].map.call(arguments, String).join(' ')); };
-console.error = function() { _logs.push('[error] ' + [].map.call(arguments, String).join(' ')); };
-try {
-  var _timer = setTimeout(function() { parent.postMessage({error:'Execution timed out (10 s)'},'*'); }, 10000);
-  ${code.replace(/<\/script>/gi, '<\\/script>')}
-  clearTimeout(_timer);
-  parent.postMessage({logs: _logs}, '*');
-} catch(e) {
-  parent.postMessage({error: e.toString()}, '*');
-}
-<\/script></body></html>`;
-
-  iframe.srcdoc = wrappedCode;
+  const failsafe = setTimeout(() => finish([], 'Execution timed out (10 s)'), 10000);
+  let last = [];
+  frame = mountArtifact(document.body, code, {
+    mode: 'js', hidden: true,
+    onLogs: (logs) => { last = logs; clearTimeout(frame._t); frame._t = setTimeout(() => finish(last), 150); },
+  });
 }
 
 /**
@@ -366,24 +353,33 @@ export async function runServer(code, panel, lang) {
 }
 
 /**
- * Run HTML code in its own popup window
+ * Run HTML code: shown inline under the code block in the artifact sandbox (titan patch 35; it used to open a
+ * same-origin popup window).
  */
 export function runHTML(code, panel) {
   panel.innerHTML = '';
-
-  const win = window.open('', '_blank', 'width=800,height=600,menubar=no,toolbar=no,location=no,status=no');
-  if (!win) {
-    showOutput(panel, 'Popup blocked — please allow popups for this site.', true);
-    addCloseBtn(panel);
-    return;
-  }
-  try { win.opener = null; } catch (_) {}
-  win.document.open();
-  win.document.write(code);
-  win.document.close();
-
-  showOutput(panel, 'Opened in new window', false);
-  addCloseBtn(panel);
+  const bar = document.createElement('div');
+  bar.className = 'titan-artifact-bar';
+  bar.style.cssText = 'display:flex;gap:8px;align-items:center;font-size:0.75rem;opacity:0.75;padding:4px 2px';
+  const label = document.createElement('span');
+  label.textContent = 'Artifact - sandboxed: no network, no access to Odysseus';
+  const big = document.createElement('button');
+  big.type = 'button';
+  big.className = 'titan-artifact-size';
+  big.textContent = 'Larger';
+  const close = document.createElement('button');
+  close.type = 'button';
+  close.className = 'titan-artifact-close';
+  close.textContent = 'Close';
+  bar.append(label, big, close);
+  panel.appendChild(bar);
+  const frame = mountArtifact(panel, code, { mode: 'html' });
+  big.addEventListener('click', () => {
+    const tall = frame.style.height === '80vh';
+    frame.style.height = tall ? '420px' : '80vh';
+    big.textContent = tall ? 'Larger' : 'Smaller';
+  });
+  close.addEventListener('click', () => { frame.titanDispose(); panel.innerHTML = ''; panel.style.display = 'none'; });
 }
 
 /**
@@ -413,5 +409,5 @@ export function run(btn) {
   }
 }
 
-const codeRunnerModule = { run, runPython, runJavaScript, runHTML, runServer };
+const codeRunnerModule = { run, runPython, runJavaScript, runHTML, runServer, mountArtifact };  // titan patch 35: + mountArtifact
 export default codeRunnerModule;

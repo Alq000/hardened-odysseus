@@ -234,7 +234,7 @@ def classify(capture: DispatchCapture) -> dict[str, Any] | None:
                 "ws_list_files", "ws_read_file", "ws_write_file", "ws_run_bash", "ws_run_python",
                 "ws_reset", "ws_install", "ws_view_image", "ws_make_images",
                 "ws_make_video", "ws_video_people", "ws_video_edit", "ws_video_story",
-                "ws_edit_picture"):   # titan patches 22, 25, 27
+                "ws_edit_picture", "ws_edit_file", "ws_show_file", "ws_video_remember"):   # titan patches 22, 25, 27, 38
             external = True
             impact = (*impact, resource_ref(capture.backend.resource, "backend"))
     return {"impact_scope": impact, "dependencies": dependencies, "obligations": obligations, "external": external}

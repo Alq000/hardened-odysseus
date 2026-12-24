@@ -1,0 +1,47 @@
+/usr/local/lib/python3.14/site-packages/pytest_asyncio/plugin.py:306: PytestDeprecationWarning: The configuration option "asyncio_default_fixture_loop_scope" is unset.
+The event loop scope for asynchronous fixtures will default to the fixture scope. Future versions of pytest-asyncio will default the loop scope for asynchronous fixtures to "function" scope. Set the default fixture loop scope explicitly in order to avoid unexpected behavior in the future. Valid fixture loop scopes are: "function", "class", "module", "package", "session". Set it to "fixture-scope" to keep the current behavior.
+
+  warnings.warn(PytestDeprecationWarning(_DEFAULT_FIXTURE_LOOP_SCOPE_UNSET))
+........................F...........................................     [100%]
+=================================== FAILURES ===================================
+___ test_clean_preview_only_offers_browser_for_explicit_or_typed_warm_turns ____
+
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x7f458f824ad0>
+
+    @pytest.mark.asyncio
+    async def test_clean_preview_only_offers_browser_for_explicit_or_typed_warm_turns(monkeypatch):
+        message = "Summarize the status."
+        no_history = await _clean_route_contract(monkeypatch, message)
+        failed_history = [{"role": "assistant", "metadata": {"tool_events": [{
+            "tool": "private_browser", "exit_code": 1, "error": True,
+        }]}}]
+        failed = await _clean_route_contract(monkeypatch, message, history=failed_history)
+        successful_history = [{"role": "assistant", "metadata": {"tool_events": [{
+            "tool": "private_browser", "exit_code": 0, "error": False,
+        }]}}]
+        warm = await _clean_route_contract(monkeypatch, message, history=successful_history)
+        explicit = await _clean_route_contract(
+            monkeypatch, "Open https://example.com with the private browser",
+        )
+        assert "private_browser" not in no_history.offered
+        assert "private_browser" not in failed.offered
+>       assert warm.permits("private_browser")
+E       AssertionError: assert False
+E        +  where False = permits('private_browser')
+E        +    where permits = TurnContract(capabilities=frozenset({'search_browser'}), required=frozenset(), offered=frozenset({'web_fetch', 'bash',...e_capabilities=frozenset({'search_browser'}), selection_mode='clean_compact_v3_preview', routing_experiment='baseline').permits
+
+tests/test_chat_route_tool_policy.py:362: AssertionError
+------------------------------ Captured log call -------------------------------
+WARNING  routes.chat_routes:chat_routes.py:1470 [chat_stream] latest user context mismatch; appending current request for model call. latest='hello' current='Summarize the status.'
+WARNING  routes.chat_routes:chat_routes.py:1470 [chat_stream] latest user context mismatch; appending current request for model call. latest='hello' current='Summarize the status.'
+WARNING  routes.chat_routes:chat_routes.py:1470 [chat_stream] latest user context mismatch; appending current request for model call. latest='hello' current='Summarize the status.'
+WARNING  routes.chat_routes:chat_routes.py:1470 [chat_stream] latest user context mismatch; appending current request for model call. latest='hello' current='Open https://example.com with the private browser'
+=============================== warnings summary ===============================
+core/database.py:20
+  /tmp/clean/core/database.py:20: MovedIn20Warning: The ``declarative_base()`` function is now available as sqlalchemy.orm.declarative_base(). (deprecated since: 2.0) (Background on SQLAlchemy 2.0 at: https://sqlalche.me/e/b8d9)
+    Base = declarative_base()
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+FAILED tests/test_chat_route_tool_policy.py::test_clean_preview_only_offers_browser_for_explicit_or_typed_warm_turns
+1 failed, 67 passed, 1 warning in 3.80s

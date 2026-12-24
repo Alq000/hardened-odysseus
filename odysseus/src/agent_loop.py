@@ -26196,6 +26196,17 @@ async def stream_agent_loop(
                         "[agent] flattened DeepSeek Flash post-tool visual "
                         "continuation and suppressed redundant inspect_media"
                     )
+            # titan patch 36: a forced final answer (loop breaker etc.) runs with no tools, and its instruction
+            # is a system message that gets merged into the TOP system prompt - thousands of tokens before the
+            # model's position, after a tool result. Models then try another tool call, the parser swallows it,
+            # the reply is empty and the user gets HTTP 502 (eval B03). Repeat it right after the last tool
+            # result in this request copy only (history unchanged).
+            if (_force_answer and not all_tool_schemas and request_messages
+                    and request_messages[-1].get("role") == "tool"):
+                request_messages = list(request_messages) + [{"role": "user", "content": (
+                    "[Note from the agent harness, not the user] Tools are off for this reply. Write the final "
+                    "answer now in plain text from the tool results above. If they are not enough, say exactly "
+                    "what is missing in one or two sentences.")}]
             state["request_messages"] = request_messages
             _last_route_request_messages = request_messages
             state["context_length"] = _route_context_lengths.get(
@@ -34086,6 +34097,20 @@ async def stream_agent_loop(
                     result.setdefault("title", "Email draft")
                     result.setdefault("language", "email")
 
+            if str(block.tool_type).endswith("ws_show_file") and not result.get("doc_id"):
+                # titan patch 34: a workspace file the model showed -> side-panel document (PDF viewer for PDFs)
+                try:
+                    from src.titan_show import import_shown as _t34_import
+                    _t34 = _t34_import(output_text, session_id, owner)
+                except Exception as _t34_e:  # noqa: BLE001
+                    _t34 = {"error": str(_t34_e)}
+                if _t34 and _t34.get("doc_id"):
+                    result["doc_id"], result["title"] = _t34["doc_id"], _t34["title"]
+                    output_text = re.sub(r"\n?\[titan-show-file\][^\n]*", "", output_text) + f" (#document-{_t34['doc_id']})"
+                elif _t34:
+                    output_text = re.sub(r"\n?\[titan-show-file\][^\n]*", "", output_text) + f"\nNot shown: {_t34.get('error')}"
+                    result["exit_code"] = 1
+
             if block.tool_type == "ui_control":
                 _inherit_calendar_open_range_from_tool_events(result, tool_events)
 
@@ -34171,6 +34196,11 @@ async def stream_agent_loop(
             if result.get("images"):
                 img = result["images"][0]
                 tool_output_data["screenshot"] = f"data:{img['mimeType']};base64,{img['data']}"
+                # titan patch 33: every image of the result (e.g. all figures of a Python cell), capped
+                _t33 = [f"data:{i['mimeType']};base64,{i['data']}" for i in result["images"][1:8]
+                        if isinstance(i, dict) and i.get("data") and i.get("mimeType")]
+                if _t33:
+                    tool_output_data["screenshots"] = _t33
             if block.tool_type == "manage_calendar":
                 if result.get("uid"):
                     tool_output_data["uid"] = result.get("uid")
@@ -35047,6 +35077,11 @@ async def stream_agent_loop(
                 img = result["images"][0]
                 if isinstance(img, dict) and img.get("data") and img.get("mimeType"):
                     tool_event["screenshot"] = f"data:{img['mimeType']};base64,{img['data']}"
+                # titan patch 33: the other images too (persisted, so they survive reload)
+                _t33e = [f"data:{i['mimeType']};base64,{i['data']}" for i in result["images"][1:8]
+                         if isinstance(i, dict) and i.get("data") and i.get("mimeType")]
+                if _t33e:
+                    tool_event["screenshots"] = _t33e
             if result.get("doc_id"):
                 tool_event["doc_id"] = result["doc_id"]
                 tool_event["doc_title"] = result.get("title", "")

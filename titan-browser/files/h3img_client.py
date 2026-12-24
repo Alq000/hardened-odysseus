@@ -227,6 +227,7 @@ def render_graphs(socks, srvouts, graphs, label="picture", notes=None, texts=Non
             note = f" {notes[i]}" if notes else ""
             with lock:
                 print(f"  {label} {i + 1}/{len(items)}{note}{where}", flush=True)
+                progress(step=label, item=i + 1, of=len(items))
             try:
                 info = {}
                 path, ex, wall = run(socks[k], srvouts[k], items[i], 7200, info)
@@ -838,11 +839,30 @@ def _h3vid():
     return mod
 
 
+PROGRESS = os.environ.get("H3IMG_PROGRESS", os.path.expanduser("~/.local/share/h3img/progress.json"))
+_progress = {}
+
+
+def progress(**fields):
+    """Machine-readable progress of the job being rendered, for titan's status export (odysseus_status.py):
+    PROGRESS = {"job", "kind" picture|video, "text" (the STATUS.txt line), "step", "item", "of", "updated"}.
+    Written atomically; a failure to write never affects the job."""
+    try:
+        _progress.update(fields, updated=time.strftime("%Y-%m-%dT%H:%M:%S%z"))
+        tmp = PROGRESS + ".tmp"
+        with open(tmp, "w") as f:
+            json.dump(_progress, f)
+        os.replace(tmp, PROGRESS)
+    except Exception:  # noqa: BLE001
+        pass
+
+
 def write_status(dirs, text):
     for d in dirs:
         if d:
             with open(os.path.join(d, "STATUS.txt"), "w") as f:
                 f.write(text)
+    progress(text=text.strip().splitlines()[0][:300] if text.strip() else "", step=None, item=None, of=None)
 
 
 def fail_job(pics, jobfile, why):
@@ -858,6 +878,9 @@ def deliver_job(sock, pics, srvout, jobfile):
     that chat's workspace under images/<job>/, each with STATUS.txt. Never raises for a single bad picture."""
     job = json.load(open(jobfile))
     jid, out, ws = job_dirs(job, pics)
+    _progress.clear()
+    progress(job=jid, kind="video" if (job.get("vjob") or job.get("videos")) else "picture",
+             text=f"job {jid}: starting", started=time.strftime("%Y-%m-%dT%H:%M:%S%z"))
     split = os.environ.get("H3IMG_SPLIT", "1") != "0"
     socks, srvouts = sock.split(","), srvout.split(",")
     if len(socks) != len(srvouts):

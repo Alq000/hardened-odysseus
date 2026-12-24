@@ -47,6 +47,21 @@ let _authPolicy = { password_min_length: 8 };
 
 const el = byId;
 function esc(s) { return uiModule.esc(s); }
+// titan patch 30o: Microsoft mail OAuth - the email account forms' OAuth box follows the chosen provider.
+const _OUTLOOK_OAUTH_NOTE = 'Microsoft turned off password login for IMAP/SMTP, so Outlook / Microsoft 365 (incl. school accounts) connect with "Connect with Microsoft". That needs an app registration in Microsoft Entra (Mobile and desktop platform, redirect URI = this Odysseus address + /api/email/oauth/microsoft/callback, public client flows allowed) and its client id in MS_OAUTH_CLIENT_ID. Some organisations require an admin to approve the IMAP/SMTP permissions.';
+const _OAUTH_TITLES = {
+  google: ['Google', 'Google OAuth2 — required for Workspace / .edu accounts'],
+  microsoft: ['Microsoft', 'Microsoft OAuth2 — required for Outlook / Microsoft 365 accounts'],
+};
+function _oauthLabels(prefix, provider, connectedAs) {
+  const [name, title] = _OAUTH_TITLES[provider] || _OAUTH_TITLES.google;
+  const connected = connectedAs === provider;
+  const sec = el(`${prefix}-oauth-section`);
+  if (sec) sec.dataset.provider = provider;
+  const t = el(`${prefix}-oauth-title`); if (t) t.textContent = title;
+  const st = el(`${prefix}-oauth-status`); if (st) st.textContent = connected ? `✓ Connected via ${name} OAuth` : 'Not connected — click below to authorize';
+  const b = el(`${prefix}-oauth-btn`); if (b) b.textContent = connected ? `Reconnect with ${name}` : `Connect with ${name}`;
+}
 function safeRasterDataUrl(raw) {
   const value = String(raw || '').trim();
   return /^data:image\/(?:png|jpe?g|gif|webp);base64,[a-z0-9+/=\s]+$/i.test(value) ? value : '';
@@ -2008,7 +2023,7 @@ async function initReminderSettings() {
   const smtpAccountReady = (account) => !!(
     account.smtp_host
     && account.smtp_user
-    && (account.has_smtp_password || account.oauth_provider === 'google')
+    && (account.has_smtp_password || account.oauth_provider === 'google' || account.oauth_provider === 'microsoft')   // titan patch 30p
   );
   try {
     const res = await fetch('/api/email/accounts', { credentials: 'same-origin' });
@@ -2518,7 +2533,7 @@ async function initEmailAccountsSettings() {
       google_workspace:  { label: 'Google Workspace / .edu',   imap: { host: 'imap.gmail.com',        port: 993, starttls: false }, smtp: { host: 'smtp.gmail.com',        port: 587 }, oauth: 'google' },
       migadu:            { label: 'Migadu',                     imap: { host: 'imap.migadu.com',       port: 993, starttls: false }, smtp: { host: 'smtp.migadu.com',       port: 465 } },
       icloud:            { label: 'iCloud',                     imap: { host: 'imap.mail.me.com',      port: 993, starttls: false }, smtp: { host: 'smtp.mail.me.com',      port: 587 } },
-      outlook:           { label: 'Outlook / Office 365',       imap: { host: 'outlook.office365.com', port: 993, starttls: false }, smtp: { host: 'smtp.office365.com',    port: 587 } },
+      outlook:           { label: 'Outlook / Office 365',       imap: { host: 'outlook.office365.com', port: 993, starttls: false }, smtp: { host: 'smtp.office365.com',    port: 587 }, oauth: 'microsoft' },  // titan patch 30q
       fastmail:          { label: 'Fastmail',                   imap: { host: 'imap.fastmail.com',     port: 993, starttls: false }, smtp: { host: 'smtp.fastmail.com',     port: 465 } },
       yahoo:             { label: 'Yahoo',                      imap: { host: 'imap.mail.yahoo.com',   port: 993, starttls: false }, smtp: { host: 'smtp.mail.yahoo.com',   port: 465 } },
       dovecot:           { label: 'Dovecot IMAP (no SMTP)',     imap: { host: '',                      port: 31143, starttls: false }, smtp: { host: '',                     port: 465 } },
@@ -2536,7 +2551,7 @@ async function initEmailAccountsSettings() {
         <div class="settings-row"><label class="settings-label">Email${_hint('Your email address. Used as the From: header on outgoing mail and as the display label when Name is blank.')}</label><input id="eaf-from" class="settings-input" placeholder="you@example.com" value="${esc(a.from_address || '')}"></div>
         <div class="settings-row"><label class="settings-label">Display Name${_hint('Your name as it appears in the From: field of emails you send, e.g. Jane Smith. Auto-filled from Google during OAuth.')}</label><input id="eaf-display-name" class="settings-input" placeholder="Your Name" value="${esc(a.display_name || '')}"></div>
         <div id="eaf-oauth-section" style="display:none;margin:8px 0;padding:10px;border:1px solid var(--border);border-radius:6px;background:color-mix(in srgb,var(--accent,#50fa7b) 6%,transparent)">
-          <div style="font-size:11px;font-weight:600;margin-bottom:6px">Google OAuth2 — required for Workspace / .edu accounts</div>
+          <div id="eaf-oauth-title" style="font-size:11px;font-weight:600;margin-bottom:6px">Google OAuth2 — required for Workspace / .edu accounts</div>
           <div id="eaf-oauth-status" style="font-size:11px;opacity:0.7;margin-bottom:6px">${a.oauth_provider === 'google' ? '✓ Connected via Google OAuth' : 'Not connected — click below to authorize'}</div>
           <button type="button" id="eaf-oauth-btn" class="admin-btn-add" style="font-size:11px">${a.oauth_provider === 'google' ? 'Reconnect with Google' : 'Connect with Google'}</button>
         </div>
@@ -2575,12 +2590,13 @@ async function initEmailAccountsSettings() {
       formEl.querySelectorAll('.eaf-password-section').forEach(r => {
         r.style.display = isOauth ? 'none' : '';
       });
+      if (isOauth) _oauthLabels('eaf', p.oauth, a.oauth_provider);  // titan patch 30r
     }
 
     const eafProviderNotes = {
       outlook: {
         title: 'Outlook / Office 365 needs OAuth',
-        body: 'Microsoft disables normal password login for IMAP/SMTP in most Outlook and Microsoft 365 accounts. Odysseus does not support Microsoft OAuth/Graph mail yet, so this preset is only a placeholder for future support.',
+        body: _OUTLOOK_OAUTH_NOTE,  // titan patch 30s
       },
     };
     const eafNoteEl = el('eaf-provider-note');
@@ -2613,6 +2629,7 @@ async function initEmailAccountsSettings() {
 
     // Init OAuth UI for accounts already connected via OAuth.
     if (a.oauth_provider === 'google') _syncOauthUI('google_workspace');
+    if (a.oauth_provider === 'microsoft' || (!a.oauth_provider && /(^|\.)office365\.com$/i.test(a.imap_host || ''))) _syncOauthUI('outlook');  // titan patch 30t
 
     // "Connect with Google" button — save the account first, then redirect to OAuth.
     el('eaf-oauth-btn').addEventListener('click', async () => {
@@ -2637,7 +2654,8 @@ async function initEmailAccountsSettings() {
       const d = await r.json();
       if (!d.ok) { el('eaf-msg').textContent = d.error || 'Save failed'; el('eaf-msg').style.color = 'var(--red)'; return; }
       const accId = isEdit ? a.id : d.id;
-      window.location.href = `/api/email/oauth/google/authorize?account_id=${encodeURIComponent(accId)}`;
+      const prov = el('eaf-oauth-section').dataset.provider === 'microsoft' ? 'microsoft' : 'google';  // titan patch 30u
+      window.location.href = `/api/email/oauth/${prov}/authorize?account_id=${encodeURIComponent(accId)}`;
     });
     el('eaf-smtp-security').value = _smtpSecurity(a);
 
@@ -3998,7 +4016,7 @@ async function initUnifiedIntegrations() {
       google_workspace: { label: 'Google Workspace / .edu', emailEx: 'you@yourschool.edu', imap: { host: 'imap.gmail.com', port: 993, starttls: false }, smtp: { host: 'smtp.gmail.com', port: 587 }, oauth: 'google' },
       migadu:   { label: 'Migadu',                  emailEx: 'you@yourdomain.com', imap: { host: 'imap.migadu.com',          port: 993, starttls: false }, smtp: { host: 'smtp.migadu.com',    port: 465 } },
       icloud:   { label: 'iCloud',                  emailEx: 'you@icloud.com',    imap: { host: 'imap.mail.me.com',         port: 993, starttls: false }, smtp: { host: 'smtp.mail.me.com',   port: 587 } },
-      outlook:  { label: 'Outlook / Office 365',    emailEx: 'you@outlook.com',   imap: { host: 'outlook.office365.com',    port: 993, starttls: false }, smtp: { host: 'smtp.office365.com', port: 587 } },
+      outlook:  { label: 'Outlook / Office 365',    emailEx: 'you@outlook.com',   imap: { host: 'outlook.office365.com',    port: 993, starttls: false }, smtp: { host: 'smtp.office365.com', port: 587 }, oauth: 'microsoft' },  // titan patch 30v
       fastmail: { label: 'Fastmail',                emailEx: 'you@fastmail.com',  imap: { host: 'imap.fastmail.com',        port: 993, starttls: false }, smtp: { host: 'smtp.fastmail.com',  port: 465 } },
       yahoo:    { label: 'Yahoo',                   emailEx: 'you@yahoo.com',     imap: { host: 'imap.mail.yahoo.com',      port: 993, starttls: false }, smtp: { host: 'smtp.mail.yahoo.com', port: 465 } },
       dovecot:  { label: 'Dovecot IMAP (no SMTP)',  emailEx: 'you@example.com',   imap: { host: '',                         port: 31143, starttls: false }, smtp: { host: '',                   port: 465 } },
@@ -4044,7 +4062,7 @@ async function initUnifiedIntegrations() {
           <div class="settings-row"><label class="settings-label">Email${_hint('Your email address. Used as the From: header on outgoing mail and as the display label when Name is blank.')}</label><input id="uf-email-from" class="settings-input" placeholder="you@example.com"></div>
           <div class="settings-row"><label class="settings-label">Display Name${_hint('Your name as it appears in the From: field of emails you send, e.g. Jane Smith. Auto-filled from Google during OAuth.')}</label><input id="uf-display-name" class="settings-input" placeholder="Your Name"></div>
           <div id="uf-oauth-section" style="display:none;margin:8px 0;padding:10px;border:1px solid var(--border);border-radius:6px;background:color-mix(in srgb,var(--accent,#50fa7b) 6%,transparent)">
-            <div style="font-size:11px;font-weight:600;margin-bottom:6px">Google OAuth2 — required for Workspace / .edu accounts</div>
+            <div id="uf-oauth-title" style="font-size:11px;font-weight:600;margin-bottom:6px">Google OAuth2 — required for Workspace / .edu accounts</div>
             <div id="uf-oauth-status" style="font-size:11px;opacity:0.7;margin-bottom:6px">${existing && existing.oauth_provider === 'google' ? '✓ Connected via Google OAuth' : 'Not connected — click below to authorize'}</div>
             <button type="button" id="uf-oauth-btn" class="admin-btn-add" style="font-size:11px">${existing && existing.oauth_provider === 'google' ? 'Reconnect with Google' : 'Connect with Google'}</button>
           </div>
@@ -4107,9 +4125,9 @@ async function initUnifiedIntegrations() {
       },
       outlook: {
         title: 'Outlook / Office 365 needs OAuth',
-        body: 'Microsoft disables normal password login for IMAP/SMTP in most Outlook and Microsoft 365 accounts. Odysseus does not support Microsoft OAuth/Graph mail yet, so this preset is only a placeholder for future support.',
-        url: 'https://learn.microsoft.com/exchange/clients-and-mobile-in-exchange-online/disable-basic-authentication-in-exchange-online',
-        linkLabel: 'Read Microsoft note',
+        body: _OUTLOOK_OAUTH_NOTE,  // titan patch 30w
+        url: 'https://learn.microsoft.com/entra/identity-platform/quickstart-register-app',
+        linkLabel: 'How to register an app',
       },
     };
     const noteEl = el('uf-email-provider-note');
@@ -4185,6 +4203,7 @@ async function initUnifiedIntegrations() {
       formEl.querySelectorAll('.uf-password-section').forEach(r => {
         r.style.display = isOauth ? 'none' : '';
       });
+      if (isOauth) _oauthLabels('uf', p.oauth, existing && existing.oauth_provider);  // titan patch 30x
     }
 
     // Custom dropdown wire-up — the native <select> stays in the DOM as the
@@ -4263,6 +4282,7 @@ async function initUnifiedIntegrations() {
 
     // Init OAuth UI for accounts already connected via OAuth.
     if (existing && existing.oauth_provider === 'google') _syncOauthUI('google_workspace');
+    if (existing && (existing.oauth_provider === 'microsoft' || (!existing.oauth_provider && /(^|\.)office365\.com$/i.test(existing.imap_host || '')))) _syncOauthUI('outlook');  // titan patch 30y
 
     // "Connect with Google" — save the account first, then redirect to OAuth.
     el('uf-oauth-btn').addEventListener('click', async () => {
@@ -4275,7 +4295,8 @@ async function initUnifiedIntegrations() {
       const d = await r.json();
       if (!(d.ok || d.id)) { el('uf-email-msg').textContent = d.error || 'Save failed'; el('uf-email-msg').style.color = 'var(--red)'; return; }
       const accId = isEdit ? editId : d.id;
-      window.location.href = `/api/email/oauth/google/authorize?account_id=${encodeURIComponent(accId)}`;
+      const prov = el('uf-oauth-section').dataset.provider === 'microsoft' ? 'microsoft' : 'google';  // titan patch 30z
+      window.location.href = `/api/email/oauth/${prov}/authorize?account_id=${encodeURIComponent(accId)}`;
     });
 
     // "Same as IMAP" toggle — hide the SMTP creds rows when on.

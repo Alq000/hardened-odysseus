@@ -1,0 +1,26 @@
+--- src/agent_loop.py	2026-12-23 22:59:13.000000000 +0000
++++ /tmp/stage/agent_loop.py	2026-12-24 02:02:13.601759515 +0000
+@@ -34171,6 +34171,11 @@
+             if result.get("images"):
+                 img = result["images"][0]
+                 tool_output_data["screenshot"] = f"data:{img['mimeType']};base64,{img['data']}"
++                # titan patch 33: every image of the result (e.g. all figures of a Python cell), capped
++                _t33 = [f"data:{i['mimeType']};base64,{i['data']}" for i in result["images"][1:8]
++                        if isinstance(i, dict) and i.get("data") and i.get("mimeType")]
++                if _t33:
++                    tool_output_data["screenshots"] = _t33
+             if block.tool_type == "manage_calendar":
+                 if result.get("uid"):
+                     tool_output_data["uid"] = result.get("uid")
+@@ -35047,6 +35052,11 @@
+                 img = result["images"][0]
+                 if isinstance(img, dict) and img.get("data") and img.get("mimeType"):
+                     tool_event["screenshot"] = f"data:{img['mimeType']};base64,{img['data']}"
++                # titan patch 33: the other images too (persisted, so they survive reload)
++                _t33e = [f"data:{i['mimeType']};base64,{i['data']}" for i in result["images"][1:8]
++                         if isinstance(i, dict) and i.get("data") and i.get("mimeType")]
++                if _t33e:
++                    tool_event["screenshots"] = _t33e
+             if result.get("doc_id"):
+                 tool_event["doc_id"] = result["doc_id"]
+                 tool_event["doc_title"] = result.get("title", "")

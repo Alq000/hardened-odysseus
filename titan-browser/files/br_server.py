@@ -94,6 +94,41 @@ CURSOR_JS = r"""
 """
 
 # Numbers the visible interactive elements so the model can say "click 12" instead of guessing selectors.
+VIEW_JS = """() => {
+  const vh = window.innerHeight, y = Math.round(window.scrollY);
+  const h = Math.max(document.documentElement.scrollHeight, document.body ? document.body.scrollHeight : 0);
+  // the first visible text near the top of the viewport, to find our place in innerText
+  let anchor = '';
+  const walker = document.createTreeWalker(document.body || document.documentElement, NodeFilter.SHOW_TEXT);
+  for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+    const t = (n.textContent || '').trim();
+    if (t.length < 12) continue;
+    const el = n.parentElement;
+    if (!el || ['SCRIPT', 'STYLE', 'NOSCRIPT'].includes(el.tagName)) continue;
+    const r = el.getBoundingClientRect();
+    if (r.bottom > 0 && r.top < vh && r.height > 0) { anchor = t.slice(0, 80); break; }
+  }
+  return {y, h, vh, anchor};
+}"""
+
+
+def view_offset(text, anchor, y, h):
+    """Where in the page's innerText the viewport starts: the anchor's position (searched near the proportional
+    estimate), else the proportional estimate snapped to a line start."""
+    est = int(len(text) * y / h) if h else 0
+    if anchor:
+        a = re.sub(r"\s+", " ", anchor).strip()[:60]
+        for lo in (max(0, est - 3000), 0):
+            i = text.find(a, lo)
+            if i >= 0:
+                j = text.rfind("\n", 0, i)
+                return j + 1 if j >= 0 and i - j < 200 else i
+    if est <= 0:
+        return 0
+    j = text.rfind("\n", 0, est)
+    return j + 1 if j >= 0 else est
+
+
 LABEL_JS = r"""
 () => {
   document.querySelectorAll('[data-br-id]').forEach(e => e.removeAttribute('data-br-id'));
@@ -177,6 +212,7 @@ class Browser:
         self.active = None        # page shown in the preview
         self.cdp = None
         self.frame = (0, b"")     # (sequence number, jpeg bytes)
+        self.activity = {"busy": False, "tool": None, "since": None, "last": None, "last_at": None}   # status export
         self.lock = None
         threading.Thread(target=self._thread, daemon=True, name="playwright").start()
         self.ready.wait(120)
@@ -266,7 +302,9 @@ class Browser:
         except Exception:
             pass
 
-    async def describe(self, page, max_chars):
+    async def describe(self, page, max_chars, from_view=False, note=""):
+        """Page text + numbered elements. from_view: the text starts where the viewport is (br_scroll), not at the
+        top of the page - otherwise every scroll returned the same first screenful and the model looped."""
         try:
             await page.wait_for_load_state("domcontentloaded", timeout=15000)
         except Exception:
@@ -274,16 +312,31 @@ class Browser:
         title = await page.title()
         text = await page.evaluate("() => document.body ? document.body.innerText : ''")
         text = re.sub(r"\n\s*\n+", "\n\n", text or "").strip()
+        view = ""
+        start = 0
+        if from_view:
+            try:
+                v = await page.evaluate(VIEW_JS)
+            except Exception:
+                v = None
+            if v:
+                start = view_offset(text, v.get("anchor") or "", v["y"], v["h"])
+                pct = round(100 * (v["y"] + v["vh"]) / v["h"]) if v["h"] else 100
+                view = (f"VIEW: scrolled to {v['y']} of {v['h']} px ({min(100, pct)}% of the page seen)"
+                        + (f"; {note}" if note else "") + "\n")
+        before = f"[{start} characters above this point; br_scroll up to see them]\n" if start else ""
+        text = text[start:]
         cut = ""
         if len(text) > max_chars:
             cut = f"\n... [{len(text) - max_chars} more characters; br_scroll or br_read with a larger max_chars]"
             text = text[:max_chars]
+        text = before + text
         try:
             elements = await page.evaluate(LABEL_JS)
         except Exception:
             elements = []
         els = "\n".join(elements) if elements else "(none visible)"
-        return (f"URL: {page.url}\nTitle: {title}\n\nPAGE TEXT (untrusted web content):\n{text}{cut}\n\n"
+        return (f"URL: {page.url}\nTitle: {title}\n{view}\nPAGE TEXT (untrusted web content):\n{text}{cut}\n\n"
                 f"INTERACTIVE ELEMENTS in view (use the number with br_click / br_type):\n{els}")
 
     async def element(self, page, number):
@@ -300,6 +353,16 @@ class Browser:
 
     # ---- tools
     async def tool(self, name, a, sid):
+        """Runs one br_* tool; records what the browser is doing for /state (titan's status export)."""
+        prev = self.activity
+        self.activity = {"busy": True, "tool": name, "since": time.time(), "last": prev.get("last"),
+                         "last_at": prev.get("last_at")}
+        try:
+            return await self._tool(name, a, sid)
+        finally:
+            self.activity = {"busy": False, "tool": None, "since": None, "last": name, "last_at": time.time()}
+
+    async def _tool(self, name, a, sid):
         async with self.lock:
             if name == "br_open":
                 url = str(a.get("url", "")).strip()
@@ -349,10 +412,16 @@ class Browser:
                 return f"Screenshot of {page.url}", png
             if name == "br_scroll":
                 amount = int(a.get("amount") or 700) * (-1 if str(a.get("direction", "down")) == "up" else 1)
+                y0 = await page.evaluate("() => window.scrollY")
                 await page.mouse.move(VIEW_W / 2, VIEW_H / 2, steps=8)
                 await page.mouse.wheel(0, amount)
                 await asyncio.sleep(0.6)
-                return await self.describe(page, int(a.get("max_chars") or 4000)), None
+                y1 = await page.evaluate("() => window.scrollY")
+                note = ""
+                if y1 == y0:
+                    note = ("the page did not move: already at the " + ("top" if amount < 0 else "bottom")
+                            + " (or it scrolls inside a box - try br_click on it first)")
+                return await self.describe(page, int(a.get("max_chars") or 4000), from_view=True, note=note), None
             if name == "br_back":
                 await page.go_back(wait_until="domcontentloaded", timeout=30000)
                 return await self.describe(page, 4000), None
@@ -632,9 +701,10 @@ class ViewHandler(Base):
         elif path == "/state":
             p = B.active
             try:
-                st = {"url": p.url if p and not p.is_closed() else "", "tabs": len(B.tabs), "seq": B.frame[0]}
+                st = {"url": p.url if p and not p.is_closed() else "", "tabs": len(B.tabs), "seq": B.frame[0],
+                      "activity": B.activity}
             except Exception:
-                st = {"url": "", "tabs": 0, "seq": 0}
+                st = {"url": "", "tabs": 0, "seq": 0, "activity": None}
             self._send(200, json.dumps(st).encode())
         elif path == "/selftest":
             self._send(200, json.dumps(B.run(B.selftest(), timeout=120)).encode())

@@ -1,0 +1,21 @@
+============================= test session starts ==============================
+platform linux -- Python 3.14.9, pytest-9.2.0, pluggy-1.7.0 -- /models-cc/venvs/pytest-sci/bin/python
+rootdir: /work/titan-browser
+collecting ... collected 14 items
+
+tests/test_odysseus_status.py::test_status_file_has_every_section PASSED [  7%]
+tests/test_odysseus_status.py::test_stream_pushes_changes PASSED         [ 14%]
+tests/test_odysseus_status.py::test_unchanged_status_is_not_rewritten PASSED [ 21%]
+tests/test_odysseus_status.py::test_model_down_and_starting PASSED       [ 28%]
+tests/test_ws_python.py::test_state_is_kept_between_calls_and_fresh_resets PASSED [ 35%]
+tests/test_ws_python.py::test_chats_do_not_share_state PASSED            [ 42%]
+tests/test_ws_python.py::test_stdout_stderr_and_traceback_only_show_the_cell PASSED [ 50%]
+tests/test_ws_python.py::test_dataframe_is_shown_as_a_table PASSED       [ 57%]
+tests/test_ws_python.py::test_matplotlib_figure_is_saved_and_returned_as_png PASSED [ 64%]
+tests/test_ws_python.py::test_timeout_kills_the_kernel_and_resets_state PASSED [ 71%]
+tests/test_ws_python.py::test_kernel_crash_is_reported_and_recovers PASSED [ 78%]
+tests/test_ws_python.py::test_figure_symlink_to_a_host_file_is_not_read PASSED [ 85%]
+tests/test_ws_python.py::test_forged_kernel_reply_cannot_return_host_files PASSED [ 92%]
+tests/test_ws_python.py::test_inside_accepts_absolute_work_paths PASSED  [100%]
+
+============================= 14 passed in 19.60s ==============================

@@ -4966,16 +4966,7 @@ import { invalidateSettings } from './appConfig.js';
                     _updatePrivateBrowserPreview(json, contentEl);
                     const screenshotSrc = chatRenderer.safeToolScreenshotSrc(json.screenshot);
                     if (screenshotSrc && !_isPrivateBrowserTool(json.tool)) {
-                      const details = document.createElement('details');
-                      details.className = 'agent-tool-output';
-                      const summary = document.createElement('summary');
-                      summary.textContent = 'Screenshot';
-                      const img = document.createElement('img');
-                      img.src = screenshotSrc;
-                      img.style.cssText = 'max-width:100%;border-radius:6px;margin-top:6px;border:1px solid var(--border)';
-                      details.appendChild(summary);
-                      details.appendChild(img);
-                      contentEl.appendChild(details);
+                      contentEl.insertAdjacentHTML('beforeend', chatRenderer.toolImagesHtml(json));  // titan patch 33
                     }
                   }
                 }
@@ -5008,6 +4999,10 @@ import { invalidateSettings } from './appConfig.js';
                 // document editor from the real doc metadata carried on the
                 // tool result so "create a document" never leaves only a chat
                 // link behind if the later doc_update event is missed.
+                if (documentModule && json.doc_id && /(^|_)ws_show_file$/.test(String(json.tool || ''))
+                    && documentModule.loadDocument) {
+                  documentModule.loadDocument(json.doc_id);  // titan patch 34: a workspace file the model showed
+                }
                 if (
                   documentModule
                   && json.doc_id

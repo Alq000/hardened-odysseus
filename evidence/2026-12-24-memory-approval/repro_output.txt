@@ -1,0 +1,12 @@
+owner=''
+  ok   resolve_backend -> NativeBackendResource
+  ok   native_browser -> bool
+  ok   needs_owned_binding -> bool
+  FAIL resolve_owned_operation ResourceIdentityError Owned operations require an owner and invocation thread
+  owned_operation: False
+owner='admin'
+  ok   resolve_backend -> NativeBackendResource
+  ok   native_browser -> bool
+  ok   needs_owned_binding -> bool
+  ok   resolve_owned_operation -> BoundOwnedOperation
+  owned_operation: True

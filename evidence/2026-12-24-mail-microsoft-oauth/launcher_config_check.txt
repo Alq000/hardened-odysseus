@@ -1,0 +1,6 @@
+$ sh /tmp/oat/t.sh   # the launcher mail-oauth.env check, same code, on sample files
+good: OK args=[--env-file good]
+bad: DIE: bad keys
+perm: DIE: perm must be chmod 600
+space: DIE: bad keys
+missing: OK args=[]

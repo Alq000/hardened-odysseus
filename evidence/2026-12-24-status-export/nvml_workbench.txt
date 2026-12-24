@@ -1,0 +1,3 @@
+[{"index": 0, "temp_c": 68, "power_w": 220, "power_limit_w": 350, "util_pct": 100, "mem_used_mib": 23744, "mem_total_mib": 24576, "sm_mhz": 1920, "throttle": []}, {"index": 1, "temp_c": 70, "power_w": 240, "power_limit_w": 350, "util_pct": 100, "mem_used_mib": 24128, "mem_total_mib": 24576, "sm_mhz": 1935, "throttle": []}]
+
+[exit code 0]

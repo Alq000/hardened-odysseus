@@ -5,6 +5,9 @@ RUN apt-get update \
       unzip xz-utils file \
       libtk8.6 libtcl8.6 xvfb xauth fonts-dejavu-core \
  && rm -rf /var/lib/apt/lists/*
-RUN pip install --no-cache-dir numpy pandas scipy sympy matplotlib
+# Pinned versions with hashes (ws-base-requirements.txt); pip refuses anything else.
+COPY ws-base-requirements.txt /tmp/ws-base-requirements.txt
+RUN pip install --no-cache-dir --require-hashes --only-binary=:all: -r /tmp/ws-base-requirements.txt \
+ && rm /tmp/ws-base-requirements.txt
 WORKDIR /work
 CMD ["sleep", "infinity"]

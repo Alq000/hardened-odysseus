@@ -1,0 +1,48 @@
+--- /tmp/odysseus-patches.pre40.py	2026-12-24 02:56:16.931240064 +0000
++++ /work/titan-browser/files/odysseus-patches.py	2026-12-24 02:56:16.963537780 +0000
+@@ -146,6 +146,8 @@
+      "external operation" line), and ws_edit_file counts as an edit for the fact-checker.
+  39. Gmail accounts connected with Google OAuth get smtp_security=starttls with port 587 (the column default
+      "ssl" made sending fail).
++ 40. The Message stats popup also shows thinking time and ~tokens, tool wall time (src/titan_timing.py observes the
++     agent stream; saved with the message) and prefill speed (backend-reported, else estimated from round 1).
+ """
+ import pathlib
+ import sys
+@@ -1732,4 +1734,36 @@
+     print("  tests/test_titan_gmail_starttls.py: written")
+ else:
+     print("  tests/test_titan_gmail_starttls.py: already patched")
++# ---- titan patch 40: Message stats popup gets thinking time/tokens, tool time, prefill (new src/titan_timing.py)
++for _rel40, _code40 in (("src/titan_timing.py", '"""titan patch 40: per-reply timing for the Message stats popup - thinking time, thinking tokens (one stream delta\n~ one token, so "~"), and tool wall time (overlapping tool calls counted once). Observes the agent stream in\nchat_routes (already-parsed event dicts, no extra JSON work); summary() is merged into the reply\'s metrics, so it is\nsaved with the message and shown again after a reload."""\nimport time\n\n\nclass Timer:\n    def __init__(self, clock=time.monotonic):\n        self._clock = clock\n        self.thinking_s = 0.0\n        self.thinking_deltas = 0\n        self.tool_s = 0.0\n        self._think_since = None\n        self._open_tools = 0\n        self._tools_since = None\n\n    def _end_thinking(self, now):\n        if self._think_since is not None:\n            self.thinking_s += max(0.0, now - self._think_since)\n            self._think_since = None\n\n    def observe(self, ev):\n        if not isinstance(ev, dict):\n            return\n        now = self._clock()\n        if "delta" in ev and ev.get("type") in (None, "token"):\n            if ev.get("thinking"):\n                self.thinking_deltas += 1\n                if self._think_since is None:\n                    self._think_since = now\n            elif ev.get("delta"):\n                self._end_thinking(now)\n            return\n        kind = ev.get("type")\n        if kind == "tool_start":\n            self._end_thinking(now)\n            if self._open_tools == 0:\n                self._tools_since = now\n            self._open_tools += 1\n        elif kind == "tool_output" and self._open_tools > 0:\n            self._open_tools -= 1\n            if self._open_tools == 0 and self._tools_since is not None:\n                self.tool_s += max(0.0, now - self._tools_since)\n                self._tools_since = None\n        elif kind in ("agent_step", "final_response", "metrics", "ask_user", "tool_resolution_audit"):\n            self._end_thinking(now)\n\n    def summary(self):\n        self._end_thinking(self._clock())\n        out = {}\n        if self.thinking_deltas:\n            out["thinking_time_s"] = round(self.thinking_s, 2)\n            out["thinking_tokens_est"] = self.thinking_deltas\n        if self.tool_s > 0:\n            out["tool_time_s"] = round(self.tool_s, 2)\n        return out\n'), ("tests/test_titan_timing.py", '"""titan patch 40 (src/titan_timing.py)."""\nimport glob, importlib.util, json, os, time\nHERE = os.path.dirname(os.path.abspath(__file__))\nspec = importlib.util.spec_from_file_location("titan_timing", os.path.join(HERE, "..", "src", "titan_timing.py"))\nT = importlib.util.module_from_spec(spec); spec.loader.exec_module(T)\n\n\nclass Clock:\n    def __init__(self): self.t = 100.0\n    def __call__(self): return self.t\n\n\ndef test_thinking_tools_and_answer():\n    c = Clock(); t = T.Timer(clock=c)\n    for i in range(5):\n        t.observe({"delta": "x", "thinking": True, "round": 1}); c.t += 0.5      # 100.0 .. 102.5\n    t.observe({"type": "tool_start", "tool": "a"}); c.t += 1.0                    # thinking ends at 102.5\n    t.observe({"type": "tool_start", "tool": "b"}); c.t += 2.0                    # overlapping\n    t.observe({"type": "tool_output", "tool": "a"}); c.t += 1.0\n    t.observe({"type": "tool_output", "tool": "b"})                                # tools 102.5 .. 106.5 = 4.0\n    t.observe({"delta": "y", "thinking": True, "round": 2}); c.t += 1.0\n    t.observe({"delta": "Answer", "thinking": False, "round": 2}); c.t += 3.0      # 1.0 more thinking\n    t.observe({"type": "metrics", "data": {}})\n    assert t.summary() == {"thinking_time_s": 3.5, "thinking_tokens_est": 6, "tool_time_s": 4.0}\n\n\ndef test_nothing_and_unmatched_tool():\n    c = Clock(); t = T.Timer(clock=c)\n    t.observe({"delta": "hi", "thinking": False}); t.observe("junk"); t.observe({"type": "tool_output"})\n    assert t.summary() == {}\n    t.observe({"type": "tool_start"}); c.t += 5                                    # waits for approval, no output\n    assert t.summary() == {}\n\n\ndef test_replay_recorded_stream_is_cheap():\n    runs = sorted(glob.glob("/work/evals/runs/*glm53*/*/events.jsonl"))\n    if not runs:\n        return\n    evs = [json.loads(l) for l in open(runs[0])]\n    t = T.Timer(); t0 = time.perf_counter()\n    for e in evs:\n        t.observe(e)\n    per = (time.perf_counter() - t0) / len(evs) * 1e6\n    s = t.summary()\n    assert per < 20, f"{per:.1f} us/event"\n    assert s.get("thinking_tokens_est", 0) == sum(1 for e in evs if e.get("thinking") and "delta" in e)\n')):
++    _p40 = SRC / _rel40
++    if not _p40.exists() or _p40.read_text(encoding="utf-8") != _code40:
++        _p40.write_text(_code40, encoding="utf-8")
++        print(f"  {_rel40}: written")
++    else:
++        print(f"  {_rel40}: already patched")
++edit('routes/chat_routes.py',
++     '                    async for chunk in _stream_agent_with_execution_bridge(\n',
++     '                    from src import titan_timing as _t40   # titan patch 40: thinking/tool time for the stats popup\n                    _t40_timer = _t40.Timer()\n                    async for chunk in _stream_agent_with_execution_bridge(\n',
++     'from src import titan_timing as _t40   # titan patch 40')
++edit('routes/chat_routes.py',
++     '                                data = _render_state.consume(json.loads(chunk[6:]))\n',
++     '                                data = _render_state.consume(json.loads(chunk[6:]))\n                                _t40_timer.observe(data)   # titan patch 40\n',
++     '_t40_timer.observe(data)   # titan patch 40')
++edit('routes/chat_routes.py',
++     '                                    last_metrics = _render_state.metadata(data.get("data"))\n',
++     '                                    last_metrics = _render_state.metadata(data.get("data"))\n                                    last_metrics.update(_t40_timer.summary())   # titan patch 40\n',
++     'last_metrics.update(_t40_timer.summary())   # titan patch 40')
++edit('static/js/chatRenderer.js',
++     'export function toolImagesHtml(ev) {',
++     '// titan patch 40: what the Message stats popup was missing - thinking time/tokens, tool time, prefill speed.\n// thinking_* and tool_time_s come from the server (src/titan_timing.py); prefill is backend-reported when the\n// backend gives it, else round 1\'s input tokens / the model wait before its first token (labelled "est.").\nexport function titanStatRows(m) {\n  if (!m || typeof m !== \'object\') return \'\';\n  const row = (label, value) => `<div class="ctx-stat-row"><span class="ctx-label">${label}</span><span class="ctx-stat-value">${value}</span></div>`;\n  const num = (v) => (typeof v === \'number\' && Number.isFinite(v) ? v : null);\n  const out = [];\n  const tt = num(m.thinking_time_s), tk = num(m.thinking_tokens_est);\n  if (tt !== null || tk !== null) {\n    out.push(row(\'Thinking\', [tt !== null ? `${tt.toFixed(1)}s` : \'\', tk !== null ? `~${Math.round(tk).toLocaleString()} tok` : \'\'].filter(Boolean).join(\' · \')));\n  }\n  const tool = num(m.tool_time_s);\n  if (tool !== null) out.push(row(\'Tools\', `${tool.toFixed(1)}s`));\n  let prefill = num(m.prefill_tps), est = false;\n  if (prefill === null) {\n    const b = Array.isArray(m.usage_buckets) ? m.usage_buckets[0] : null;\n    const inTok = b ? num(b.input_tokens) : null, wait = num(m.agent_model_wait_time);\n    if (inTok && wait && wait >= 0.05) { prefill = inTok / wait; est = true; }\n  }\n  if (prefill !== null && prefill > 0) {\n    const v = `${Math.round(prefill).toLocaleString()} tok/s`;\n    out.push(est ? row(\'<span title="Round 1 input tokens / wait before its first token. A cached prompt prefix counts as read, so this can exceed the real prefill speed.">Prefill (est.)</span>\', v) : row(\'Prefill\', v));\n  }\n  return out.join(\'\');\n}\n\nexport function toolImagesHtml(ev) {',
++     '// titan patch 40: what the Message stats popup')
++edit('static/js/chatRenderer.js',
++     '        ${visibleTtft != null ? `<div class="ctx-stat-row"><span class="ctx-label">TTFT</span><span class="ctx-stat-value">${Number(visibleTtft).toFixed(3)}s</span></div>` : \'\'}\n',
++     '        ${visibleTtft != null ? `<div class="ctx-stat-row"><span class="ctx-label">TTFT</span><span class="ctx-stat-value">${Number(visibleTtft).toFixed(3)}s</span></div>` : \'\'}\n        ${titanStatRows(metrics)}\n',
++     '${titanStatRows(metrics)}')
++edit('static/js/chatRenderer.js',
++     '  toolImagesHtml,  // titan patch 33\n',
++     '  toolImagesHtml,  // titan patch 33\n  titanStatRows,  // titan patch 40\n',
++     'titanStatRows,  // titan patch 40')
+ print("odysseus-patches: all applied")

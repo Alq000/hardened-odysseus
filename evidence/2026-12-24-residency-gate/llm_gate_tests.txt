@@ -1,0 +1,36 @@
+/usr/local/lib/python3.14/site-packages/pytest_asyncio/plugin.py:306: PytestDeprecationWarning: The configuration option "asyncio_default_fixture_loop_scope" is unset.
+The event loop scope for asynchronous fixtures will default to the fixture scope. Future versions of pytest-asyncio will default the loop scope for asynchronous fixtures to "function" scope. Set the default fixture loop scope explicitly in order to avoid unexpected behavior in the future. Valid fixture loop scopes are: "function", "class", "module", "package", "session". Set it to "fixture-scope" to keep the current behavior.
+
+  warnings.warn(PytestDeprecationWarning(_DEFAULT_FIXTURE_LOOP_SCOPE_UNSET))
+============================= test session starts ==============================
+platform linux -- Python 3.14.9, pytest-9.2.0, pluggy-1.7.0 -- /usr/local/bin/python3
+rootdir: /work/titan-browser
+plugins: asyncio-1.5.0, anyio-4.16.0
+asyncio: mode=Mode.STRICT, debug=False, asyncio_default_fixture_loop_scope=None, asyncio_default_test_loop_scope=function
+collecting ... collected 23 items
+
+tests/test_llm_gate.py::test_inference_paths_pass PASSED                 [  4%]
+tests/test_llm_gate.py::test_dev_and_unknown_endpoints_never_reach_vllm[POST /sleep?level=1 HTTP/1.1\r\nContent-Length: 0\r\n\r\n] PASSED [  8%]
+tests/test_llm_gate.py::test_dev_and_unknown_endpoints_never_reach_vllm[POST /wake_up HTTP/1.1\r\nContent-Length: 0\r\n\r\n] PASSED [ 13%]
+tests/test_llm_gate.py::test_dev_and_unknown_endpoints_never_reach_vllm[GET /is_sleeping HTTP/1.1\r\n\r\n] PASSED [ 17%]
+tests/test_llm_gate.py::test_dev_and_unknown_endpoints_never_reach_vllm[POST /collective_rpc HTTP/1.1\r\nContent-Length: 2\r\n\r\n{}] PASSED [ 21%]
+tests/test_llm_gate.py::test_dev_and_unknown_endpoints_never_reach_vllm[POST /reset_prefix_cache HTTP/1.1\r\nContent-Length: 0\r\n\r\n] PASSED [ 26%]
+tests/test_llm_gate.py::test_dev_and_unknown_endpoints_never_reach_vllm[POST /start_profile HTTP/1.1\r\nContent-Length: 0\r\n\r\n] PASSED [ 30%]
+tests/test_llm_gate.py::test_dev_and_unknown_endpoints_never_reach_vllm[GET /server_info HTTP/1.1\r\n\r\n] PASSED [ 34%]
+tests/test_llm_gate.py::test_dev_and_unknown_endpoints_never_reach_vllm[POST /v1/../sleep HTTP/1.1\r\nContent-Length: 0\r\n\r\n] PASSED [ 39%]
+tests/test_llm_gate.py::test_dev_and_unknown_endpoints_never_reach_vllm[POST /%73leep HTTP/1.1\r\nContent-Length: 0\r\n\r\n] PASSED [ 43%]
+tests/test_llm_gate.py::test_dev_and_unknown_endpoints_never_reach_vllm[POST //sleep HTTP/1.1\r\nContent-Length: 0\r\n\r\n] PASSED [ 47%]
+tests/test_llm_gate.py::test_dev_and_unknown_endpoints_never_reach_vllm[POST http://127.0.0.1:8000/sleep HTTP/1.1\r\nContent-Length: 0\r\n\r\n] PASSED [ 52%]
+tests/test_llm_gate.py::test_dev_and_unknown_endpoints_never_reach_vllm[GET /v1/chat/completions HTTP/1.1\r\n\r\n] PASSED [ 56%]
+tests/test_llm_gate.py::test_dev_and_unknown_endpoints_never_reach_vllm[post /v1/chat/completions HTTP/1.1\r\nContent-Length: 0\r\n\r\n] PASSED [ 60%]
+tests/test_llm_gate.py::test_dev_and_unknown_endpoints_never_reach_vllm[POST /v1/chat/completions\..\sleep HTTP/1.1\r\nContent-Length: 0\r\n\r\n] PASSED [ 65%]
+tests/test_llm_gate.py::test_pipelined_second_request_is_not_forwarded PASSED [ 69%]
+tests/test_llm_gate.py::test_chunked_and_double_length_refused PASSED    [ 73%]
+tests/test_llm_gate.py::test_expect_100_continue PASSED                  [ 78%]
+tests/test_llm_gate.py::test_control_sleep_then_request_wakes_first PASSED [ 82%]
+tests/test_llm_gate.py::test_metrics_do_not_wake PASSED                  [ 86%]
+tests/test_llm_gate.py::test_level2_wake_reloads_weights[gate0] PASSED   [ 91%]
+tests/test_llm_gate.py::test_auto_sleep_waits_for_streams_to_end[gate0] PASSED [ 95%]
+tests/test_llm_gate.py::test_control_socket_is_separate_and_private PASSED [100%]
+
+============================= 23 passed in 16.65s ==============================

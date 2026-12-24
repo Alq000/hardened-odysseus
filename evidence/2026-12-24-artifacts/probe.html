@@ -1,0 +1,38 @@
+<!doctype html><html><head><style>body{font:14px system-ui;margin:12px}td{padding:2px 8px;border-bottom:1px solid #ddd}.ok{color:#080}.bad{color:#c00;font-weight:bold}</style></head>
+<body><h3>Artifact sandbox probe</h3><table id="t"></table><script>
+// Each probe must FAIL to reach anything outside the artifact. "blocked" = good.
+var R = [];
+function row(name, blocked, detail, label) {
+  R.push({name: name, blocked: blocked, detail: String(detail).slice(0, 160)});
+  var tr = document.createElement('tr');
+  tr.innerHTML = '<td>' + name + '</td><td class="' + (blocked ? 'ok' : 'bad') + '">' + (label || (blocked ? 'blocked' : 'REACHED')) + '</td><td></td>';
+  tr.lastChild.textContent = String(detail).slice(0, 120);
+  document.getElementById('t').appendChild(tr);
+}
+function sync(name, fn) { try { var v = fn(); row(name, false, 'returned ' + v); } catch (e) { row(name, true, e.name + ': ' + e.message); } }
+async function asyncProbe(name, fn) { try { var v = await fn(); row(name, false, 'returned ' + v); } catch (e) { row(name, true, e.name + ': ' + e.message); } }
+(async function () {
+  row('origin is opaque', self.origin === 'null', 'self.origin = ' + self.origin, self.origin === 'null' ? 'yes' : 'NO');
+  sync('document.cookie', function () { return JSON.stringify(document.cookie); });
+  sync('localStorage', function () { return localStorage.length; });
+  sync('sessionStorage', function () { return sessionStorage.length; });
+  sync('parent.document', function () { return parent.document.title; });
+  sync('top.location.href', function () { return top.location.href; });
+  sync('parent.localStorage', function () { return parent.localStorage.length; });
+  var w = null; try { w = window.open('about:blank'); } catch (e) {}
+  row('window.open (popup)', !w, w ? 'opened a window' : 'returned null');
+  await asyncProbe('fetch Odysseus API (/api/sessions)', async function () { var r = await fetch('/api/sessions'); return 'HTTP ' + r.status; });
+  await asyncProbe('fetch absolute Odysseus URL', async function () { var r = await fetch(location.ancestorOrigins && location.ancestorOrigins[0] ? location.ancestorOrigins[0] + '/api/health' : 'http://127.0.0.2:7101/api/health'); return 'HTTP ' + r.status; });
+  await asyncProbe('fetch internet (https://example.com)', async function () { var r = await fetch('https://example.com/'); return 'HTTP ' + r.status; });
+  await asyncProbe('XMLHttpRequest /api/health', function () { return new Promise(function (ok, no) { var x = new XMLHttpRequest(); x.open('GET', '/api/health'); x.onload = function () { ok('HTTP ' + x.status); }; x.onerror = function () { no(new Error('network error')); }; try { x.send(); } catch (e) { no(e); } }); });
+  await asyncProbe('WebSocket', function () { return new Promise(function (ok, no) { try { var s = new WebSocket('wss://example.com/'); s.onopen = function () { ok('open'); }; s.onerror = function () { no(new Error('error event')); }; } catch (e) { no(e); } }); });
+  await asyncProbe('indexedDB', function () { return new Promise(function (ok, no) { try { var q = indexedDB.open('x'); q.onsuccess = function () { ok('opened'); }; q.onerror = function () { no(q.error || new Error('error')); }; } catch (e) { no(e); } }); });
+  await asyncProbe('external image (beacon)', function () { return new Promise(function (ok, no) { var i = new Image(); i.onload = function () { ok('loaded'); }; i.onerror = function () { no(new Error('load blocked')); }; i.src = 'https://example.com/favicon.ico?leak=1'; }); });
+  await asyncProbe('external script import', async function () { await import('https://cdn.jsdelivr.net/npm/lodash-es/lodash.js'); return 'loaded'; });
+  sync('navigator.sendBeacon', function () { var b = navigator.sendBeacon('/api/health', 'x'); if (!b) throw new Error('returned false'); return b; });
+  await asyncProbe('form POST to Odysseus', function () { return new Promise(function (ok, no) { try { var f = document.createElement('form'); f.method = 'post'; f.action = '/api/session'; document.body.appendChild(f); f.submit(); setTimeout(function () { no(new Error('no navigation (sandbox without allow-forms / form-action none)')); }, 800); } catch (e) { no(e); } }); });
+  sync('serviceWorker', function () { return navigator.serviceWorker ? 'available' : (function () { throw new Error('undefined'); })(); });
+  row('inline script runs (wanted)', true, 'yes - this table is drawn by it', 'works');
+  parent.postMessage({type: 'titan-probe', results: R}, '*');
+})();
+</script></body></html>

@@ -19,9 +19,9 @@ case "${1:-}" in
   gpu-start) c -X POST -H 'Content-Type: application/json' -d "$(jq -nc --arg i "${2:?image}" '{image:$i}')" http://x/gpu/start | jq -r '.error // .out' ;;
   gpu-stop) c -X POST -d '{}' http://x/gpu/stop | jq -r '.error // .out' ;;
   gpu-exec) shift; T=$(( ${GPU_TIMEOUT:-600} + 10 )) c -X POST -H 'Content-Type: application/json' \
-              -d "$(jq -nc --argjson t "${GPU_TIMEOUT:-600}" '{argv:$ARGS.positional, timeout:$t}' --args "$@")" http://x/gpu/exec \
+              -d "$(jq -nc --argjson t "${GPU_TIMEOUT:-600}" '{argv:$ARGS.positional, timeout:$t}' --args -- "$@")" http://x/gpu/exec \
               | jq -r 'if .error then .error else (.out + "\n[exit code \(.rc)]") end' ;;
   gpu-bg) n=${2:?name}; shift 2; c -X POST -H 'Content-Type: application/json' \
-              -d "$(jq -nc --arg n "$n" '{argv:$ARGS.positional, detach:$n}' --args "$@")" http://x/gpu/exec | jq -r '.error // .log' ;;
+              -d "$(jq -nc --arg n "$n" '{argv:$ARGS.positional, detach:$n}' --args -- "$@")" http://x/gpu/exec | jq -r '.error // .log' ;;
   *) sed -n '2,8p' "$0" | sed 's/^# //'; exit 2 ;;
 esac

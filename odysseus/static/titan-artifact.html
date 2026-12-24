@@ -1,0 +1,30 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><meta name="referrer" content="no-referrer"><title>artifact</title></head>
+<body><script>
+// titan patch 35: artifact frame. Loaded in <iframe sandbox="allow-scripts"> (no allow-same-origin) and served with
+// "Content-Security-Policy: sandbox allow-scripts; connect-src 'none'; ..." (core/middleware.py), so the artifact
+// runs in an opaque origin: no cookies, no storage, no access to the parent page, no network. It receives its HTML
+// once from the parent and replaces this page with it (the CSP stays in force after document.open()).
+(function () {
+  var done = false;
+  window.addEventListener('message', function (e) {
+    if (done || e.source !== window.parent || !e.data || e.data.type !== 'titan-artifact' || typeof e.data.html !== 'string') return;
+    done = true;
+    var html = e.data.html;
+    var mode = e.data.mode === 'js' ? 'js' : 'html';
+    if (mode === 'js') {
+      // console capture for the code runner: logs go to the parent as messages
+      html = '<!doctype html><html><body><script>(function(){var L=[];function f(p){return function(){L.push(p+[].map.call(arguments,function(a){try{return typeof a==="object"?JSON.stringify(a):String(a)}catch(_){return String(a)}}).join(" "))}}' +
+        'console.log=f("");console.info=f("");console.warn=f("[warn] ");console.error=f("[error] ");' +
+        'window.addEventListener("error",function(ev){L.push("[error] "+ev.message)});' +
+        'setTimeout(function(){parent.postMessage({type:"titan-artifact-logs",logs:L},"*")},0);' +
+        'window.__titanFlush=function(){parent.postMessage({type:"titan-artifact-logs",logs:L},"*")};})()<\/script>' +
+        '<script>' + html.replace(/<\/script/gi, '<\\/script') + '\n<\/script><script>window.__titanFlush&&window.__titanFlush()<\/script></body></html>';
+    }
+    document.open();
+    document.write(html);
+    document.close();
+  });
+  window.parent.postMessage({ type: 'titan-artifact-ready' }, '*');
+})();
+</script></body></html>

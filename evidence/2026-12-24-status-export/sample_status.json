@@ -1,0 +1,85 @@
+{
+    "browser": {
+        "last_at": null,
+        "last_tool": null,
+        "since": null,
+        "state": "busy",
+        "tabs": 1,
+        "tool": "br_navigate",
+        "url": "https://example.com/"
+    },
+    "daemon_started": "2026-12-24T01:56:40+0000",
+    "gate": {
+        "items": [
+            {
+                "since": 1,
+                "summary": "Click Buy",
+                "tool": "br_click"
+            }
+        ],
+        "pending": 1,
+        "state": "running"
+    },
+    "gpus": [],
+    "h3img": {
+        "job": {
+            "item": 2,
+            "job": "20261224-010101-abcdef",
+            "kind": "picture",
+            "of": 4,
+            "percent": 25,
+            "started": null,
+            "step": "job x: render",
+            "text": "job x: rendering",
+            "updated": null
+        },
+        "queued_jobs": 1,
+        "state": "stopped"
+    },
+    "maya": {
+        "state": "stopped"
+    },
+    "memory": {
+        "page_cache_gib": 59.5,
+        "ram_available_gib": 63.5,
+        "ram_total_gib": 189
+    },
+    "model": {
+        "gen_tok_s": 1317,
+        "generated_tokens_total": 5000,
+        "kv_cache_pct": 25,
+        "max_model_len": 262144,
+        "name": "GLM-5.3-Flash",
+        "preemptions_total": 0,
+        "prefix_cache_hit_pct": 80,
+        "prompt_tok_s": 0,
+        "requests_running": 1,
+        "requests_waiting": 0,
+        "slot": "glm53",
+        "state": "busy",
+        "vision": null
+    },
+    "odysseus": {
+        "active_chats": 1,
+        "background_jobs": [],
+        "chats": [
+            {
+                "approval": null,
+                "id": "s1",
+                "model": "GLM-5.3-Flash",
+                "round": null,
+                "since": null,
+                "state": "tool",
+                "title": "Plan trip",
+                "tok_s": null,
+                "tokens_out": null,
+                "tool": "web_search"
+            }
+        ],
+        "reported": "now",
+        "state": "busy"
+    },
+    "summary": "glm53 busy 1317 tok/s | chat tool (web_search) | 1 approval | browser br_navigate | h3img stopped 1 queued",
+    "updated": "2026-12-24T01:56:43+0000",
+    "version": 1
+}

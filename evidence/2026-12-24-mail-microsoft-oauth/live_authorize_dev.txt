@@ -1,0 +1,2 @@
+$ curl -s "http://dev:7101/api/email/oauth/microsoft/authorize?account_id=..."   (dev: no MS_OAUTH_CLIENT_ID)
+{"detail":"MS_OAUTH_CLIENT_ID not set — register an app in Microsoft Entra and set it (see the Outlook note in Settings)"}

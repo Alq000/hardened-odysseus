@@ -18,6 +18,7 @@ export function handleSettingsOauthReturn({ openSettings } = {}) {
   window.history.replaceState(null, '', clean);
   const success = sp.has('email_oauth_success');
   const errMsg = sp.get('email_oauth_error') || '';
+  const provName = sp.get('email_oauth_provider') === 'microsoft' ? 'Microsoft' : 'Google';  // titan patch 30m
 
   // The caller passes its own open() in, so this never has to wait for a
   // window-level alias to exist.
@@ -26,8 +27,8 @@ export function handleSettingsOauthReturn({ openSettings } = {}) {
     // Brief toast-style banner.
     const banner = document.createElement('div');
     banner.textContent = success
-      ? 'Google account connected — email is ready'
-      : `Google OAuth failed: ${errMsg || 'unknown error'}`;
+      ? `${provName} account connected — email is ready`   // titan patch 30n
+      : `${provName} OAuth failed: ${errMsg || 'unknown error'}`;
     Object.assign(banner.style, {
       position: 'fixed', bottom: '24px', left: '50%', transform: 'translateX(-50%)',
       background: success ? 'var(--accent, #50fa7b)' : 'var(--red, #ff5555)',

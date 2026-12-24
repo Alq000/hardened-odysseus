@@ -1,0 +1,47 @@
+--- /work/odysseus/src/agent_loop.py	2026-12-23 22:59:13.000000000 +0000
++++ /tmp/stage/agent_loop.py	2026-12-24 02:10:10.044807244 +0000
+@@ -34086,6 +34086,20 @@
+                     result.setdefault("title", "Email draft")
+                     result.setdefault("language", "email")
+ 
++            if str(block.tool_type).endswith("ws_show_file") and not result.get("doc_id"):
++                # titan patch 34: a workspace file the model showed -> side-panel document (PDF viewer for PDFs)
++                try:
++                    from src.titan_show import import_shown as _t34_import
++                    _t34 = _t34_import(output_text, session_id, owner)
++                except Exception as _t34_e:  # noqa: BLE001
++                    _t34 = {"error": str(_t34_e)}
++                if _t34 and _t34.get("doc_id"):
++                    result["doc_id"], result["title"] = _t34["doc_id"], _t34["title"]
++                    output_text = re.sub(r"\n?\[titan-show-file\][^\n]*", "", output_text) + f" (#document-{_t34['doc_id']})"
++                elif _t34:
++                    output_text = re.sub(r"\n?\[titan-show-file\][^\n]*", "", output_text) + f"\nNot shown: {_t34.get('error')}"
++                    result["exit_code"] = 1
++
+             if block.tool_type == "ui_control":
+                 _inherit_calendar_open_range_from_tool_events(result, tool_events)
+ 
+@@ -34171,6 +34185,11 @@
+             if result.get("images"):
+                 img = result["images"][0]
+                 tool_output_data["screenshot"] = f"data:{img['mimeType']};base64,{img['data']}"
++                # titan patch 33: every image of the result (e.g. all figures of a Python cell), capped
++                _t33 = [f"data:{i['mimeType']};base64,{i['data']}" for i in result["images"][1:8]
++                        if isinstance(i, dict) and i.get("data") and i.get("mimeType")]
++                if _t33:
++                    tool_output_data["screenshots"] = _t33
+             if block.tool_type == "manage_calendar":
+                 if result.get("uid"):
+                     tool_output_data["uid"] = result.get("uid")
+@@ -35047,6 +35066,11 @@
+                 img = result["images"][0]
+                 if isinstance(img, dict) and img.get("data") and img.get("mimeType"):
+                     tool_event["screenshot"] = f"data:{img['mimeType']};base64,{img['data']}"
++                # titan patch 33: the other images too (persisted, so they survive reload)
++                _t33e = [f"data:{i['mimeType']};base64,{i['data']}" for i in result["images"][1:8]
++                         if isinstance(i, dict) and i.get("data") and i.get("mimeType")]
++                if _t33e:
++                    tool_event["screenshots"] = _t33e
+             if result.get("doc_id"):
+                 tool_event["doc_id"] = result["doc_id"]
+                 tool_event["doc_title"] = result.get("title", "")

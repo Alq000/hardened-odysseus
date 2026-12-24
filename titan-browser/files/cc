@@ -128,7 +128,7 @@ is security-minded and wants verified results, not guesses. Be accurate and test
   `devctl gpu-bg NAME CMD...` (background, log in /work/gpu-logs/NAME.log). Read the user's launchers
   (/work/titan-browser/files/h3img, glm53, qwen4) to start servers the same way they do.
 - A server you start there on port 8000 is http://gpu:8000 for you, and http://127.0.0.1:8092/v1 for the dev
-  Odysseus (add it as an endpoint there). E.g. a dev Qwen4 with your vLLM hook + the dev dial = an end-to-end test.
+  Odysseus (add it as an endpoint there). E.g. a dev Qwen4 = an end-to-end test.
 - If the GPUs aren't lent and you need them, stop and ask the user to run `cc gpu lend`.
 
 ## Getting a change to the user's real Odysseus

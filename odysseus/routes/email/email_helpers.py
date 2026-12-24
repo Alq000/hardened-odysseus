@@ -153,6 +153,118 @@ def _get_valid_google_token(account_id: str, cfg: dict) -> str | None:
     return _refresh_google_token(account_id)
 
 
+# ── Microsoft (Outlook.com / Microsoft 365) OAuth2 ── titan patch 30: Microsoft mail OAuth
+# Authorization-code flow with PKCE. A public client (app registration with
+# "Allow public client flows") needs no secret; MS_OAUTH_CLIENT_SECRET is only
+# sent when set (a confidential "Web" registration). Tokens are stored the same
+# way as Google's: encrypted with src.secret_storage.
+MS_OAUTH_SCOPES = (
+    "offline_access openid email "
+    "https://outlook.office.com/IMAP.AccessAsUser.All https://outlook.office.com/SMTP.Send"
+)
+MS_OAUTH_IMAP_HOST = "outlook.office365.com"
+MS_OAUTH_SMTP_HOST = "smtp.office365.com"
+OAUTH_PROVIDERS = ("google", "microsoft")
+
+
+def ms_oauth_tenant() -> str:
+    """MS_OAUTH_TENANT: 'common' (default: work/school + personal), 'organizations',
+    'consumers', a tenant domain (e.g. example.edu) or a tenant id."""
+    t = (os.environ.get("MS_OAUTH_TENANT") or "common").strip()
+    return t if re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9.-]{0,252}", t) else "common"
+
+
+def ms_oauth_url(kind: str) -> str:
+    """kind: 'authorize' or 'token'."""
+    return f"https://login.microsoftonline.com/{ms_oauth_tenant()}/oauth2/v2.0/{kind}"
+
+
+def ms_token_request(data: dict) -> dict:
+    """POST to Microsoft's token endpoint (client id/secret added here); returns the JSON."""
+    import httpx
+    body = dict(data, client_id=os.environ.get("MS_OAUTH_CLIENT_ID", ""), scope=MS_OAUTH_SCOPES)
+    secret = os.environ.get("MS_OAUTH_CLIENT_SECRET", "")
+    if secret:
+        body["client_secret"] = secret
+    resp = httpx.post(ms_oauth_url("token"), data=body, timeout=10)
+    resp.raise_for_status()
+    return resp.json()
+
+
+def ms_id_token_email(id_token: str) -> str:
+    """The sign-in address from an id_token received directly from Microsoft's
+    token endpoint over TLS (OIDC Core 3.1.3.7: no signature check needed for a
+    token obtained that way). Never use this on a token from anywhere else."""
+    try:
+        part = (id_token or "").split(".")[1]
+        claims = json.loads(base64.urlsafe_b64decode(part + "=" * (-len(part) % 4)))
+    except Exception:
+        return ""
+    for key in ("email", "preferred_username", "upn"):
+        val = claims.get(key)
+        if isinstance(val, str) and "@" in val:
+            return val.strip()
+    return ""
+
+
+def _refresh_microsoft_token(account_id: str) -> str | None:
+    """Exchange the stored Microsoft refresh token for a new access token and persist
+    both (Microsoft rotates refresh tokens)."""
+    from core.database import SessionLocal as _SL, EmailAccount as _EA
+    from src.secret_storage import encrypt as _enc, decrypt as _dec
+    if not os.environ.get("MS_OAUTH_CLIENT_ID", ""):
+        return None
+    db = _SL()
+    try:
+        row = db.get(_EA, account_id)
+        if not row or row.oauth_provider != "microsoft" or not row.oauth_refresh_token:
+            return None
+        refresh_token = _dec(row.oauth_refresh_token or "")
+        if not refresh_token:
+            return None
+        data = ms_token_request({"grant_type": "refresh_token", "refresh_token": refresh_token})
+        access_token = data["access_token"]
+        row.oauth_access_token = _enc(access_token)
+        if data.get("refresh_token"):
+            row.oauth_refresh_token = _enc(data["refresh_token"])
+        row.oauth_token_expiry = str(int(time.time()) + int(data.get("expires_in", 3600)))
+        db.commit()
+        return access_token
+    except Exception:
+        logger.warning(f"Microsoft token refresh failed for account {account_id}")
+        return None
+    finally:
+        db.close()
+
+
+def _get_valid_microsoft_token(account_id: str, cfg: dict) -> str | None:
+    """Return a valid Microsoft access token, refreshing if expired or missing."""
+    from src.secret_storage import decrypt as _dec
+    access_token = _dec(cfg.get("oauth_access_token") or "")
+    expiry_str = cfg.get("oauth_token_expiry") or ""
+    if access_token and expiry_str:
+        try:
+            if int(expiry_str) - 60 > time.time():
+                return access_token
+        except (ValueError, TypeError):
+            pass
+    return _refresh_microsoft_token(account_id)
+
+
+def _get_valid_oauth_token(cfg: dict) -> str:
+    """Access token for cfg's OAuth provider; raises with a reconnect hint when unavailable."""
+    provider = cfg.get("oauth_provider")
+    if provider == "google":
+        token, name = _get_valid_google_token(cfg.get("account_id"), cfg), "Google"
+    elif provider == "microsoft":
+        token, name = _get_valid_microsoft_token(cfg.get("account_id"), cfg), "Microsoft"
+    else:
+        raise RuntimeError(f"Unknown OAuth provider {provider!r}")
+    if not token:
+        raise RuntimeError(f"{name} OAuth token unavailable — reconnect the account in Settings → Integrations")
+    return token
+
+
 def _smtp_security_mode(cfg: dict) -> str:
     raw = str(cfg.get("smtp_security") or "").strip().lower()
     if raw in {"ssl", "starttls", "none"}:
@@ -259,10 +371,8 @@ def _send_smtp_message(cfg: dict, from_addr: str, recipients: list[str], message
     password = cfg.get("smtp_password") or ""
 
     def _auth_smtp(smtp):
-        if cfg.get("oauth_provider") == "google":
-            token = _get_valid_google_token(cfg.get("account_id"), cfg)
-            if not token:
-                raise RuntimeError("Google OAuth token unavailable — reconnect the account")
+        if cfg.get("oauth_provider") in OAUTH_PROVIDERS:   # titan patch 30b
+            token = _get_valid_oauth_token(cfg)
             smtp.ehlo()
             smtp.auth("XOAUTH2", lambda challenge=None: _xoauth2_raw(user, token), initial_response_ok=True)
         elif user and password:
@@ -309,9 +419,8 @@ def _friendly_email_auth_error(protocol: str, host: str, error: object) -> str:
     if microsoft_basic_auth_failure:
         return (
             "Microsoft no longer accepts normal mailbox passwords for "
-            "Outlook/Office 365 IMAP/SMTP in most accounts. Odysseus "
-            "does not support Microsoft OAuth/Graph mail yet, so Outlook "
-            "accounts cannot be added with this password form."
+            "Outlook/Office 365 IMAP/SMTP in most accounts. Pick the "   # titan patch 30d
+            "Outlook / Office 365 preset and use Connect with Microsoft."
         )
     return raw[:200]
 
@@ -1374,10 +1483,8 @@ def _imap_connect(account_id: str | None = None, owner: str = "",
         owner=cfg.get("owner"),
     )
     try:
-        if cfg.get("oauth_provider") == "google":
-            token = _get_valid_google_token(cfg.get("account_id"), cfg)
-            if not token:
-                raise RuntimeError("Google OAuth token unavailable — reconnect the account in Settings → Integrations")
+        if cfg.get("oauth_provider") in OAUTH_PROVIDERS:   # titan patch 30c
+            token = _get_valid_oauth_token(cfg)
             conn.authenticate("XOAUTH2", lambda x: _xoauth2_bytes(cfg["imap_user"], token))
         else:
             conn.login(cfg["imap_user"], cfg["imap_password"])

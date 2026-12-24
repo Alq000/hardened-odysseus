@@ -1,0 +1,102 @@
+--- /tmp/ws_mcp.pre-show.py	2026-12-24 02:08:27.418927701 +0000
++++ files/ws_mcp.py	2026-12-24 02:08:27.450165841 +0000
+@@ -110,6 +110,12 @@
+                      "required": ["path"]}},
+     {"name": "ws_list_files", "description": "List files under /work (recursive, up to 500).",
+      "inputSchema": {"type": "object", "properties": {"path": {"type": "string"}}}},
++    {"name": "ws_show_file", "description": "Show a file from /work to the user in Odysseus's side panel: PDFs open "
++     "in the PDF viewer (pages, zoom, annotate), text/Markdown/CSV/JSON as a document. Use it when the user wants "
++     "to see, read or check a file you made or got (e.g. a report.pdf). Up to 20 MB.",
++     "inputSchema": {"type": "object", "properties": {"path": {"type": "string", "description": "relative to /work"},
++                                                       "title": {"type": "string", "description": "optional title"}},
++                     "required": ["path"]}},
+     {"name": "ws_install", "description": "Install software into this chat's environment: ONE shell command run "
+      "as root WITH network (e.g. 'apt-get update && apt-get install -y ffmpeg' or 'pip install requests'); "
+      "/work is read-only during it. The result becomes part of this environment. Normal runs stay offline. "
+@@ -840,6 +846,77 @@
+     return hp
+ 
+ 
++SHOW_EXT = {".pdf": b"%PDF-", ".txt": None, ".md": None, ".csv": None, ".json": None}
++MAX_SHOW_BYTES = 20 << 20
++SHOW_KEEP_S = 3 * 86400
++
++
++def show_file(env, rel, title=None):
++    """ws_show_file: copy one file of this chat's folder into SHOW/files/<env>/<random>/ (read-only for Odysseus
++    at /titan-show) and return a marker line Odysseus turns into a side-panel document. Same checks as figures:
++    regular file inside the chat's own folder, opened without following symlinks, size and type checked."""
++    import secrets
++    try:
++        hp = host_file(env, rel, tuple(SHOW_EXT), "file to show (pdf, txt, md, csv, json)")
++        fd = os.open(hp, os.O_RDONLY | os.O_NOFOLLOW)
++    except (ValueError, OSError) as e:
++        return f"error: {e}", True
++    try:
++        st = os.fstat(fd)
++        root = os.path.realpath(os.path.join(WORK, env))
++        if not stat.S_ISREG(st.st_mode) or os.path.realpath(f"/proc/self/fd/{fd}") != hp \
++                or not hp.startswith(root + os.sep):
++            return f"error: {rel} is not a regular file in /work", True
++        if st.st_size > MAX_SHOW_BYTES:
++            return f"error: {rel} is {st.st_size >> 20} MB; at most {MAX_SHOW_BYTES >> 20} MB can be shown", True
++        with os.fdopen(fd, "rb") as f:
++            fd = None
++            data = f.read(MAX_SHOW_BYTES + 1)
++    finally:
++        if fd is not None:
++            os.close(fd)
++    ext = os.path.splitext(hp)[1].lower()
++    magic = SHOW_EXT[ext]
++    if magic and not data.startswith(magic):
++        return f"error: {rel} does not look like a {ext[1:].upper()} file", True
++    if not magic:
++        try:
++            data.decode("utf-8")
++        except UnicodeDecodeError:
++            return f"error: {rel} is not UTF-8 text", True
++    base = re.sub(r"[^A-Za-z0-9._-]+", "_", os.path.basename(hp))[-100:].lstrip(".") or f"file{ext}"
++    top = os.path.join(SHOW, "files")
++    rid = secrets.token_hex(8)
++    d = os.path.join(top, env, rid)
++    os.makedirs(d, mode=0o755, exist_ok=True)
++    for x in (SHOW, top, os.path.join(top, env), d):
++        os.chmod(x, 0o755)                                # the app's user (another uid) reads it
++    with open(os.path.join(d, base + ".part"), "wb") as f:
++        f.write(data)
++    os.chmod(os.path.join(d, base + ".part"), 0o644)
++    meta = {"name": base, "title": str(title or os.path.basename(hp))[:120], "bytes": len(data), "path": inside(rel)}
++    with open(os.path.join(d, "show.json"), "w") as f:
++        json.dump(meta, f)
++    os.chmod(os.path.join(d, "show.json"), 0o644)
++    os.replace(os.path.join(d, base + ".part"), os.path.join(d, base))
++    prune_shown(top)
++    return (f"Shown in the side panel: {meta['path']} ({len(data)} bytes).\n"
++            f"[titan-show-file] files/{env}/{rid}/{base}"), False
++
++
++def prune_shown(top):
++    """Shown copies older than SHOW_KEEP_S are removed (Odysseus keeps its own copy once displayed)."""
++    now = time.time()
++    try:
++        for env in os.listdir(top):
++            for rid in os.listdir(os.path.join(top, env)):
++                d = os.path.join(top, env, rid)
++                if now - os.lstat(d).st_mtime > SHOW_KEEP_S:
++                    shutil.rmtree(d, ignore_errors=True)
++    except OSError:
++        pass
++
++
+ PIC_EXT = (".png", ".jpg", ".jpeg", ".webp")
+ AUDIO_EXT = (".wav", ".mp3", ".m4a", ".ogg", ".flac")
+ 
+@@ -1128,6 +1205,8 @@
+                                 "sh", inside(a.get("path"))], 60)
+         if name == "ws_view_image":
+             return view_image(env, a["path"])
++        if name == "ws_show_file":
++            return show_file(env, a["path"], a.get("title"))
+         if name == "ws_install":
+             return install(env, a["command"], a.get("timeout_s"), sid)
+         if name == "ws_reset":

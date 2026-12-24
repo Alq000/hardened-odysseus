@@ -1,0 +1,31 @@
+## good config
+odysseus: phone access ON at http://10.7.0.1:7001 (only via wg0; allow 10.7.0.2/32; deny all)
+ORIGINS=http://127.0.0.1:7001,http://10.7.0.1:7001
+  server {
+    listen 10.7.0.1:7001;              # the WireGuard address only: not the LAN, not other interfaces
+---
+## phone.env not chmod 600
+DIE: /tmp/phonetest/phone.env must be chmod 600
+---
+## shell injection attempt in phone.env
+DIE: /tmp/phonetest/phone.env: only PHONE_IF=<interface> and PHONE_PEERS=<ip/32,...> lines are allowed
+---
+ls: cannot access '/tmp/pwned': No such file or directory
+## peer outside the WireGuard network (e.g. the LAN)
+PHONE_PEERS 192.168.1.0/24 is not inside the WireGuard network 10.7.0.0/24
+DIE: phone access: bad PHONE_PEERS
+---
+## no PHONE_PEERS
+DIE: /tmp/phonetest/phone.env: PHONE_PEERS= missing (the phone's WireGuard address, e.g. 10.7.0.2/32)
+---
+## WireGuard down
+odysseus: phone access OFF - wg0 has no IPv4 address (is WireGuard up?)
+ORIGINS=http://127.0.0.1:7001
+
+---
+## login (AUTH) off
+DIE: phone access needs the login (AUTH) on
+---
+## nginx without auth_request module
+DIE: phone access needs nginx with the auth_request module
+---

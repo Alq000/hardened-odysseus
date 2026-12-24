@@ -1,0 +1,7 @@
+PASS 3 figures for 1+2 images
+PASS numbered + open
+PASS download link per figure
+PASS single figure, no number
+PASS other tools unchanged (collapsed Screenshot)
+PASS unsafe/SVG/injected srcs dropped
+PASS no images -> empty

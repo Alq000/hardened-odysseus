@@ -1,0 +1,40 @@
+--- /tmp/br_server.py.orig	2026-12-24 01:52:20.511898130 +0000
++++ files/br_server.py	2026-12-24 01:52:20.556324754 +0000
+@@ -177,6 +177,7 @@
+         self.active = None        # page shown in the preview
+         self.cdp = None
+         self.frame = (0, b"")     # (sequence number, jpeg bytes)
++        self.activity = {"busy": False, "tool": None, "since": None, "last": None, "last_at": None}   # status export
+         self.lock = None
+         threading.Thread(target=self._thread, daemon=True, name="playwright").start()
+         self.ready.wait(120)
+@@ -300,6 +301,16 @@
+ 
+     # ---- tools
+     async def tool(self, name, a, sid):
++        """Runs one br_* tool; records what the browser is doing for /state (titan's status export)."""
++        prev = self.activity
++        self.activity = {"busy": True, "tool": name, "since": time.time(), "last": prev.get("last"),
++                         "last_at": prev.get("last_at")}
++        try:
++            return await self._tool(name, a, sid)
++        finally:
++            self.activity = {"busy": False, "tool": None, "since": None, "last": name, "last_at": time.time()}
++
++    async def _tool(self, name, a, sid):
+         async with self.lock:
+             if name == "br_open":
+                 url = str(a.get("url", "")).strip()
+@@ -632,9 +643,10 @@
+         elif path == "/state":
+             p = B.active
+             try:
+-                st = {"url": p.url if p and not p.is_closed() else "", "tabs": len(B.tabs), "seq": B.frame[0]}
++                st = {"url": p.url if p and not p.is_closed() else "", "tabs": len(B.tabs), "seq": B.frame[0],
++                      "activity": B.activity}
+             except Exception:
+-                st = {"url": "", "tabs": 0, "seq": 0}
++                st = {"url": "", "tabs": 0, "seq": 0, "activity": None}
+             self._send(200, json.dumps(st).encode())
+         elif path == "/selftest":
+             self._send(200, json.dumps(B.run(B.selftest(), timeout=120)).encode())

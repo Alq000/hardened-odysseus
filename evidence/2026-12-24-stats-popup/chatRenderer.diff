@@ -1,0 +1,52 @@
+--- /tmp/chatRenderer.pre40.js	2026-12-24 02:55:51.855790741 +0000
++++ /work/odysseus/static/js/chatRenderer.js	2026-12-24 02:56:00.816649769 +0000
+@@ -101,6 +101,33 @@
+ 
+ // titan patch 33: all images of a tool result. Python cells (ws_run_python) show their figures open, numbered,
+ // each with a download link; other tools keep the collapsed "Screenshot" box.
++// titan patch 40: what the Message stats popup was missing - thinking time/tokens, tool time, prefill speed.
++// thinking_* and tool_time_s come from the server (src/titan_timing.py); prefill is backend-reported when the
++// backend gives it, else round 1's input tokens / the model wait before its first token (labelled "est.").
++export function titanStatRows(m) {
++  if (!m || typeof m !== 'object') return '';
++  const row = (label, value) => `<div class="ctx-stat-row"><span class="ctx-label">${label}</span><span class="ctx-stat-value">${value}</span></div>`;
++  const num = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
++  const out = [];
++  const tt = num(m.thinking_time_s), tk = num(m.thinking_tokens_est);
++  if (tt !== null || tk !== null) {
++    out.push(row('Thinking', [tt !== null ? `${tt.toFixed(1)}s` : '', tk !== null ? `~${Math.round(tk).toLocaleString()} tok` : ''].filter(Boolean).join(' · ')));
++  }
++  const tool = num(m.tool_time_s);
++  if (tool !== null) out.push(row('Tools', `${tool.toFixed(1)}s`));
++  let prefill = num(m.prefill_tps), est = false;
++  if (prefill === null) {
++    const b = Array.isArray(m.usage_buckets) ? m.usage_buckets[0] : null;
++    const inTok = b ? num(b.input_tokens) : null, wait = num(m.agent_model_wait_time);
++    if (inTok && wait && wait >= 0.05) { prefill = inTok / wait; est = true; }
++  }
++  if (prefill !== null && prefill > 0) {
++    const v = `${Math.round(prefill).toLocaleString()} tok/s`;
++    out.push(est ? row('<span title="Round 1 input tokens / wait before its first token. A cached prompt prefix counts as read, so this can exceed the real prefill speed.">Prefill (est.)</span>', v) : row('Prefill', v));
++  }
++  return out.join('');
++}
++
+ export function toolImagesHtml(ev) {
+   const srcs = [ev && ev.screenshot].concat(Array.isArray(ev && ev.screenshots) ? ev.screenshots : [])
+     .map(safeToolScreenshotSrc).filter(Boolean);
+@@ -2735,6 +2762,7 @@
+         ${prepTime != null ? `<div class="ctx-stat-row"><span class="ctx-label">Prep</span><span class="ctx-stat-value">${prepTime}s</span></div>` : ''}
+         ${modelWaitTime != null ? `<div class="ctx-stat-row"><span class="ctx-label">Model wait</span><span class="ctx-stat-value">${modelWaitTime}s</span></div>` : ''}
+         ${visibleTtft != null ? `<div class="ctx-stat-row"><span class="ctx-label">TTFT</span><span class="ctx-stat-value">${Number(visibleTtft).toFixed(3)}s</span></div>` : ''}
++        ${titanStatRows(metrics)}
+       </div>
+       <div class="ctx-stat-section">
+         ${schemaCount != null ? `<div class="ctx-stat-row ctx-tool-schemas" tabindex="0"><span class="ctx-label">Tool schemas</span><span class="ctx-stat-value">${Number(schemaCount).toLocaleString()}</span></div>` : ''}
+@@ -3881,6 +3909,7 @@
+   copyMessageText,
+   safeToolScreenshotSrc,
+   toolImagesHtml,  // titan patch 33
++  titanStatRows,  // titan patch 40
+   safeDisplayImageSrc,
+   removeAskUserCards,
+   renderAskUserCard,

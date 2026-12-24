@@ -20,6 +20,7 @@ mkdir -p "$HOME/.local/bin" "$G53"
 printf '  %-22s %s\n' qwen4 "$(st "$H/qwen4" "$HOME/.local/bin/qwen4")"; install -m 755 "$H/qwen4" "$HOME/.local/bin/qwen4"
 printf '  %-22s %s\n' cc "$(st "$H/cc" "$HOME/.local/bin/cc")"; install -m 755 "$H/cc" "$HOME/.local/bin/cc"
 printf '  %-22s %s\n' poweroff-at "$(st "$H/poweroff-at" "$HOME/.local/bin/poweroff-at")"; install -m 755 "$H/poweroff-at" "$HOME/.local/bin/poweroff-at"
+printf '  %-22s %s\n' odysseus-status-polybar "$(st "$H/odysseus-status-polybar" "$HOME/.local/bin/odysseus-status-polybar")"; install -m 755 "$H/odysseus-status-polybar" "$HOME/.local/bin/odysseus-status-polybar"
 mkdir -p "$HOME/.local/share/cc"; chmod 755 "$HOME/.local/share/cc"
 for f in cc.Containerfile cc_managed_settings.json cc_proxy.py cc_ctl.py cc_devctl cc_shot; do
   printf '  %-22s %s\n' "$f" "$(st "$H/$f" "$HOME/.local/share/cc/$f")"; install -m 644 "$H/$f" "$HOME/.local/share/cc/$f"
@@ -36,10 +37,10 @@ mkdir -p "$H3/titan_nodes/titan_growmask" "$H3/h3swap"
 install -m 644 "$H/titan_nodes/titan_growmask/__init__.py" "$H3/titan_nodes/titan_growmask/__init__.py"
 for f in advanced.api.json LICENSE-openjutsu.txt SOURCE.txt; do install -m 644 "$H/h3swap/$f" "$H3/h3swap/$f"; done
 echo "== system files (sudo asks for your password)"
-for f in odysseus-patches.py br_server.py br_proxy.py browser.Containerfile mail_mcp.py gate.py no-agent.txt ws_mcp.py ws-base.Containerfile; do
+for f in odysseus-patches.py br_server.py br_proxy.py browser.Containerfile mail_mcp.py gate.py no-agent.txt ws_mcp.py ws_pykernel.py ws-base.Containerfile ws-base-requirements.txt odysseus_status.py odysseus_status.schema.md; do
   printf '  %-22s %s\n' "$f" "$(st "$H/$f" "$OSH/$f")"
 done
 printf '  %-22s %s (%s)\n' odysseus "$(st "$H/odysseus" "$OBIN")" "$OBIN"
-sudo sh -c "install -m 644 '$H/odysseus-patches.py' '$H/br_server.py' '$H/br_proxy.py' '$H/browser.Containerfile' '$H/mail_mcp.py' '$H/gate.py' '$H/no-agent.txt' '$H/ws_mcp.py' '$H/ws-base.Containerfile' '$OSH/' && install -m 755 '$H/odysseus' '$OBIN'"
+sudo sh -c "install -m 644 '$H/odysseus-patches.py' '$H/br_server.py' '$H/br_proxy.py' '$H/browser.Containerfile' '$H/mail_mcp.py' '$H/gate.py' '$H/no-agent.txt' '$H/ws_mcp.py' '$H/ws_pykernel.py' '$H/ws-base.Containerfile' '$H/ws-base-requirements.txt' '$H/odysseus_status.py' '$H/odysseus_status.schema.md' '$OSH/' && install -m 755 '$H/odysseus' '$OBIN'"
 echo
 echo "DONE. Next, one at a time:  odysseus build   ->  odysseus rebuild   ->  odysseus recreate   ->  odysseus start"

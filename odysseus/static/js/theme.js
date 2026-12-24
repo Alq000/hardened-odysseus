@@ -463,13 +463,58 @@ export function applyFrostedGlass(on) {
 
 // Read current size multiplier for JS effects (canvas-based).
 function _getEffectSize() {
-  const v = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--bg-effect-size'));
+  const v = parseFloat(_rootStyle().getPropertyValue('--bg-effect-size'));   // titan patch 31b
   return isNaN(v) ? 1 : v;
 }
 
-function _getEffectSpeed() {
-  const v = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--bg-effect-speed'));
+function _getEffectSpeedRaw() {   // titan patch 31: per-second speed, for effects that already step by time
+  const v = parseFloat(_rootStyle().getPropertyValue('--bg-effect-speed'));
   return isNaN(v) ? 1 : v;
+}
+// Per-frame movement is scaled to a 60 Hz frame, so effects look the same at any frame rate (and no longer
+// run 2.4x faster on a 144 Hz screen).
+function _getEffectSpeed() { return _getEffectSpeedRaw() * _FX.step; }
+
+// titan patch 31: the animated backgrounds redrew a full-screen canvas on every display refresh (60-165/s),
+// re-read CSS variables per particle per frame (each read can force a style recalculation while a reply
+// streams) and kept drawing while the window sat behind a game. Now: at most FX_FPS frames/s (default 30;
+// localStorage 'odysseus.fx.fps', 10-60), paused while the window is unfocused for 3 s (localStorage
+// 'odysseus.fx.pauseUnfocused' = '0' keeps them running) or the tab is hidden, and paused after one frame for
+// prefers-reduced-motion. CSS variables are read at most every 250 ms.
+var _FX = { step: 1, blurredAt: 0 };
+var _fxStyleCache = null, _fxStyleAt = 0;
+function _rootStyle() {
+  const t = performance.now();
+  if (!_fxStyleCache || t - _fxStyleAt > 250) { _fxStyleCache = new Map(); _fxStyleAt = t; }
+  const cache = _fxStyleCache;
+  return { getPropertyValue(name) {
+    if (!cache.has(name)) { const root = getComputedStyle(document.documentElement); cache.set(name, root.getPropertyValue(name)); }
+    return cache.get(name);
+  } };
+}
+function _fxSetting(key, dflt) { try { const v = localStorage.getItem('odysseus.fx.' + key); return v === null ? dflt : v; } catch (_) { return dflt; } }
+window.addEventListener('blur', () => { _FX.blurredAt = performance.now(); });
+window.addEventListener('focus', () => { _FX.blurredAt = 0; });
+function _fxPaused(cb) {
+  if (document.hidden) return true;
+  if (!cb._fxLast) return false;   // always draw the first frame
+  if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) return true;
+  return _fxSetting('pauseUnfocused', '1') !== '0' && !document.hasFocus()
+    && performance.now() - (_FX.blurredAt || 0) > 3000;
+}
+// Spawn chance per drawn frame that matches chance p per 60 Hz frame.
+function _fxP(p) { return 1 - Math.pow(1 - Math.min(1, Math.max(0, p)), _FX.step); }
+// requestAnimationFrame for the background effects: calls cb(now) at most FX_FPS times a second.
+function _fxRaf(cb) {
+  const tick = (now) => {
+    if (_fxPaused(cb)) { cb._fxLast = cb._fxLast && now; setTimeout(() => requestAnimationFrame(tick), 500); return; }
+    const fps = Math.min(60, Math.max(10, parseInt(_fxSetting('fps', '30'), 10) || 30));
+    if (cb._fxLast && now - cb._fxLast < 1000 / fps - 2) { requestAnimationFrame(tick); return; }
+    _FX.step = cb._fxLast ? Math.min(4, Math.max(0, (now - cb._fxLast) / (1000 / 60))) : 1;
+    cb._fxLast = now;
+    cb(now);
+  };
+  requestAnimationFrame(tick);
 }
 
 // Patterns where the intensity/size sliders have no visible effect.
@@ -1631,7 +1676,7 @@ function _initSynapse() {
   window.addEventListener('resize', _onResize);
 
   function getColor() {
-    const s = getComputedStyle(document.documentElement);
+    const s = _rootStyle();   /* titan patch 31e */
     return s.getPropertyValue('--bg-effect-color').trim() || s.getPropertyValue('--fg').trim() || '#9cdef2';
   }
 
@@ -1654,12 +1699,12 @@ function _initSynapse() {
       canvas.remove();
       return;
     }
-    requestAnimationFrame(draw);
+    _fxRaf(draw);   // titan patch 31c
     ctx.clearRect(0, 0, W, H);
     const c = getColor();
 
     // Spawn
-    if (pulses.length < MAX_PULSES && Math.random() < 0.12) spawnPulse();
+    if (pulses.length < MAX_PULSES && Math.random() < _fxP(0.12)) spawnPulse();   // titan patch 31h
 
     // Draw pulses as small bright dots with a short trail
     for (let i = pulses.length - 1; i >= 0; i--) {
@@ -1723,7 +1768,7 @@ function _initRain() {
   window.addEventListener('resize', _onResize);
 
   function getColor() {
-    const s = getComputedStyle(document.documentElement);
+    const s = _rootStyle();   /* titan patch 31e */
     return s.getPropertyValue('--bg-effect-color').trim() || s.getPropertyValue('--fg').trim() || '#9cdef2';
   }
 
@@ -1739,16 +1784,16 @@ function _initRain() {
       canvas.remove();
       return;
     }
-    requestAnimationFrame(draw);
+    _fxRaf(draw);   // titan patch 31c
     ctx.clearRect(0, 0, W, H);
     const c = getColor();
     // Intensity also controls rain speed + spawn rate (feels slower/lighter when dim)
-    const intenCss = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--bg-effect-intensity'));
+    const intenCss = parseFloat(_rootStyle().getPropertyValue('--bg-effect-intensity'));
     const inten = isNaN(intenCss) ? 1 : intenCss;
     const speedMult = (0.35 + inten * 0.65) * _getEffectSpeed();
     const sizeMult = _getEffectSize();
 
-    if (drops.length < MAX_DROPS * inten && Math.random() < 0.6 * inten) spawn();
+    if (drops.length < MAX_DROPS * inten && Math.random() < _fxP(0.6 * inten)) spawn();   // titan patch 31i
 
     for (let i = drops.length - 1; i >= 0; i--) {
       const d = drops[i];
@@ -1814,7 +1859,7 @@ function _initConstellations() {
   window.addEventListener('resize', _onResize);
 
   function getColor() {
-    const s = getComputedStyle(document.documentElement);
+    const s = _rootStyle();   /* titan patch 31e */
     return s.getPropertyValue('--bg-effect-color').trim() || s.getPropertyValue('--fg').trim() || '#9cdef2';
   }
 
@@ -1825,7 +1870,7 @@ function _initConstellations() {
       canvas.remove();
       return;
     }
-    requestAnimationFrame(draw);
+    _fxRaf(draw);   // titan patch 31c
     const speedMult = _getEffectSpeed();
     t += 0.01 * speedMult;
     ctx.clearRect(0, 0, W, H);
@@ -1902,15 +1947,15 @@ function _initPerlinFlow() {
   resize();
   const _onResize = () => resize();
   window.addEventListener('resize', _onResize);
-  function getColor() { const s = getComputedStyle(document.documentElement); return s.getPropertyValue('--bg-effect-color').trim() || s.getPropertyValue('--fg').trim() || '#9cdef2'; }
+  function getColor() { const s = _rootStyle();   /* titan patch 31e */ return s.getPropertyValue('--bg-effect-color').trim() || s.getPropertyValue('--fg').trim() || '#9cdef2'; }
   // Leave a small wake behind each particle, but clear it before the field
   // can build into a smoky layer.
   const trailLifetime = 400;
   let trails = [], previousTime = performance.now();
   function draw(now = performance.now()) {
     if (!canvas.isConnected || !document.body.classList.contains('bg-pattern-perlin-flow')) { window.removeEventListener('resize', _onResize); canvas.remove(); return; }
-    requestAnimationFrame(draw);
-    const step = Math.min(3, Math.max(0, now - previousTime) / (1000 / 60)) * _getEffectSpeed();
+    _fxRaf(draw);   // titan patch 31c
+    const step = Math.min(3, Math.max(0, now - previousTime) / (1000 / 60)) * _getEffectSpeedRaw();   // titan patch 31f
     previousTime = now;
     // Redraw only living marks: alpha blending old pixels leaves permanent
     // low-level residue on an 8-bit canvas, even after repeated fade passes.
@@ -1959,7 +2004,7 @@ function _initStarfieldDepth() {
   resize();
   window.addEventListener('resize', resize);
   const getBgFade = () => {
-    const bg = getComputedStyle(document.documentElement).getPropertyValue('--bg').trim();
+    const bg = _rootStyle().getPropertyValue('--bg').trim();
     const { r, g, b } = hexToRgb(bg) || { r: 0, g: 0, b: 0 };
     return `rgba(${r},${g},${b},0.72)`;
   };
@@ -1967,17 +2012,17 @@ function _initStarfieldDepth() {
     if (!canvas.isConnected || !document.body.classList.contains('bg-pattern-starfield-depth')) {
       window.removeEventListener('resize', resize); canvas.remove(); return;
     }
-    requestAnimationFrame(draw);
+    _fxRaf(draw);   // titan patch 31c
     ctx.fillStyle = getBgFade();
     ctx.fillRect(0, 0, W, H);
-    const color = getComputedStyle(document.documentElement).getPropertyValue('--bg-effect-color').trim()
-      || getComputedStyle(document.documentElement).getPropertyValue('--fg').trim();
+    const color = _rootStyle().getPropertyValue('--bg-effect-color').trim()
+      || _rootStyle().getPropertyValue('--fg').trim();
     const size = _getEffectSize();
     for (const star of stars) {
       star.y += (0.12 + star.z * 0.8) * size * _getEffectSpeed();
       if (star.y > H + 4) { star.y = -4; star.x = Math.random() * W; }
       ctx.fillStyle = color;
-      ctx.globalAlpha = (0.1 + star.z * 0.4) * (parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--bg-effect-intensity')) || 1);
+      ctx.globalAlpha = (0.1 + star.z * 0.4) * (parseFloat(_rootStyle().getPropertyValue('--bg-effect-intensity')) || 1);
       ctx.beginPath(); ctx.arc(star.x, star.y, (0.35 + star.z * 1.3) * size, 0, Math.PI * 2); ctx.fill();
     }
     ctx.globalAlpha = 1;
@@ -2016,9 +2061,9 @@ function _initAsciiFireflies() {
     if (!output.isConnected || !document.body.classList.contains('bg-pattern-ascii-fireflies')) {
       window.removeEventListener('resize', resize); output.remove(); return;
     }
-    requestAnimationFrame(draw);
+    _fxRaf(draw);   // titan patch 31c
     if (now - lastRender < 66) return;
-    lastRender = now; tick += _getEffectSpeed();
+    lastRender = now; tick += _getEffectSpeedRaw();   // titan patch 31g
     const W = source.width, H = source.height;
     ctx.fillStyle = 'rgb(2,8,4)'; ctx.fillRect(0, 0, W, H);
     const vortices = [
@@ -2054,7 +2099,7 @@ function _initAsciiFireflies() {
     }
     output.textContent = lines.join('\n');
   };
-  requestAnimationFrame(draw);
+  _fxRaf(draw);   // titan patch 31d
 }
 
 // ── Petals — gentle falling flower petals ──
@@ -2089,10 +2134,10 @@ function _initPetals() {
   resize();
   const _onResize = () => resize();
   window.addEventListener('resize', _onResize);
-  function getColor() { const s = getComputedStyle(document.documentElement); return s.getPropertyValue('--bg-effect-color').trim() || s.getPropertyValue('--fg').trim() || '#9cdef2'; }
+  function getColor() { const s = _rootStyle();   /* titan patch 31e */ return s.getPropertyValue('--bg-effect-color').trim() || s.getPropertyValue('--fg').trim() || '#9cdef2'; }
   function draw() {
     if (!document.body.classList.contains('bg-pattern-petals')) { window.removeEventListener('resize', _onResize); canvas.remove(); return; }
-    requestAnimationFrame(draw);
+    _fxRaf(draw);   // titan patch 31c
     ctx.clearRect(0, 0, W, H);
     const c = getColor();
     const sz = _getEffectSize();
@@ -2141,7 +2186,7 @@ function _initSparkles() {
   resize();
   const _onResize = () => resize();
   window.addEventListener('resize', _onResize);
-  function getColor() { const s = getComputedStyle(document.documentElement); return s.getPropertyValue('--bg-effect-color').trim() || s.getPropertyValue('--fg').trim() || '#9cdef2'; }
+  function getColor() { const s = _rootStyle();   /* titan patch 31e */ return s.getPropertyValue('--bg-effect-color').trim() || s.getPropertyValue('--fg').trim() || '#9cdef2'; }
   function drawStar(x, y, r, c, alpha) {
     ctx.save(); ctx.translate(x, y); ctx.fillStyle = c; ctx.globalAlpha = alpha;
     // 4-point star
@@ -2155,7 +2200,7 @@ function _initSparkles() {
   }
   function draw() {
     if (!document.body.classList.contains('bg-pattern-sparkles')) { window.removeEventListener('resize', _onResize); canvas.remove(); return; }
-    requestAnimationFrame(draw);
+    _fxRaf(draw);   // titan patch 31c
     ctx.clearRect(0, 0, W, H);
     const c = getColor();
     const sizeMult = _getEffectSize();
@@ -2212,7 +2257,7 @@ function _initEmbers() {
   const _onResize = () => resize();
   window.addEventListener('resize', _onResize);
   function getColor() {
-    const s = getComputedStyle(document.documentElement);
+    const s = _rootStyle();   /* titan patch 31e */
     return s.getPropertyValue('--bg-effect-color').trim() || s.getPropertyValue('--fg').trim() || '#c9a95a';
   }
   function rgba(hex, a) {
@@ -2225,7 +2270,7 @@ function _initEmbers() {
       canvas.remove();
       return;
     }
-    requestAnimationFrame(draw);
+    _fxRaf(draw);   // titan patch 31c
     // Fade previous frame (destination-out keeps canvas transparent where no embers)
     ctx.globalCompositeOperation = 'destination-out';
     ctx.fillStyle = 'rgba(0,0,0,0.18)';
@@ -2244,7 +2289,7 @@ function _initEmbers() {
         if (embers.length < 70) embers.push(makeEmber());
         continue;
       }
-      if (!e.spark && Math.random() < 0.003) e.spark = true;
+      if (!e.spark && Math.random() < _fxP(0.003)) e.spark = true;   // titan patch 31j
       const lifeRatio = e.life / e.maxLife;
       const fade = Math.min(1, Math.min(lifeRatio * 4, (1 - lifeRatio) * 3));
       const sz = _getEffectSize();
@@ -2262,7 +2307,7 @@ function _initEmbers() {
       ctx.fill();
       e.spark = false;
     }
-    if (Math.random() < 0.015) {
+    if (Math.random() < _fxP(0.015)) {   // titan patch 31k
       const bx = Math.random() * W;
       for (let i = 0; i < 5; i++) {
         const e = makeEmber();

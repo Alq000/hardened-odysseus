@@ -1,0 +1,27 @@
++def _titan_virtual(path: str) -> str:   # titan patch 37
++    """titan's chat sandbox reports /work/<file>; upstream's virtual workspace is /workspace/<file>."""
++    path = str(path or "").strip()
++    return "/workspace" + path[5:] if path == "/work" or path.startswith("/work/") else path
++
++
+ def _artifact_path_matches_required(artifact_path: str, required_path: str, workspace: str = "") -> bool:
+-    artifact = str(artifact_path or '').strip()
+-    required = _clean_path(required_path)
++    artifact = _titan_virtual(str(artifact_path or '').strip())   # titan patch 37
++    required = _titan_virtual(_clean_path(required_path))
+     if not artifact or not required:
+         return False
+     return artifact_identity(artifact, workspace) == artifact_identity(required, workspace)
+ 
+ 
++def _titan_ws_changed(tool: str, output: Any) -> list[str]:   # titan patch 23
++    """Files a ws_run_bash / ws_run_python call changed, from line 2 of its result (written by titan's
++    workspace server before the command's own output, so the command can't fake it)."""
++    short = str(tool or "").rsplit("__", 1)[-1]
++    if not str(tool or "").startswith("mcp__") or short not in ("ws_run_bash", "ws_run_python"):
++        return []
+--
++            return True   # titan patch 37: `python3 test_x.py` (unittest.main() script) is a test run
+         return len(args) >= 2 and args[:2] in (['-m', 'pytest'], ['-m', 'unittest'])
+     if binary in {'npm', 'pnpm', 'yarn', 'make', 'cargo', 'go'}:
+         args = words[1:]

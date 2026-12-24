@@ -1,0 +1,23 @@
+Phone access to Odysseus over WireGuard only (login on, gate enforced, nothing on the LAN or the internet).
+
+1. WireGuard on titan (once; pacman -S wireguard-tools). Make titan's key ON TITAN, it never leaves it:
+     umask 077; wg genkey | tee ~/wg-titan.key | wg pubkey > ~/wg-titan.pub
+   /etc/wireguard/wg0.conf (root, chmod 600):
+     [Interface]
+     Address = 10.7.0.1/24
+     ListenPort = 51820
+     PrivateKey = <contents of ~/wg-titan.key>   (then: shred -u ~/wg-titan.key)
+     [Peer]
+     PublicKey = <the phone's PUBLIC key, step 2>
+     AllowedIPs = 10.7.0.2/32
+   sudo systemctl enable --now wg-quick@wg0 ; open UDP 51820 in your firewall/router for the phone to reach titan.
+2. On the phone: WireGuard app -> + -> "Create from scratch". The app generates the key pair ON THE PHONE; only
+   copy its PUBLIC key to titan (step 1). Interface: Address 10.7.0.2/32. Peer: titan's public key
+   (~/wg-titan.pub), Endpoint <titan's reachable address>:51820, AllowedIPs 10.7.0.1/32 (only titan, not all traffic).
+3. ~/.config/odysseus/phone.env (chmod 600):
+     PHONE_IF=wg0
+     PHONE_PEERS=10.7.0.2/32
+   then restart Odysseus: it prints "phone access ON at http://10.7.0.1:7001".
+4. Check it: odysseus phone-check   (on titan). On the phone, with WireGuard on: http://10.7.0.1:7001 -> login page.
+Private keys are never sent anywhere: each side makes its own, only public keys are exchanged.
+Lost phone: remove its [Peer] from wg0.conf and its line from phone.env, restart wg-quick@wg0 and Odysseus.
