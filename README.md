@@ -10,7 +10,7 @@ It runs on one workstation ("titan": EPYC, 2× RTX 3090, Arch Linux, rootless Po
 - **a sandboxed workspace per chat** (`ws_*` tools): one network-less container per chat for the agent's code.
 - **an agent mailbox**, an image/video pipeline (ComfyUI-based `h3img`), local model launchers, and an overlay
   for the Odysseus page (effort control on the message bar, live model speed bar, the browser preview, the gate cards).
-- **40 small, anchored patches to Odysseus itself**, applied to a pinned upstream commit before every image build.
+- **47 small, anchored patches to Odysseus itself**, applied to a pinned upstream commit before every image build.
 - **`cc`**: a sandbox for Claude Code with its own *dev* Odysseus (same containers, empty data) where changes are
   made and tested before being reviewed and promoted onto the real instance.
 
@@ -49,7 +49,14 @@ cell shown, with download links · 34. the model can open a workspace file (PDF,
 upstream opened it in a same-origin popup · 36. a forced final answer gets its "tools are off" note at the end
 (fixes an empty reply → HTTP 502) · 37. the fact-checker matches titan's `/work` paths and counts `python3 test_x.py`
 as a test run · 38. titan's newer workspace tools are known tools (no needless approval prompts) · 39. Gmail via
-OAuth uses STARTTLS on port 587 · 40. the message stats popup shows thinking time/tokens, tool time and prefill speed.
+OAuth uses STARTTLS on port 587 · 40. the message stats popup shows thinking time/tokens, tool time and prefill speed ·
+41. adaptive thinking (opt-in): a quick per-message tier (none / short / full) caps thinking with vLLM's
+`thinking_token_budget`, without changing the prompt (prefix cache kept) · 42. mid-turn harness notes stay where they
+were added instead of being merged into the system prompt (opt-in) · 43. a request with images to a text-only model
+server is retried once without them (the agent turn used to die with HTTP 400) · 44. the tools are sent in one fixed order
+(name and key order) on every agent round, so the ~10K-token tool block stays in the prompt cache · 45. pictures painted
+with "Paint & edit" go to the chat's workspace · 46. no "External operation … not independently verified" line after
+the agent browser or mail reads (kept for sending mail) · 47. the chat's workspace files, read-only, for the Files drawer.
 
 ## Change log (work done in the dev sandbox)
 
@@ -83,29 +90,48 @@ has been done).
   STARTTLS (patch 39); stats popup (patch 40); `devctl` arguments starting with `-`.
   (`br-scroll`, `forced-answer-502`, `finalizer-workspace-paths`, `ws-edit-file`, `gmail-starttls`, `stats-popup`,
   `devctl-dash-args`, `memory-approval`)
-- Python halves of patches 32–40 are applied to the dev instance after a running benchmark finishes; their
-  browser checks and screenshots follow then. The `odysseus/` snapshot here is upstream + all 40 patches.
+- **Opt-in experiments for answer speed:** adaptive thinking (patch 41) and in-place harness notes (patch 42;
+  calls whose system prompt changed got 16% prompt-cache hits vs 86% for the rest). Both off by default until an
+  A/B on the evaluation set. (`adaptive-thinking-hook`, `trailing-notes`)
+- **Images to a text-only model** (patch 43): retried once without images, then remembered.
+  (`text-only-images`)
+- **Evaluation harness:** runs can be resumed after an interruption (`--resume`, `--redo`, `--redo-from`), and a
+  prefix-cache canary (`--canary-every N`) replays one request with and without vLLM's prefix cache and stops the
+  run if they disagree. One baseline run lost half its second repeat to a model server whose prefix cache returned
+  wrong results; a restart fixed it. (`glm53-prefix-cache`)
+- **Paint & edit** (patch 45 + titan's workspace server and image pipeline): paint the part of a picture to
+  change, say what to do, and only that part is re-rendered (the edit is pasted back through the feathered mask).
+  (`paint-and-edit`)
+- **Files drawer** (patch 47 + a read-only mount): browse, open and download the chat's `/work`. (`workspace-files`)
+- **Prompt cache**: one tool order for the whole turn (patch 44; the tool block was re-sent in a different order
+  from the second round on). (`stable-tool-order`)
+- **Less noise**: the "External operation … not independently verified" line was on 38 of 166 evaluation answers,
+  37 of them correct; dropped for browser tools and mail reads (patch 46). (`no-external-op-notice`)
+- Python halves of patches 32–47 are applied to the dev instance after a running benchmark finishes; their
+  browser checks and screenshots follow then. The `odysseus/` snapshot here is upstream + all 47 patches.
 
 ## Known problems
 - **The preview can't tell chats apart.** The browser's preview socket reports the tab shown last, not which
   chat it belongs to. When a new chat starts browsing, the card can show the previous chat's page for about a
   second.
-- **Odysseus's fact-checker** still appends "External operation … not independently verified" after the agent
-  browser's tools (patch 21 only covers the workspace tools).
 - **Inside the sandbox, Chromium forces `http://dev:7101` to HTTPS** (`.dev` is an HSTS-preloaded TLD). Browser
   automation has to use the `127.0.0.2:7101` origin, mapped with `--host-resolver-rules`.
 
 - **No-login mode (`AUTH_ENABLED=false`) can't use memory/notes/document tools**: the owner is empty and the
   owned-resource layer refuses it (titan itself runs with login on; only the dev instance is affected).
 - **Mid-turn system notes are merged into the top system prompt**, which also invalidates the prompt cache for
-  the rest of the prompt (about 12% of agent calls in the evaluation). Candidate fix in Future work.
+  the rest of the prompt (about 12% of agent calls in the evaluation). Patch 42 fixes it behind a switch; not yet
+  measured on the evaluation set.
+- **vLLM prefix cache can go bad** on a long-running server (seen once with GLM-5.3-Flash: cached requests got
+  wrong answers, cache-bypassed ones were right). The cause is not known; `/reset_prefix_cache` needs vLLM's dev
+  endpoints, which stay off, so the fix is a restart. The harness canary detects it.
 
 ## Future work
-- Send mid-turn harness notes as trailing messages instead of merging them into the system prompt (better
-  instruction following and prefix-cache reuse); measure before/after.
+- A/B patches 41 and 42 on the evaluation set (score, tokens, time) before turning them on.
 - Slimmer tool schemas (they are ~2/3 of each agent prompt) and a stable per-chat tool set.
 - `br_server` `/state`: include the active tab's chat id, so the card only shows its own chat's frames.
-- Extend patch 21 to the agent browser's read tools.
+- Browser checks of Paint & edit and the Files drawer; a real masked render on the GPUs (pixel diff outside the
+  mask must be zero).
 - Test the inline preview with the real local models and together with the approval cards (`br_click` / `br_type`).
 - Choose a license for `titan-browser/` (see below).
 

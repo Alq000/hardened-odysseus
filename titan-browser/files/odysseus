@@ -420,7 +420,7 @@ NGINX
     podman run -d --pod "$POD" --name "$CN-app" $HARD $OAUTH_ARGS --cap-add CHOWN,SETUID,SETGID,DAC_OVERRIDE,FOWNER \
       --pids-limit 4096 --memory 12g $DEV_APP \
       -v "$DATA:/app/data" -v "$LOGS:/app/logs" -v "$DATA/huggingface:/app/.cache/huggingface" \
-      -v "$HOME/.local/share/glm53/state:/titan-glm53:ro" -v "$WSD/show:/titan-show:ro" -v "$WSD/inbox:/titan-inbox" -v "$APP/status-in:/titan-status" \
+      -v "$HOME/.local/share/glm53/state:/titan-glm53:ro" -v "$WSD/show:/titan-show:ro" -v "$WORKROOT:/titan-work:ro" -v "$WSD/inbox:/titan-inbox" -v "$APP/status-in:/titan-status" \
       -e "TITAN_TEXT_ONLY_ENDPOINTS=${TITAN_TEXT_ONLY_ENDPOINTS-127.0.0.1:8091}" -e PUID=1000 -e PGID=1000 -e "AUTH_ENABLED=$AUTH" -e LOCALHOST_BYPASS=false -e ODYSSEUS_TOOL_APPROVAL_GATE=1 -e ODYSSEUS_CHAT_UPLOAD_MAX_BYTES=4294967296 \
       -e LLM_HOST=127.0.0.1 -e "ALLOWED_ORIGINS=$ORIGINS" \
       -e SEARXNG_INSTANCE=http://127.0.0.1:8080 -e CHROMADB_HOST=127.0.0.1 -e CHROMADB_PORT=8000 \

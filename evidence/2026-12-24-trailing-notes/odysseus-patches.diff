@@ -1,0 +1,29 @@
+--- /tmp/odysseus-patches.pre42.py	2026-12-24 03:07:11.537381397 +0000
++++ /work/titan-browser/files/odysseus-patches.py	2026-12-24 03:07:11.562995359 +0000
+@@ -151,6 +151,9 @@
+  41. Adaptive thinking (off unless TITAN_ADAPTIVE_THINKING=1): each message gets a tier (none / short / full) from a
+      cheap classifier; the tier only sets vLLM's thinking_token_budget (TITAN_THINK_BUDGET_NONE=0, _SHORT=512), the
+      prompt never changes (prefix cache kept); an explicit "thinking off" is respected. The tier is in the metrics.
++ 42. Harness notes stay in place (off unless TITAN_TRAILING_NOTES=1): a system message added after the conversation
++     started is sent where it was added, as a user-role "[Note from the agent harness, not the user]", instead of
++     being merged into the top system prompt (instruction lands where the model reads; prefix cache kept).
+ """
+ import pathlib
+ import sys
+@@ -1793,4 +1796,16 @@
+      '        _apply_explicit_nonstream_reasoning_effort(payload, reasoning_effort)  # titan patch: effort on streams\n        _apply_local_generation_stability(payload, target_url, model)\n        _apply_local_qwen_thinking_mode(payload, target_url, model, thinking_mode)\n',
+      '        _apply_explicit_nonstream_reasoning_effort(payload, reasoning_effort)  # titan patch: effort on streams\n        _apply_local_generation_stability(payload, target_url, model)\n        _apply_local_qwen_thinking_mode(payload, target_url, model, thinking_mode)\n        try:   # titan patch 41: adaptive thinking budget (vLLM thinking_token_budget, local endpoints only)\n            from src import titan_thinking as _t41\n            _t41.apply_payload(payload, is_local_endpoint(target_url))\n        except Exception:  # noqa: BLE001\n            pass\n',
+      'titan patch 41: adaptive thinking budget')
++# ---- titan patch 42: late system notes stay in place as harness notes (new src/titan_messages.py; off unless TITAN_TRAILING_NOTES=1)
++for _rel42, _code42 in (("src/titan_messages.py", '"""titan patch 42: harness notes stay where they were added (off unless TITAN_TRAILING_NOTES=1).\n\nOdysseus adds mid-turn instructions (loop breaker, "assess the sources", tool-availability corrections, ...) as\nsystem messages, and llm_core merges every system message into the FIRST one. That puts the instruction far from\nwhere the model is reading, and it rewrites the system prompt, so the prefix cache is lost from there on: in the\nqwen4 eval baseline, calls whose system prompt changed got 16% cache hits (8.4K tokens recomputed per call) vs 86%\n(2.3K) for the others. With the switch on, a system message that comes after the conversation has started is sent,\nin place, as a user-role message marked as a harness note; the leading system prompt is unchanged."""\nimport os\n\nNOTE_PREFIX = "[Note from the agent harness, not the user]\\n"\n\n\ndef enabled():\n    return os.environ.get("TITAN_TRAILING_NOTES", "").strip() == "1"\n\n\ndef trailing_notes(messages):\n    if not enabled() or not isinstance(messages, list):\n        return messages\n    out, started = [], False\n    for m in messages:\n        if isinstance(m, dict) and m.get("role") == "system" and started and isinstance(m.get("content"), str):\n            out.append({"role": "user", "content": NOTE_PREFIX + m["content"]})\n            continue\n        if isinstance(m, dict) and m.get("role") != "system":\n            started = True\n        out.append(m)\n    return out\n'), ("tests/test_titan_messages.py", '"""titan patch 42 (src/titan_messages.py)."""\nimport importlib.util, os\nHERE = os.path.dirname(os.path.abspath(__file__))\nspec = importlib.util.spec_from_file_location("titan_messages", os.path.join(HERE, "..", "src", "titan_messages.py"))\nM = importlib.util.module_from_spec(spec); spec.loader.exec_module(M)\nMSGS = [{"role": "system", "content": "A"}, {"role": "system", "content": "B"}, {"role": "user", "content": "q"},\n        {"role": "assistant", "content": None, "tool_calls": [{"id": "1"}]}, {"role": "tool", "content": "r"},\n        {"role": "system", "content": "Stop using tools."}]\n\n\ndef test_off_is_identity(monkeypatch):\n    monkeypatch.delenv("TITAN_TRAILING_NOTES", raising=False)\n    assert M.trailing_notes(MSGS) is MSGS\n\n\ndef test_on_keeps_leading_system_and_moves_nothing(monkeypatch):\n    monkeypatch.setenv("TITAN_TRAILING_NOTES", "1")\n    out = M.trailing_notes(MSGS)\n    assert [m["role"] for m in out] == ["system", "system", "user", "assistant", "tool", "user"]\n    assert out[:5] == MSGS[:5] and out[5]["content"] == M.NOTE_PREFIX + "Stop using tools."\n    assert MSGS[5]["role"] == "system"                                  # input not mutated\n    weird = [{"role": "user", "content": "q"}, {"role": "system", "content": [{"type": "text", "text": "x"}]}]\n    assert M.trailing_notes(weird) == weird                              # structured content left alone\n')):
++    _p42 = SRC / _rel42
++    if not _p42.exists() or _p42.read_text(encoding="utf-8") != _code42:
++        _p42.write_text(_code42, encoding="utf-8")
++        print(f"  {_rel42}: written")
++    else:
++        print(f"  {_rel42}: already patched")
++edit_all('src/llm_core.py',
++     '    sys_parts = []\n    non_sys = []\n    for m in messages_copy:\n',
++     '    from src.titan_messages import trailing_notes as _t42   # titan patch 42: late system notes stay in place\n    messages_copy = _t42(messages_copy)\n    sys_parts = []\n    non_sys = []\n    for m in messages_copy:\n',
++     'titan patch 42: late system notes stay in place', 3)
+ print("odysseus-patches: all applied")

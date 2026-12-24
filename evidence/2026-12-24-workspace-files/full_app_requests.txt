@@ -1,0 +1,4 @@
+2026-12-24 05:09:10,811 - httpx2 - INFO - HTTP Request: GET http://testserver/api/titan/workspace/status "HTTP/1.1 200 OK"
+2026-12-24 05:09:10,818 - httpx2 - INFO - HTTP Request: GET http://testserver/api/titan/workspace/nochat/files "HTTP/1.1 404 Not Found"
+/api/titan/workspace/status 200 {"available":false}
+/api/titan/workspace/nochat/files 404 {"detail":"Session nochat not found"}

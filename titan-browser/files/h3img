@@ -965,7 +965,7 @@ vrun_cmd() {   # KIND ARGS...: one video job from the terminal (same code as 'au
            outline = the person's outline plus the new character; raw = no blending, the model's whole frame)
        h3img vrun swap VIDEO \"instruction, e.g. Replace the tray in his hands with a clear glass water bottle\" [REFERENCE.png] [480p|720p]
        h3img vrun upscale VIDEO [2k|4k|FACTOR]
-       h3img vrun picedit IMAGE \"instruction\"
+       h3img vrun picedit IMAGE \"instruction\" [MASK.png]   (mask: white = may change, black = kept)
        h3img vrun story REFERENCE.png    (two 5-second clips of that character, fixed prompts - a quick H3 Ref2VA test)"
   shift
   preflight
@@ -1023,8 +1023,11 @@ print(json.dumps(j))' "$src" "${2:?INSTRUCTION}" "$ref" "${4:-480p}") ;;
           JOBJSON=$(python3 -I -c 'import json,sys
 print(json.dumps({"vjob": "scailtest", "source": sys.argv[1], "reference": sys.argv[2], "obj_index": int(sys.argv[3]),
                   "ref_text": sys.argv[4], "prompt": sys.argv[5], "quality": "480p"}))' "$src" "$ref" "${3:-1}" "${4:-cat}" "${5:-}") ;;
-    picedit) src=$(put_in "${1:?IMAGE}")
-          JOBJSON=$(python3 -I -c 'import json,sys; print(json.dumps({"vjob":"picedit","source":sys.argv[1],"instruction":sys.argv[2]}))' "$src" "${2:?INSTRUCTION}") ;;
+    picedit) src=$(put_in "${1:?IMAGE}"); msk=""; [ -n "${3:-}" ] && msk=$(put_in "$3")
+          JOBJSON=$(python3 -I -c 'import json,sys
+j = {"vjob": "picedit", "source": sys.argv[1], "instruction": sys.argv[2]}
+if sys.argv[3]: j["mask"] = sys.argv[3]
+print(json.dumps(j))' "$src" "${2:?INSTRUCTION}" "$msk") ;;
     story) ref=$(put_in "${1:?REFERENCE}")
           [ -f "$MD/diffusion_models/h3/minimax_h3_ref2va_pruned_int8_convrot.safetensors.verified" ] || die "run: h3img fetch h3ref"
           JOBJSON=$(python3 -I -c 'import json,sys

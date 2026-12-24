@@ -541,6 +541,33 @@ def _titan_video_handoff(path, name, session_id, size):   # titan patch 27
             f'added) - check with ws_list_files, then use it with the ws_video_* tools.]')
 
 
+_TITAN_EDIT_PNG = __import__("re").compile(r"titan-edit-[A-Za-z0-9-]{1,64}\.png")   # titan patch 45 (bar.js Paint & edit)
+
+
+def _titan_edit_handoff(path, name, session_id):   # titan patch 45
+    """Copy a painted picture/mask into /titan-inbox (titan's workspace server checks it and moves it into the
+    chat's /work/uploads/); return the line the model gets instead of the picture."""
+    import json as _json
+    import uuid as _uuid
+    if not session_id or not os.path.isdir(_TITAN_INBOX):
+        return f'\n\n[Picture attached: {name} - it cannot be passed to the workspace here]'
+    rid = _uuid.uuid4().hex
+    tmp = os.path.join(_TITAN_INBOX, rid + '.part')
+    try:
+        shutil.copyfile(path, tmp)
+        os.chmod(tmp, 0o644)
+        os.replace(tmp, os.path.join(_TITAN_INBOX, rid + '.image'))
+        note = os.path.join(_TITAN_INBOX, rid + '.json')
+        with open(note + '.tmp', 'w', encoding='utf-8') as f:
+            _json.dump({'session': str(session_id), 'name': name}, f)
+        os.chmod(note + '.tmp', 0o644)
+        os.replace(note + '.tmp', note)
+    except OSError as e:
+        logger.warning('titan: picture %s not handed to the workspace: %s', name, e)
+        return f'\n\n[Picture attached: {name} - copying it to the workspace failed]'
+    return f'\n\n[Picture attached: {name}. Titan puts it in this chat\'s workspace as /work/uploads/{name}.]'
+
+
 def build_user_content(
     text: str,
     attachment_ids: list[str] | None,
@@ -588,6 +615,9 @@ def build_user_content(
         if _titan_is_video(mime, ext):   # titan patch 27: never inline a video; hand it to the workspace
             content[0]["text"] += _titan_video_handoff(path, display_name, session_id,
                                                        upload_info.get("size") or 0)
+            continue
+        if _TITAN_EDIT_PNG.fullmatch(str(display_name or '')):   # titan patch 45: painted picture/mask -> workspace
+            content[0]["text"] += _titan_edit_handoff(path, display_name, session_id)
             continue
         if upload_handler.is_image_file(display_name, mime):
             try:

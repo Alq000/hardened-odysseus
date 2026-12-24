@@ -1,0 +1,4 @@
+titan patch 43: http://127.0.0.1:35555/v1 (GLM-test) takes no images; retrying without 1 image(s), and sending none from now on
+turn 1: requests sent (images in each) = [1, 0]; error event: False; answer has text: True
+turn 2: requests sent (images in each) = [0]; error event: False; answer has text: True
+caller's message still has its image: True

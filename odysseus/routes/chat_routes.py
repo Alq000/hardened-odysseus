@@ -2924,6 +2924,12 @@ def setup_chat_routes(
             from src.model_profiles import supports_user_thinking_toggle
             if not supports_user_thinking_toggle(sess.model):
                 thinking_mode = None if 'glm-5' in str(sess.model).lower() else "off"  # titan patch: keep GLM thinking
+            try:   # titan patch 41: adaptive thinking tier (inert unless TITAN_ADAPTIVE_THINKING=1)
+                from src import titan_thinking as _t41
+                _t41_decision = _t41.decide(session, message, history=getattr(sess, "history", None),
+                                            has_attachments=bool(_has_atts), thinking_mode=thinking_mode)
+            except Exception:  # noqa: BLE001
+                _t41_decision = None
             # Both picker entries point at the same fine-tuned model. Clean
             # harness ownership follows that model, not the endpoint alias;
             # every other model continues through the legacy RAG path.
@@ -4798,6 +4804,11 @@ def setup_chat_routes(
                                 elif data.get("type") == "metrics":
                                     last_metrics = _render_state.metadata(data.get("data"))
                                     last_metrics.update(_t40_timer.summary())   # titan patch 40
+                                    try:
+                                        from src import titan_thinking as _t41m
+                                        last_metrics.update(_t41m.metrics())   # titan patch 41
+                                    except Exception:  # noqa: BLE001
+                                        pass
                                     if thinking_mode == "off":
                                         last_metrics.pop("thinking", None)
                                     _reported_model = last_metrics.get("model")
@@ -4964,6 +4975,11 @@ def setup_chat_routes(
         async def _safe_stream() -> AsyncGenerator[str, None]:
             """Wrapper that guarantees _active_streams cleanup even if stream_with_save
             raises before reaching a mode-specific finally block."""
+            try:   # titan patch 41: this request's thinking tier, read where the model request is built
+                from src import titan_thinking as _t41s
+                _t41s.CURRENT.set(_t41_decision)
+            except Exception:  # noqa: BLE001
+                pass
             # titan patch 32: per-chat state for titan's status export (no-op unless /titan-status is mounted)
             try:
                 from src import titan_status as _t32

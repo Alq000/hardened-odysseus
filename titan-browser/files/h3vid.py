@@ -1329,13 +1329,25 @@ class Job:
         ow, oh = max(32, int(round(iw * s / 32)) * 32), max(32, int(round(ih * s / 32)) * 32)
         self.status("editing the picture")
         name = self.put(self.h("pic" + ext), "pic")
-        g = self.c.qwen_edit_graph(name, str(self.job["instruction"]), {"w": ow, "h": oh, "res": 1536}, self.seed,
-                                   split=self.split)
+        r = {"w": ow, "h": oh, "res": 1536}
+        if self.job.get("mask"):                       # only the painted part may change
+            msrc = self.source_path(self.job["mask"])
+            mext = os.path.splitext(msrc)[1].lower()
+            link_or_copy(msrc, self.h("mask" + mext))
+            mw, mh = [int(v) for v in self.tool("imgsize", self.w("mask" + mext)).split()]
+            if abs(mw * ih - mh * iw) > 0.02 * iw * ih:
+                raise RuntimeError(f"the mask ({mw}x{mh}) does not have the picture's shape ({iw}x{ih})")
+            g = self.c.masked_edit_graph(name, self.put(self.h("mask" + mext), "mask"), str(self.job["instruction"]),
+                                         r, self.seed, split=self.split)
+            how = "Edited inside the painted mask with Qwen-Image-2.1"
+        else:
+            g = self.c.qwen_edit_graph(name, str(self.job["instruction"]), r, self.seed, split=self.split)
+            how = "Edited with Qwen-Image-2.1"
         got = self.graph(g).get("12") or []
         if not got:
             raise RuntimeError("the edit returned no picture")
         self.deliver([(got[0], f"01-{ow}x{oh}-seed{self.seed}.png")],
-                     [f"Edited with Qwen-Image-2.1: {self.job['instruction']}"], "picture")
+                     [f"{how}: {self.job['instruction']}"], "picture")
 
 
 def _fit_map(iw, ih, w, h):

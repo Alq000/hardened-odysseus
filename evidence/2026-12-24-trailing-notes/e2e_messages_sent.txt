@@ -1,0 +1,11 @@
+TITAN_TRAILING_NOTES=unset:
+   system    'SYSTEM PROMPT\n\nThe last tool calls produced no new information. Answer now.'
+   user      'find X'
+   assistant ''
+   tool      'results'
+TITAN_TRAILING_NOTES=1:
+   system    'SYSTEM PROMPT'
+   user      'find X'
+   assistant ''
+   tool      'results'
+   user      '[Note from the agent harness, not the user]\nThe last tool calls produced no new informatio'

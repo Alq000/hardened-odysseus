@@ -1,0 +1,145 @@
+/usr/local/lib/python3.14/site-packages/pytest_asyncio/plugin.py:306: PytestDeprecationWarning: The configuration option "asyncio_default_fixture_loop_scope" is unset.
+The event loop scope for asynchronous fixtures will default to the fixture scope. Future versions of pytest-asyncio will default the loop scope for asynchronous fixtures to "function" scope. Set the default fixture loop scope explicitly in order to avoid unexpected behavior in the future. Valid fixture loop scopes are: "function", "class", "module", "package", "session". Set it to "fixture-scope" to keep the current behavior.
+
+  warnings.warn(PytestDeprecationWarning(_DEFAULT_FIXTURE_LOOP_SCOPE_UNSET))
+...FFE                                                                   [100%]
+==================================== ERRORS ====================================
+_ ERROR at teardown of test_stream_agent_reasoning_not_duplicated_as_normal_delta _
+
+    @pytest.fixture(autouse=True)
+    def _no_leaked_module_stubs():
+        """Fail the test that leaves a bare ``src.*``/``core.*`` stub behind.
+    
+        Several test modules install empty stand-in modules so an import-heavy
+        production module can be loaded under the mocks above. When one of those
+        writes is not undone, the stub stays in ``sys.modules`` for the rest of the
+        session and every later test that imports the real module silently gets an
+        empty one instead. The suite still passes as a whole, because the victims
+        usually run before the leak; it only breaks under a different collection
+        order, which is why this class of bug reaches CI green.
+    
+        This fixture is declared in the root conftest, so it is set up before any
+        test-module fixture and torn down after all of them — a stub that a test's
+        own teardown removes is not reported. The leaked entries are dropped here
+        as well as reported, so the failure stays attributed to the test that
+        introduced it instead of cascading into the rest of the run.
+    
+        Bare stubs present before the test starts are ignored: this guards against
+        new leaks, it does not police import state the session began with.
+        """
+        from tests.helpers.import_state import bare_module_stubs, clear_module
+    
+        before = bare_module_stubs()
+        yield
+>       leaked = sorted(bare_module_stubs() - before)
+                        ^^^^^^^^^^^^^^^^^^^
+
+tests/conftest.py:279: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+    def bare_module_stubs():
+        """Return the ``src.*``/``core.*`` names currently bound to a bare stub.
+    
+        A bare stub is a plain :class:`types.ModuleType` with no on-disk
+        ``__file__`` — the object ``types.ModuleType(name)`` produces. That is the
+        same "is this a fake?" test the ``clear_fake_*`` helpers above use, so a
+        module imported from disk is never reported.
+    
+        ``MagicMock`` stand-ins are deliberately out of scope: they answer every
+        attribute, so they fail loudly at use rather than silently, and several
+        test modules install them on purpose.
+        """
+        found = set()
+>       for name, mod in list(sys.modules.items()):
+                         ^^^^^^^^^^^^^^^^^^^^^^^^^
+E       MemoryError
+
+tests/helpers/import_state.py:192: MemoryError
+=================================== FAILURES ===================================
+_____________ test_stream_agent_reasoning_only_does_not_emit_error _____________
+MemoryError
+
+During handling of the above exception, another exception occurred:
+MemoryError
+
+During handling of the above exception, another exception occurred:
+MemoryError
+
+During handling of the above exception, another exception occurred:
+MemoryError
+
+During handling of the above exception, another exception occurred:
+
+    def test_stream_agent_reasoning_only_does_not_emit_error():
+>       final_response, chunk = _empty_response_fallback(
+            full_response="",
+            round_reasoning="I reasoned carefully",
+            tool_events=[],
+        )
+
+tests/test_llm_core_reasoning_content_fallback.py:119: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+src/agent_loop.py:16850: in _empty_response_fallback
+    ???
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+text = ''
+
+>   ???
+E   MemoryError
+
+src/agent_loop.py:6121: MemoryError
+__________ test_stream_agent_reasoning_not_duplicated_as_normal_delta __________
+
+cls = <class '_pytest.runner.CallInfo'>
+func = <function call_and_report.<locals>.<lambda> at 0x7fd00ea5c930>
+when = 'call'
+reraise = (<class '_pytest.outcomes.Exit'>, <class 'KeyboardInterrupt'>)
+
+>   ???
+
+/usr/local/lib/python3.14/site-packages/_pytest/runner.py:361: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+/usr/local/lib/python3.14/site-packages/_pytest/runner.py:250: in <lambda>
+    ???
+/usr/local/lib/python3.14/site-packages/pluggy/_caller.py:197: in __call__
+    ???
+/usr/local/lib/python3.14/site-packages/pluggy/_manager.py:183: in _hookexec
+    ???
+/usr/local/lib/python3.14/site-packages/_pytest/logging.py:878: in pytest_runtest_call
+    ???
+/usr/local/lib/python3.14/site-packages/_pytest/capture.py:906: in pytest_runtest_call
+    ???
+/usr/local/lib/python3.14/site-packages/_pytest/skipping.py:268: in pytest_runtest_call
+    ???
+/usr/local/lib/python3.14/site-packages/_pytest/runner.py:184: in pytest_runtest_call
+    ???
+/usr/local/lib/python3.14/site-packages/_pytest/python.py:1798: in runtest
+    ???
+/usr/local/lib/python3.14/site-packages/pluggy/_caller.py:197: in __call__
+    ???
+/usr/local/lib/python3.14/site-packages/pluggy/_manager.py:183: in _hookexec
+    ???
+/usr/local/lib/python3.14/site-packages/pluggy/_execution.py:64: in run_old_style_hookwrapper
+    ???
+/usr/local/lib/python3.14/site-packages/pluggy/_execution.py:49: in run_old_style_hookwrapper
+    ???
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+pyfuncitem = <Function test_stream_agent_reasoning_not_duplicated_as_normal_delta>
+
+>   ???
+E   MemoryError
+
+/usr/local/lib/python3.14/site-packages/_pytest/python.py:187: MemoryError
+=============================== warnings summary ===============================
+core/database.py:20
+  /tmp/clean/core/database.py:20: MovedIn20Warning: The ``declarative_base()`` function is now available as sqlalchemy.orm.declarative_base(). (deprecated since: 2.0) (Background on SQLAlchemy 2.0 at: https://sqlalche.me/e/b8d9)
+    Base = declarative_base()
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+FAILED tests/test_llm_core_reasoning_content_fallback.py::test_stream_agent_reasoning_only_does_not_emit_error
+FAILED tests/test_llm_core_reasoning_content_fallback.py::test_stream_agent_reasoning_not_duplicated_as_normal_delta
+ERROR tests/test_llm_core_reasoning_content_fallback.py::test_stream_agent_reasoning_not_duplicated_as_normal_delta
+2 failed, 3 passed, 1 warning, 1 error in 45.57s

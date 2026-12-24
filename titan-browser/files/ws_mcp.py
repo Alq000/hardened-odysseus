@@ -296,7 +296,10 @@ TOOLS = [
      "minutes like ws_make_images; the picture appears in this chat by itself. Asks the user first.",
      "inputSchema": {"type": "object", "properties": {
          "picture": {"type": "string", "description": "path under /work"},
-         "instruction": {"type": "string"}}, "required": ["picture", "instruction"]}},
+         "instruction": {"type": "string"},
+         "mask": {"type": "string", "description": "optional: path under /work of a mask picture of the same "
+                  "shape; white = the part that may change, black = kept exactly (e.g. a mask the user painted)"}},
+         "required": ["picture", "instruction"]}},
     {"name": "ws_reset", "description": "Reset this chat's environment to the clean base (installed software is "
      "removed; files in /work stay unless wipe_files is true).",
      "inputSchema": {"type": "object", "properties": {"wipe_files": {"type": "boolean"}}}},
@@ -1162,13 +1165,24 @@ def edit_picture(env, a, session):
     ins = str(a.get("instruction") or "").strip()[:2000]
     if not ins:
         return "[an instruction is required]", True
-    ok, why, _ = gate_ask(session, f"Edit the picture {a.get('picture')}: {ins[:300]} (GLM offline a few minutes)",
-                          "ws_video")
+    mask = None
+    if a.get("mask"):
+        try:
+            mask = host_file(env, a.get("mask"), PIC_EXT, "mask")
+        except ValueError as e:
+            return f"[{e}]", True
+    where = f" inside the mask {a.get('mask')}" if mask else ""
+    ok, why, _ = gate_ask(session, f"Edit the picture {a.get('picture')}{where}: {ins[:300]} (GLM offline a few "
+                          f"minutes)", "ws_video")
     if not ok:
         return f"[not queued: {why or 'denied'}]", True
-    job = queue_vjob(env, {"vjob": "picedit", "source": src, "instruction": ins})
+    job = queue_vjob(env, {"vjob": "picedit", "source": src, "instruction": ins, **({"mask": mask} if mask else {})})
     return (f"Queued job {job}: picture edit. End your reply now: tell the user the job id; the picture appears "
             f"in this chat by itself in a few minutes, also in /work/images/{job}/."), False
+
+
+EDIT_PNG_RE = re.compile(r"titan-edit-[A-Za-z0-9-]{1,64}\.png")   # bar.js's "Paint & edit" (picture and mask)
+EDIT_PNG_MAX = 64 << 20
 
 
 def take_uploads():
@@ -1182,24 +1196,36 @@ def take_uploads():
         m = re.fullmatch(r"([0-9a-f]{32})\.json", fn)
         if not m:
             try:                                       # an abandoned partial copy
-                if fn.endswith((".part", ".video", ".tmp")) and now - os.lstat(rec).st_mtime > 86400:
+                if fn.endswith((".part", ".video", ".image", ".tmp")) and now - os.lstat(rec).st_mtime > 86400:
                     os.remove(rec)
             except OSError:
                 pass
             continue
         vid = os.path.join(INBOX, m.group(1) + ".video")
+        img = os.path.join(INBOX, m.group(1) + ".image")   # a picture + mask painted in the chat (Odysseus patch 45)
+        is_img = os.path.lexists(img) and not os.path.lexists(vid)
+        if is_img:
+            vid = img
         try:
             note = json.load(open(rec))
             st = os.lstat(vid)
             if not stat.S_ISREG(st.st_mode):
                 raise ValueError("not a regular file")
-            if st.st_size > UPLOAD_MAX:
-                raise ValueError("larger than 4 GiB")
+            if st.st_size > (EDIT_PNG_MAX if is_img else UPLOAD_MAX):
+                raise ValueError("too large")
             env = env_id(str(note.get("session") or ""))
-            name = re.sub(r"[^A-Za-z0-9._-]+", "_", os.path.basename(str(note.get("name") or "video")))[:120]
-            name = name.lstrip(".") or "video"
-            if not name.lower().endswith(VIDEO_EXT):
-                name += ".mp4"
+            if is_img:
+                name = str(note.get("name") or "")
+                if not EDIT_PNG_RE.fullmatch(name):
+                    raise ValueError("not a titan-edit-*.png name")
+                with open(vid, "rb") as f:
+                    if f.read(8) != b"\x89PNG\r\n\x1a\n":
+                        raise ValueError("not a PNG")
+            else:
+                name = re.sub(r"[^A-Za-z0-9._-]+", "_", os.path.basename(str(note.get("name") or "video")))[:120]
+                name = name.lstrip(".") or "video"
+                if not name.lower().endswith(VIDEO_EXT):
+                    name += ".mp4"
             dst_dir = os.path.join(WORK, env, "uploads")
             os.makedirs(dst_dir, exist_ok=True)
             dst = os.path.join(dst_dir, name)
@@ -1211,7 +1237,7 @@ def take_uploads():
                 while os.path.exists(dst):
                     dst = os.path.join(dst_dir, f"{base}-{k}{ext}"); k += 1
                 os.replace(vid, dst)
-            print(f"ws_mcp: attached video -> {dst}", flush=True)
+            print(f"ws_mcp: attached {'picture' if is_img else 'video'} -> {dst}", flush=True)
         except (OSError, ValueError) as e:
             print(f"ws_mcp: inbox {fn}: {e}", flush=True)
             try:

@@ -1,0 +1,16 @@
+{
+ "expect": "tool:br_open",
+ "cached": [
+  "tool:br_open",
+  "tool:br_open",
+  "tool:br_open"
+ ],
+ "salted": [
+  "tool:br_open",
+  "tool:br_open",
+  "tool:br_open"
+ ],
+ "cached_ok": "3/3",
+ "salted_ok": "3/3"
+}
+HEALTHY

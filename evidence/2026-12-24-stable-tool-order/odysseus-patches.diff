@@ -1,0 +1,21 @@
+--- /tmp/odysseus-patches.pre44.py	2026-12-24 04:44:49.391811577 +0000
++++ titan-browser/files/odysseus-patches.py	2026-12-24 04:45:36.858162996 +0000
+@@ -157,6 +157,10 @@
+  43. Text-only model servers: when a request with images gets HTTP 400 "no image input" (vLLM: "At most 0 image(s)
+      may be provided"), llm_core retries it once with each image replaced by a short note and remembers that
+      endpoint+model, so the agent turn survives (it died after ws_view_image on glm53). src/titan_vision.py.
++ 44. One tool order for the whole turn: the first agent round offered the tools sorted by name with sorted JSON
++     keys, later rounds in registration order with other key order. Same tools, different bytes, so every later
++     round recomputed the ~10K-token tool block (6 of 89 follow-up calls in the qwen4 baseline). Tools are now sent
++     sorted by name with sorted keys on every round (OpenAI-compatible and Ollama payloads).
+ """
+ import pathlib
+ import sys
+@@ -1823,4 +1827,7 @@
+      "        h = await apply_kimi_code_headers_async(client, h, target_url)\n        async with client.stream('POST', target_url, json=payload, headers=h, timeout=stream_timeout) as r:\n            _clear_host_dead(target_url)\n",
+      '        h = await apply_kimi_code_headers_async(client, h, target_url)\n        from src import titan_vision as _t43   # titan patch 43: text-only servers get the request again without images\n        async with _t43.stream(client, target_url, payload, h, stream_timeout, model) as r:\n            _clear_host_dead(target_url)\n',
+      'titan patch 43: text-only servers')
++# ---- titan patch 44: tools sent in one canonical order (name + key order) on every agent round
++edit('src/llm_core.py', 'def _alias_harmony_tools(tools: Optional[List[Dict]], model: str) -> Optional[List[Dict]]:\n', 'def _t44_canonical_tools(tools):\n    """titan patch 44: one byte-identical tool block on every round (sorted by name, sorted keys), so the model\n    server\'s prefix cache keeps the ~10K-token tool schemas between agent rounds."""\n    if not isinstance(tools, list) or not all(isinstance(t, dict) for t in tools):\n        return tools\n    def _name(t):\n        fn = t.get("function") if isinstance(t.get("function"), dict) else {}\n        return str(fn.get("name") or t.get("name") or "")\n    try:\n        return [json.loads(json.dumps(t, sort_keys=True)) for t in sorted(tools, key=_name)]\n    except (TypeError, ValueError):\n        return tools\n\n\ndef _alias_harmony_tools(tools: Optional[List[Dict]], model: str) -> Optional[List[Dict]]:\n', 'def _t44_canonical_tools(')
++edit_all('src/llm_core.py', 'payload["tools"] = _alias_harmony_tools(tools, model)\n', 'payload["tools"] = _alias_harmony_tools(_t44_canonical_tools(tools), model)   # titan patch 44: one tool order\n', 'titan patch 44: one tool order', 2)
+ print("odysseus-patches: all applied")

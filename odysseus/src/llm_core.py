@@ -866,7 +866,7 @@ def _build_ollama_payload(
     if options:
         payload["options"] = options
     if tools:
-        payload["tools"] = _alias_harmony_tools(tools, model)
+        payload["tools"] = _alias_harmony_tools(_t44_canonical_tools(tools), model)   # titan patch 44: one tool order
     return payload
 
 
@@ -1406,6 +1406,20 @@ _HARMONY_TOOL_ALIASES_REVERSE = {v: k for k, v in _HARMONY_TOOL_ALIASES.items()}
 def _is_harmony_model(model: str) -> bool:
     """True for gpt-oss / harmony-format models, which have built-in tool names."""
     return "gpt-oss" in (model or "").lower()
+
+
+def _t44_canonical_tools(tools):
+    """titan patch 44: one byte-identical tool block on every round (sorted by name, sorted keys), so the model
+    server's prefix cache keeps the ~10K-token tool schemas between agent rounds."""
+    if not isinstance(tools, list) or not all(isinstance(t, dict) for t in tools):
+        return tools
+    def _name(t):
+        fn = t.get("function") if isinstance(t.get("function"), dict) else {}
+        return str(fn.get("name") or t.get("name") or "")
+    try:
+        return [json.loads(json.dumps(t, sort_keys=True)) for t in sorted(tools, key=_name)]
+    except (TypeError, ValueError):
+        return tools
 
 
 def _alias_harmony_tools(tools: Optional[List[Dict]], model: str) -> Optional[List[Dict]]:
@@ -2304,6 +2318,8 @@ def llm_call(url: str, model: str, messages: List[Dict], temperature: float = LL
     messages_copy = _sanitize_llm_messages(messages)
 
     # Consolidate multiple system messages into one at the start.
+    from src.titan_messages import trailing_notes as _t42   # titan patch 42: late system notes stay in place
+    messages_copy = _t42(messages_copy)
     sys_parts = []
     non_sys = []
     for m in messages_copy:
@@ -2623,6 +2639,8 @@ async def llm_call_async(
     messages_copy = _sanitize_llm_messages(messages)
 
     # Consolidate multiple system messages into one at the start.
+    from src.titan_messages import trailing_notes as _t42   # titan patch 42: late system notes stay in place
+    messages_copy = _t42(messages_copy)
     sys_parts = []
     non_sys = []
     for m in messages_copy:
@@ -2977,6 +2995,8 @@ async def _stream_llm_inner(url: str, model: str, messages: List[Dict], temperat
 
     # Consolidate multiple system messages into one at the start.
     # Some models (e.g. Qwen3.5) reject system messages that aren't first.
+    from src.titan_messages import trailing_notes as _t42   # titan patch 42: late system notes stay in place
+    messages_copy = _t42(messages_copy)
     sys_parts = []
     non_sys = []
     for m in messages_copy:
@@ -3025,7 +3045,7 @@ async def _stream_llm_inner(url: str, model: str, messages: List[Dict], temperat
             tok_key = "max_completion_tokens" if _uses_max_completion_tokens(model) else "max_tokens"
             payload[tok_key] = max_tokens
         if tools:
-            payload["tools"] = _alias_harmony_tools(tools, model)
+            payload["tools"] = _alias_harmony_tools(_t44_canonical_tools(tools), model)   # titan patch 44: one tool order
         elif tool_choice_none:
             payload["tool_choice"] = "none"
         # Mistral thinking-capable models — send reasoning_effort so Mistral
@@ -3047,6 +3067,11 @@ async def _stream_llm_inner(url: str, model: str, messages: List[Dict], temperat
         _apply_explicit_nonstream_reasoning_effort(payload, reasoning_effort)  # titan patch: effort on streams
         _apply_local_generation_stability(payload, target_url, model)
         _apply_local_qwen_thinking_mode(payload, target_url, model, thinking_mode)
+        try:   # titan patch 41: adaptive thinking budget (vLLM thinking_token_budget, local endpoints only)
+            from src import titan_thinking as _t41
+            _t41.apply_payload(payload, is_local_endpoint(target_url))
+        except Exception:  # noqa: BLE001
+            pass
         _apply_hosted_thinking_mode(payload, provider, model, thinking_mode)
         _apply_deepseek_v4_reasoning_defaults(
             payload, target_url, model, thinking_mode
@@ -3484,7 +3509,8 @@ async def _stream_llm_inner(url: str, model: str, messages: List[Dict], temperat
     try:
         client = _get_http_client()
         h = await apply_kimi_code_headers_async(client, h, target_url)
-        async with client.stream('POST', target_url, json=payload, headers=h, timeout=stream_timeout) as r:
+        from src import titan_vision as _t43   # titan patch 43: text-only servers get the request again without images
+        async with _t43.stream(client, target_url, payload, h, stream_timeout, model) as r:
             _clear_host_dead(target_url)
             if r.status_code != 200:
                 raw = (await r.aread()).decode(errors="replace")

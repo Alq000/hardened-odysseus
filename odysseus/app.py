@@ -716,6 +716,8 @@ upload_cleanup_task = None
 # emojis as flat SVG instead of system color glyphs.
 from routes.emoji_routes import setup_emoji_routes
 app.include_router(setup_emoji_routes())
+from routes.titan_workspace_routes import setup_titan_workspace_routes   # titan patch 47
+app.include_router(setup_titan_workspace_routes())
 
 # Sessions
 from routes.session_routes import setup_session_routes

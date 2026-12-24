@@ -1,0 +1,27 @@
+--- /tmp/odysseus-patches.pre46.py	2026-12-24 05:03:17.001969538 +0000
++++ titan-browser/files/odysseus-patches.py	2026-12-24 05:04:40.620289289 +0000
+@@ -164,6 +164,10 @@
+  45. Paint & edit: pictures attached in the chat under the exact name titan-edit-<id>.png (the picture and the mask
+      bar.js's "Paint & edit" makes) are handed to the chat's workspace like patch 27's videos (/titan-inbox ->
+      /work/uploads/), not inlined, so the model can pass them to ws_edit_picture(picture, mask, instruction).
++ 46. No "External operation ... not independently verified" line after the agent browser's tools (br_open/read/
++     scroll/screenshot/back/check_site, and br_click/type/press, which titan's gate asks about and the live
++     preview shows) or after reading mail. In the eval it was on 38 of 166 answers; 37 of them were right, and the
++     38th failed for another reason. Kept for mail_send (an email can't be taken back).
+ """
+ import pathlib
+ import sys
+@@ -1836,4 +1840,13 @@
+ # ---- titan patch 45: painted picture + mask (bar.js Paint & edit) go to the chat's workspace
+ edit("src/document_processor.py", 'def build_user_content(\n', '_TITAN_EDIT_PNG = __import__("re").compile(r"titan-edit-[A-Za-z0-9-]{1,64}\\.png")   # titan patch 45 (bar.js Paint & edit)\n\n\ndef _titan_edit_handoff(path, name, session_id):   # titan patch 45\n    """Copy a painted picture/mask into /titan-inbox (titan\'s workspace server checks it and moves it into the\n    chat\'s /work/uploads/); return the line the model gets instead of the picture."""\n    import json as _json\n    import uuid as _uuid\n    if not session_id or not os.path.isdir(_TITAN_INBOX):\n        return f\'\\n\\n[Picture attached: {name} - it cannot be passed to the workspace here]\'\n    rid = _uuid.uuid4().hex\n    tmp = os.path.join(_TITAN_INBOX, rid + \'.part\')\n    try:\n        shutil.copyfile(path, tmp)\n        os.chmod(tmp, 0o644)\n        os.replace(tmp, os.path.join(_TITAN_INBOX, rid + \'.image\'))\n        note = os.path.join(_TITAN_INBOX, rid + \'.json\')\n        with open(note + \'.tmp\', \'w\', encoding=\'utf-8\') as f:\n            _json.dump({\'session\': str(session_id), \'name\': name}, f)\n        os.chmod(note + \'.tmp\', 0o644)\n        os.replace(note + \'.tmp\', note)\n    except OSError as e:\n        logger.warning(\'titan: picture %s not handed to the workspace: %s\', name, e)\n        return f\'\\n\\n[Picture attached: {name} - copying it to the workspace failed]\'\n    return f\'\\n\\n[Picture attached: {name}. Titan puts it in this chat\\\'s workspace as /work/uploads/{name}.]\'\n\n\ndef build_user_content(\n', "def _titan_edit_handoff(")
+ edit("src/document_processor.py", '            continue\n        if upload_handler.is_image_file(display_name, mime):\n', '            continue\n        if _TITAN_EDIT_PNG.fullmatch(str(display_name or \'\')):   # titan patch 45: painted picture/mask -> workspace\n            content[0]["text"] += _titan_edit_handoff(path, display_name, session_id)\n            continue\n        if upload_handler.is_image_file(display_name, mime):\n', "titan patch 45: painted picture/mask")
++# ---- titan patch 46: no "not independently verified" line after the agent browser's tools / reading mail
++edit("src/agent_runtime/effect_adapters.py", '                "ws_edit_picture", "ws_edit_file", "ws_show_file", "ws_video_remember"):   # titan patches 22, 25, 27, 38\n', '                "br_open", "br_read", "br_scroll", "br_screenshot", "br_back", "br_check_site",   # titan patch 46\n                "br_click", "br_type", "br_press", "br_new_password", "mail_list", "mail_read",\n                "ws_edit_picture", "ws_edit_file", "ws_show_file", "ws_video_remember"):   # titan patches 22, 25, 27, 38\n', "# titan patch 46")
++_p46 = SRC / "tests/test_titan_external_notice.py"
++_c46 = '"""titan patch 46: the agent browser\'s tools and mail reads are not "unverified external effects"; mail_send is."""\nimport pytest\nfrom tests.test_effect_verification_adapters import act, journal_for, store  # noqa: F401  (store = fixture)\nfrom src.agent_runtime import effect_adapters as adapters\nfrom src.agent_runtime import effects as fx\nfrom src.agent_runtime.resources import ExternalResource\nfrom src.agent_runtime.remote_resources import BoundBackendOperation\n\n\ndef run(store, monkeypatch, bare):\n    tool = f"mcp__titanbr__{bare}"\n    remote = ExternalResource("mcp", "endpoint", "titanbr", tool, "inc-1")\n    bound = BoundBackendOperation(remote, "request", "alice", "thread", tool, "{}")\n    journal = journal_for(store)\n    act(journal, monkeypatch, adapters.DispatchCapture(backend=bound), tool,\n        result={"output": "ok", "exit_code": 0})\n    claims = journal.effects.history().claims\n    return bool(claims) and claims[0].external\n\n\n@pytest.mark.parametrize("bare", ["br_open", "br_read", "br_scroll", "br_click", "br_type", "mail_read"])\ndef test_browser_and_mail_reads_are_not_external(store, monkeypatch, bare):\n    assert not run(store, monkeypatch, bare)\n\n\ndef test_mail_send_still_is(store, monkeypatch):\n    assert run(store, monkeypatch, "mail_send")\n'
++if not _p46.exists() or _p46.read_text(encoding="utf-8") != _c46:
++    _p46.write_text(_c46, encoding="utf-8")
++    print("  tests/test_titan_external_notice.py: written")
++else:
++    print("  tests/test_titan_external_notice.py: already patched")
+ print("odysseus-patches: all applied")

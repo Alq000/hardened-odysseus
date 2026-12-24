@@ -1,0 +1,5 @@
+tag <run>/_canary
+  canary ok: cached 3/3, bypassed 3/3
+tag <run>/_canary
+  canary SUSPECT: cached 0/3, bypassed 3/3
+stopped: STOPPED: the model server's prefix cache gives different answers than a cache-bypassed request (details in /tmp/canarytest/out/canary.jsonl). Restart the model server, then resume with:

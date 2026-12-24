@@ -420,7 +420,7 @@ def _friendly_email_auth_error(protocol: str, host: str, error: object) -> str:
         return (
             "Microsoft no longer accepts normal mailbox passwords for "
             "Outlook/Office 365 IMAP/SMTP in most accounts. Pick the "   # titan patch 30d
-            "Outlook / Office 365 preset and use Connect with Microsoft."
+            "Outlook / Office 365 preset and use Connect with Microsoft (OAuth/Graph sign-in)."
         )
     return raw[:200]
 

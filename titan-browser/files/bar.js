@@ -398,3 +398,268 @@
   const start = () => { document.body.appendChild(stack); place(); poll(); loadPolicy(); setInterval(loadPolicy, 10000); };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
 })();
+
+// 6. "Paint & edit" on pictures in the chat: paint the part to change, write what to do, and the picture + the mask
+//    are attached to the message as titan-edit-<id>-picture.png / -mask.png (white = may change) with the request
+//    prefilled. Nothing is sent until you press send. Odysseus (patch 45) hands those two files to the chat's
+//    workspace (/work/uploads/), and the model passes them to ws_edit_picture(picture, mask, instruction); titan's
+//    gate asks before anything renders, and only the painted part of the picture can change.
+(() => {
+  if (window.__titanPaint) return;
+  window.__titanPaint = true;
+  const css = document.createElement('style');
+  css.textContent = `
+    .titan-paint-host { position: relative; display: inline-block; }
+    .titan-paint-btn { position: absolute; top: 6px; right: 6px; z-index: 5; padding: 3px 8px; font-size: 12px;
+      border-radius: 6px; border: 1px solid rgba(255,255,255,.35); background: rgba(0,0,0,.55); color: #fff;
+      cursor: pointer; opacity: 0; transition: opacity .15s; }
+    .titan-paint-host:hover .titan-paint-btn, .titan-paint-btn:focus { opacity: 1; }
+    @media (hover: none) { .titan-paint-btn { opacity: .85; } }
+    #titan-paint { position: fixed; inset: 0; z-index: 2147483646; background: rgba(0,0,0,.78); display: flex;
+      flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 12px; }
+    #titan-paint .tp-stage { position: relative; max-width: 96vw; max-height: 70vh; touch-action: none; }
+    #titan-paint .tp-stage img, #titan-paint .tp-stage canvas { display: block; max-width: 96vw; max-height: 70vh; }
+    #titan-paint .tp-stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; cursor: crosshair; }
+    #titan-paint .tp-bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: center;
+      color: #eee; font-size: 13px; max-width: 96vw; }
+    #titan-paint .tp-bar button { padding: 5px 10px; border-radius: 6px; border: 1px solid #666; background: #2a2a2a;
+      color: #eee; cursor: pointer; }
+    #titan-paint .tp-bar button.on { background: #4a6; border-color: #4a6; }
+    #titan-paint .tp-bar button.tp-go { background: #3a7bd5; border-color: #3a7bd5; }
+    #titan-paint .tp-bar button:disabled { opacity: .5; cursor: default; }
+    #titan-paint textarea { width: min(640px, 92vw); min-height: 54px; border-radius: 8px; padding: 8px;
+      background: #1e1e1e; color: #eee; border: 1px solid #555; font: inherit; }
+    #titan-paint .tp-note { color: #bbb; font-size: 12px; }`;
+  document.head.appendChild(css);
+
+  const PICS = '.generated-image-wrap img.generated-image, .msg .attach-image-preview img';
+  function decorate() {
+    for (const img of document.querySelectorAll(PICS)) {
+      if (img.dataset.titanPaint || img.closest('#titan-paint') || img.closest('.chat-input, #chat-input-area')) continue;
+      img.dataset.titanPaint = '1';
+      const host = document.createElement('span');
+      host.className = 'titan-paint-host';
+      img.parentNode.insertBefore(host, img);
+      host.appendChild(img);
+      const b = document.createElement('button');
+      b.type = 'button'; b.className = 'titan-paint-btn'; b.textContent = 'Paint & edit';
+      b.title = 'Paint the part to change, then say what to do with it';
+      b.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); open(img.currentSrc || img.src); });
+      host.appendChild(b);
+    }
+  }
+
+  async function fileHandler() {
+    // the same module instance the app uses: import it under the exact URL the page loaded
+    const hit = performance.getEntriesByType('resource').map(r => r.name).find(n => /\/static\/js\/fileHandler\.js(\?|$)/.test(n));
+    const mod = await import(hit || '/static/js/fileHandler.js');
+    const add = mod.addFiles || (mod.default && mod.default.addFiles);
+    if (!add) throw new Error('attachment handler unavailable');
+    return add;
+  }
+
+  function open(src) {
+    if (document.getElementById('titan-paint')) return;
+    const ov = document.createElement('div');
+    ov.id = 'titan-paint';
+    ov.innerHTML = `
+      <div class="tp-note">Paint over the part to change (white in the mask). Everything else stays exactly as it is.</div>
+      <div class="tp-stage"><img alt=""><canvas></canvas></div>
+      <div class="tp-bar">
+        <button type="button" data-t="brush" class="on">Brush</button><button type="button" data-t="erase">Eraser</button>
+        <label>Size <input type="range" min="4" max="200" value="40"></label>
+        <button type="button" data-a="undo">Undo</button><button type="button" data-a="clear">Clear</button>
+      </div>
+      <textarea placeholder="What should happen there? e.g. make the sky stormy, remove the car, a red scarf"></textarea>
+      <div class="tp-bar"><button type="button" data-a="cancel">Cancel</button>
+        <button type="button" data-a="go" class="tp-go" disabled>Attach to message</button>
+        <span class="tp-err" style="color:#e88"></span></div>`;
+    document.body.appendChild(ov);
+    const img = ov.querySelector('img'), cv = ov.querySelector('canvas'), ctx = cv.getContext('2d');
+    const size = ov.querySelector('input[type=range]'), text = ov.querySelector('textarea');
+    const go = ov.querySelector('[data-a=go]'), err = ov.querySelector('.tp-err');
+    let tool = 'brush', drawing = false, last = null, painted = false;
+    const undo = [];
+    let blob = null;
+    const ready = () => { go.disabled = !(painted && text.value.trim() && blob); };
+    fetch(src, { credentials: 'same-origin' }).then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.blob(); })
+      .then(b => { blob = b; img.src = URL.createObjectURL(b); })
+      .catch(e => { err.textContent = 'Could not load the picture: ' + e.message; });
+    img.onload = () => { cv.width = img.naturalWidth; cv.height = img.naturalHeight; ready(); };
+    const pos = (e) => { const r = cv.getBoundingClientRect();
+      return [(e.clientX - r.left) * cv.width / r.width, (e.clientY - r.top) * cv.height / r.height]; };
+    const scale = () => cv.width / cv.getBoundingClientRect().width;
+    function stroke(a, b) {
+      ctx.globalCompositeOperation = tool === 'erase' ? 'destination-out' : 'source-over';
+      ctx.strokeStyle = 'rgba(255,40,40,0.55)'; ctx.fillStyle = ctx.strokeStyle;
+      ctx.lineWidth = Number(size.value) * scale(); ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+      ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); ctx.stroke();
+    }
+    cv.addEventListener('pointerdown', (e) => {
+      if (!cv.width) return;
+      cv.setPointerCapture(e.pointerId); drawing = true; last = pos(e);
+      undo.push(ctx.getImageData(0, 0, cv.width, cv.height)); if (undo.length > 30) undo.shift();
+      stroke(last, last); if (tool === 'brush') painted = true; ready();
+    });
+    cv.addEventListener('pointermove', (e) => { if (!drawing) return; const p = pos(e); stroke(last, p); last = p; });
+    const end = () => { drawing = false; };
+    cv.addEventListener('pointerup', end); cv.addEventListener('pointercancel', end);
+    ov.querySelectorAll('[data-t]').forEach(b => b.addEventListener('click', () => {
+      tool = b.dataset.t; ov.querySelectorAll('[data-t]').forEach(x => x.classList.toggle('on', x === b)); }));
+    ov.querySelector('[data-a=undo]').addEventListener('click', () => { const s = undo.pop(); if (s) ctx.putImageData(s, 0, 0); });
+    ov.querySelector('[data-a=clear]').addEventListener('click', () => {
+      undo.push(ctx.getImageData(0, 0, cv.width, cv.height)); ctx.clearRect(0, 0, cv.width, cv.height); painted = false; ready(); });
+    text.addEventListener('input', ready);
+    const close = () => { URL.revokeObjectURL(img.src); ov.remove(); removeEventListener('keydown', onKey, true); };
+    const onKey = (e) => { if (e.key === 'Escape') { e.stopPropagation(); close(); } };
+    addEventListener('keydown', onKey, true);
+    ov.querySelector('[data-a=cancel]').addEventListener('click', close);
+    go.addEventListener('click', async () => {
+      go.disabled = true; err.textContent = '';
+      try {
+        const W = cv.width, H = cv.height;
+        const m = document.createElement('canvas'); m.width = W; m.height = H;   // mask: white where painted
+        const mc = m.getContext('2d');
+        const src = ctx.getImageData(0, 0, W, H), out = mc.createImageData(W, H);
+        let any = 0;
+        for (let i = 0; i < src.data.length; i += 4) {
+          const v = src.data[i + 3] > 20 ? 255 : 0; any |= v;
+          out.data[i] = out.data[i + 1] = out.data[i + 2] = v; out.data[i + 3] = 255;
+        }
+        if (!any) throw new Error('nothing painted');
+        mc.putImageData(out, 0, 0);
+        const p = document.createElement('canvas'); p.width = W; p.height = H;   // the picture itself, as PNG
+        p.getContext('2d').drawImage(img, 0, 0);
+        const png = (c) => new Promise((res, rej) => c.toBlob(b => b ? res(b) : rej(new Error('PNG export failed')), 'image/png'));
+        const id = Array.from(crypto.getRandomValues(new Uint8Array(4)), x => x.toString(16).padStart(2, '0')).join('');
+        const pic = `titan-edit-${id}-picture.png`, mask = `titan-edit-${id}-mask.png`;
+        const add = await fileHandler();
+        await add([new File([await png(p)], pic, { type: 'image/png' }), new File([await png(m)], mask, { type: 'image/png' })],
+                  { skipCrop: true });
+        const box = document.getElementById('message');
+        if (box) {
+          box.value = `Edit /work/uploads/${pic} with ws_edit_picture, changing only the part inside the mask ` +
+                      `/work/uploads/${mask}: ${text.value.trim()}`;
+          box.dispatchEvent(new Event('input', { bubbles: true })); box.focus();
+        }
+        close();
+        if (window.showToast) window.showToast('Picture and mask attached - check the message and send it');
+      } catch (e) { err.textContent = 'Could not attach: ' + e.message; go.disabled = false; }
+    });
+  }
+
+  let pending = false;
+  new MutationObserver(() => { if (!pending) { pending = true; requestAnimationFrame(() => { pending = false; decorate(); }); } })
+    .observe(document.documentElement, { childList: true, subtree: true });
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', decorate); else decorate();
+})();
+
+// 7. "Files" on the message bar: this chat's workspace (/work) as a drawer - folders, sizes, dates; pictures, PDFs,
+//    video and text open in a new tab, everything has a download link. Read-only. Data from Odysseus patch 47
+//    (/api/titan/workspace/<chat>/files, owner-checked, confined to the chat's folder). Hidden where the
+//    workspaces aren't mounted (the API answers 503).
+(() => {
+  if (window.__titanFiles) return;
+  window.__titanFiles = true;
+  const css = document.createElement('style');
+  css.textContent = `
+    #titan-files { position: fixed; top: 0; right: 0; bottom: 0; width: min(420px, 100vw); z-index: 2147483000;
+      background: var(--bg-secondary, #1d1d1f); color: var(--text-primary, #eee); border-left: 1px solid rgba(128,128,128,.3);
+      display: flex; flex-direction: column; box-shadow: -8px 0 24px rgba(0,0,0,.35); font-size: 13px; }
+    #titan-files.hidden { display: none; }
+    #titan-files .tf-head { display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-bottom: 1px solid rgba(128,128,128,.25); }
+    #titan-files .tf-head b { flex: 1; }
+    #titan-files .tf-head button, #titan-files .tf-row a.tf-dl { background: none; border: 1px solid rgba(128,128,128,.4);
+      color: inherit; border-radius: 6px; padding: 2px 8px; cursor: pointer; text-decoration: none; font-size: 12px; }
+    #titan-files .tf-crumbs { padding: 6px 12px; opacity: .8; word-break: break-all; }
+    #titan-files .tf-crumbs a { color: inherit; cursor: pointer; text-decoration: underline; }
+    #titan-files .tf-list { flex: 1; overflow: auto; padding: 4px 6px 12px; }
+    #titan-files .tf-row { display: flex; align-items: center; gap: 8px; padding: 6px; border-radius: 6px; }
+    #titan-files .tf-row:hover { background: rgba(128,128,128,.12); }
+    #titan-files .tf-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
+    #titan-files .tf-meta { opacity: .6; font-size: 11px; white-space: nowrap; }
+    #titan-files .tf-msg { padding: 16px 12px; opacity: .75; }`;
+  document.head.appendChild(css);
+  const chatId = () => (location.hash || '').replace(/^#/, '');
+  const esc = (t) => String(t).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const human = (n) => n == null ? '' : n < 1024 ? `${n} B` : n < 1 << 20 ? `${(n / 1024).toFixed(1)} KB`
+    : n < 1 << 30 ? `${(n / 1048576).toFixed(1)} MB` : `${(n / 1073741824).toFixed(2)} GB`;
+  const api = (sid, what, params) => `/api/titan/workspace/${encodeURIComponent(sid)}/${what}?` + new URLSearchParams(params);
+
+  const panel = document.createElement('div');
+  panel.id = 'titan-files'; panel.className = 'hidden';
+  panel.innerHTML = `<div class="tf-head"><b>Workspace files</b><button type="button" data-a="refresh" title="Reload">↻</button>
+    <button type="button" data-a="close" title="Close">✕</button></div><div class="tf-crumbs"></div><div class="tf-list"></div>`;
+  const list = panel.querySelector('.tf-list'), crumbs = panel.querySelector('.tf-crumbs');
+  let cwd = '/work', available = null;
+
+  async function load(path) {
+    const sid = chatId();
+    if (!sid) { list.innerHTML = '<div class="tf-msg">Open a chat first.</div>'; crumbs.textContent = ''; return; }
+    list.innerHTML = '<div class="tf-msg">Loading…</div>';
+    let r;
+    try { r = await fetch(api(sid, 'files', { path }), { credentials: 'same-origin', cache: 'no-store' }); }
+    catch (e) { list.innerHTML = `<div class="tf-msg">${esc(e.message)}</div>`; return; }
+    if (r.status === 404) { cwd = '/work'; crumbs.textContent = '/work';
+      list.innerHTML = '<div class="tf-msg">No files in this chat\'s workspace yet.</div>'; return; }
+    if (!r.ok) { list.innerHTML = `<div class="tf-msg">Could not list files (HTTP ${r.status}).</div>`; return; }
+    const j = await r.json();
+    cwd = j.path;
+    const parts = j.path.split('/').filter(Boolean);
+    crumbs.innerHTML = parts.map((p, i) => `<a data-path="${esc('/' + parts.slice(0, i + 1).join('/'))}">${esc(p)}</a>`).join(' / ');
+    const rows = [];
+    if (j.parent) rows.push(`<div class="tf-row"><span class="tf-name" data-dir="${esc(j.parent)}">⬑ ..</span></div>`);
+    for (const e of j.entries) {
+      const when = new Date(e.mtime * 1000).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' });
+      if (e.dir) rows.push(`<div class="tf-row"><span class="tf-name" data-dir="${esc(e.path)}">📁 ${esc(e.name)}</span>
+        <span class="tf-meta">${esc(when)}</span></div>`);
+      else rows.push(`<div class="tf-row"><span class="tf-name" ${e.opens ? `data-open="${esc(e.path)}"` : ''}
+        title="${e.opens ? 'Open' : 'This type downloads'}">📄 ${esc(e.name)}</span>
+        <span class="tf-meta">${esc(human(e.size))} · ${esc(when)}</span>
+        <a class="tf-dl" href="${esc(api(sid, 'file', { path: e.path, download: 1 }))}" download title="Download">↓</a></div>`);
+    }
+    if (!j.entries.length) rows.push('<div class="tf-msg">Empty folder.</div>');
+    if (j.truncated) rows.push('<div class="tf-msg">Only the first 1000 entries are shown.</div>');
+    list.innerHTML = rows.join('');
+  }
+  panel.addEventListener('click', (e) => {
+    const t = e.target.closest('[data-dir],[data-open],[data-path],[data-a]');
+    if (!t) return;
+    if (t.dataset.a === 'close') panel.classList.add('hidden');
+    else if (t.dataset.a === 'refresh') load(cwd);
+    else if (t.dataset.dir) load(t.dataset.dir);
+    else if (t.dataset.path) load(t.dataset.path);
+    else if (t.dataset.open) window.open(api(chatId(), 'file', { path: t.dataset.open }), '_blank', 'noopener');
+  });
+  addEventListener('hashchange', () => { cwd = '/work'; if (!panel.classList.contains('hidden')) load(cwd); });
+
+  const wrap = document.createElement('div');
+  wrap.id = 'titan-files-wrap'; wrap.className = 'reasoning-effort-wrap';
+  wrap.style.cssText = 'position:relative;margin-right:6px;align-self:center;display:none';
+  wrap.innerHTML = '<button type="button" class="reasoning-effort-btn" title="This chat\'s workspace files (/work)">Files</button>';
+  wrap.querySelector('button').addEventListener('click', (e) => {
+    e.stopPropagation();
+    if (panel.classList.toggle('hidden')) return;
+    if (!panel.isConnected) document.body.appendChild(panel);
+    load(cwd);
+  });
+  async function probe() {   // shown only where Odysseus has patch 47 and the workspaces are mounted
+    try {
+      const r = await fetch('/api/titan/workspace/status', { credentials: 'same-origin', cache: 'no-store' });
+      available = r.ok && (await r.json()).available === true;
+    } catch { available = false; }
+    wrap.style.display = available ? '' : 'none';
+  }
+  const placeBtn = () => {
+    const bar = document.querySelector('.chat-input-right');
+    if (!bar) return;
+    const anchor = document.getElementById('titan-br-wrap') || document.getElementById('titan-gate-wrap')
+      || document.getElementById('reasoning-effort-wrap') || bar.querySelector('.mode-toggle');
+    if (wrap.parentElement !== bar || wrap.nextElementSibling !== anchor) bar.insertBefore(wrap, anchor || null);
+  };
+  let pending = false;
+  new MutationObserver(() => { if (!pending) { pending = true; requestAnimationFrame(() => { pending = false; placeBtn(); }); } })
+    .observe(document.documentElement, { childList: true, subtree: true });
+  const start = () => { document.body.appendChild(panel); placeBtn(); probe(); };
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
+})();

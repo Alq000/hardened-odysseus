@@ -1,0 +1,7 @@
+FAILED tests/test_titan_external_notice.py::test_browser_and_mail_reads_are_not_external[br_open]
+FAILED tests/test_titan_external_notice.py::test_browser_and_mail_reads_are_not_external[br_read]
+FAILED tests/test_titan_external_notice.py::test_browser_and_mail_reads_are_not_external[br_scroll]
+FAILED tests/test_titan_external_notice.py::test_browser_and_mail_reads_are_not_external[br_click]
+FAILED tests/test_titan_external_notice.py::test_browser_and_mail_reads_are_not_external[br_type]
+FAILED tests/test_titan_external_notice.py::test_browser_and_mail_reads_are_not_external[mail_read]
+6 failed, 1 passed, 1 warning in 0.79s

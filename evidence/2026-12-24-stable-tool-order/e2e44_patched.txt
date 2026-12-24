@@ -1,0 +1,3 @@
+  first 4 tools sent: ['ask_user', 'create_document', 'extract_text', 'inspect_media']
+  first 4 tools sent: ['ask_user', 'create_document', 'extract_text', 'inspect_media']
+tool blocks byte-identical: True; common prefix 38339 of 38339 chars

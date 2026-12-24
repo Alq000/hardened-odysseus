@@ -1,0 +1,4 @@
+decision=None             -> body thinking_token_budget=<absent>  (reply streamed: True)
+decision=('none', 0)      -> body thinking_token_budget=0         (reply streamed: True)
+decision=('short', 512)   -> body thinking_token_budget=512       (reply streamed: True)
+decision=('full', None)   -> body thinking_token_budget=<absent>  (reply streamed: True)

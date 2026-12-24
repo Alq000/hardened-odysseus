@@ -1,0 +1,3 @@
+turn 1: requests sent (images in each) = [1]; error event: True; answer has text: False
+turn 2: requests sent (images in each) = [1]; error event: True; answer has text: False
+caller's message still has its image: True

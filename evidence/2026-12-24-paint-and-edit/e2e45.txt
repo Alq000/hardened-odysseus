@@ -1,0 +1,5 @@
+model gets text: "Edit it\n\n[Picture attached: titan-edit-7f3a-picture.png. Titan puts it in this chat's workspace as /work/uploads/titan-edit-7f3a-picture.png.]\n\n[Picture attached: titan-edit-7f3a-mask.png. Titan puts it in this chat's workspace as /work/uploads/titan-edit-7f3a-mask.png.]"
+model gets inline images: 1 (only holiday.png)
+inbox after Odysseus: ['.image', '.image', '.json', '.json']
+chat workspace /work/uploads: ['titan-edit-7f3a-mask.png', 'titan-edit-7f3a-picture.png']
+inbox after titan: []

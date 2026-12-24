@@ -1086,6 +1086,33 @@ def qwen_edit_graph(image, instruction, r, seed, steps=None, split=True, extra_i
         if split else g
 
 
+def masked_edit_graph(image, mask, instruction, r, seed, steps=None, split=True, grow=8, feather=12):
+    """Qwen-Image-2.1 edit restricted to a painted mask: the model edits the whole picture as usual, then only the
+    masked part of its result is put over the original (white in MASK = may change; soft edge of about FEATHER px),
+    so nothing outside the mask can change. MASK is any image, scaled to the output size; its red channel is read."""
+    g = qwen_edit_graph(image, instruction, r, seed, steps, split)
+    feather = max(0, min(31, int(feather)))
+    g["30"] = {"class_type": "ImageScale", "inputs": {"image": ["20", 0], "upscale_method": "lanczos",
+                                                      "width": r["w"], "height": r["h"], "crop": "disabled"}}
+    g["31"] = {"class_type": "LoadImageMask", "inputs": {"image": mask, "channel": "red"}}
+    g["32"] = {"class_type": "GrowMask", "inputs": {"mask": ["31", 0], "expand": int(grow), "tapered_corners": True}}
+    g["33"] = {"class_type": "MaskToImage", "inputs": {"mask": ["32", 0]}}
+    g["34"] = {"class_type": "ImageScale", "inputs": {"image": ["33", 0], "upscale_method": "bilinear",
+                                                      "width": r["w"], "height": r["h"], "crop": "disabled"}}
+    last = ["34", 0]
+    if feather:
+        g["35"] = {"class_type": "ImageBlur", "inputs": {"image": last, "blur_radius": feather,
+                                                         "sigma": min(10.0, max(0.1, feather / 2))}}
+        last = ["35", 0]
+    g["36"] = {"class_type": "ImageToMask", "inputs": {"image": last, "channel": "red"}}
+    g["37"] = {"class_type": "ImageCompositeMasked",
+               "inputs": {"destination": ["30", 0], "source": ["24", 0], "x": 0, "y": 0, "resize_source": False,
+                          "mask": ["36", 0]}}
+    g["12"]["inputs"]["images"] = ["37", 0]
+    g["12"]["inputs"]["filename_prefix"] = "qmaskedit"
+    return g
+
+
 def h3_t2i_graph(prompt, w, h, seed, steps=None, split=True):
     """MiniMax H3 base, text to image - ComfyUI's image_minimax_h3_t2i template without the turbo LoRA."""
     g = {
