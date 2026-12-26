@@ -1,0 +1,12 @@
+$ validate.py <fake serial 24/24> <fake concurrent 23/24>
+passes                     serial   24  concurrent   23  rule concurrent >= serial  FAIL
+timeouts                   serial    0  concurrent    0  rule concurrent <= serial  ok
+tool errors                serial    0  concurrent    0  rule concurrent <= serial  ok
+http errors+client-gone    serial    0  concurrent    0  rule concurrent <= serial  ok
+  differs: X04.r2  serial PASS  concurrent fail
+info: tokens/task serial 10/2  concurrent 10/2
+info: serial task-time sum 0.03 h (concurrent arm: see validate.sh's elapsed line)
+VALIDATION FAILED: stay serial
+
+$ validate.py <serial> <serial>  (not a concurrency-2 run)
+INVALID: keys differ or not 24 runs or concurrency None != 2 (serial 24, concurrent 24)

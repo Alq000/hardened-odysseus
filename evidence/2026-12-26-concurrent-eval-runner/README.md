@@ -36,6 +36,18 @@ one chat; and a wrong expectation about how many tasks get redone.
 
 ## Not yet verified (needs the GPUs + an idle dev Odysseus)
 1. Restart the proxy with this version.
-2. Validation: the same subset with run.py and with prun.py at concurrency 3. Compare success, tool errors,
+2. Validation: the same subset with run.py and with prun.py at concurrency 2. Compare success, tool errors,
    timeouts and http errors. Switch over only if they match.
 3. Measure the real tasks/hour gain.
+
+## Validation plan (fixed in advance, user rules of 2026-12-26)
+- `PREREG.md`: 12 tasks × 2 repeats.
+  - Serial (run.py) then concurrency 2 (prun.py), back to back, same server/settings/effort high.
+  - Proxy restarted once before both arms.
+  - Pass only if: concurrent passes >= serial passes, and timeouts, tool errors, and HTTP errors + client-gone are
+    not higher. Wall time and cache rate are not part of the rule.
+- `validate.sh` runs it after the overnight queue and postqueue finish (it is not part of either). Each arm is
+  resumable.
+- `validate.py` applies the rule mechanically. Self-test on fake runs (`validator-selftest.txt`): one lost pass
+  → FAILED.
+- Concurrency 2 only, to start. No experiment switches to concurrent until the user has seen the validation result.
