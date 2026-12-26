@@ -1,0 +1,13 @@
+ws_install command (from race qwen4 H02.r2, shortened):
+  apt-get install -y libcairo2 2>&1 | tail -2 && cd /work/logos && python3 -c 'import cairosvg; ...'
+
+what the model gets back now:
+
+[install failed: exit code 100; the environment is unchanged]
+Reading state information...
+E: Unable to locate package libcairo2
+Traceback (most recent call last):
+  ...
+OSError: no library called "cairo-2" was found
+
+[hint: apt has no package lists yet: start the command with 'apt-get update && '. The whole command is one step: nothing from it was kept, not even parts that worked. Put only install steps in ws_install and check the result with ws_run_bash afterwards.]

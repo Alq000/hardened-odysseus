@@ -1,0 +1,23 @@
+### BEFORE (ws_mcp.py without the change)
+$ python3 -m pytest -q tests/test_ws_install_hint.py
+        out, failed = m.install("env1", "apt-get install -y libcairo2", None)
+        assert failed and out.startswith("[install failed: exit code 100; the environment is unchanged]")
+E       assert "start the command with 'apt-get update && '" in '[install failed: exit code 100; the environment is unchanged]\nReading package lists...\nE: Unable to locate package libcairo2\n'
+        out, failed = m.install("env1", "apt-get update && apt-get install -y libcairo2 && python3 -c 'import cairosvg'", None)
+>       assert failed and "nothing from it was kept, not even parts that worked" in out
+E       AssertionError: assert (True and 'nothing from it was kept, not even parts that worked' in '[install failed: exit code 1; the environment is unchanged]\nSetting up libcairo2:amd64 (1.18.4-1+b1) ...\nTraceback (most recent call last):\nOSError: no library\n')
+        out, failed = m.install("env1", "apt-get update && apt-get install -y librsvg2-bin && rsvg-convert a.svg -o logo1.png", None)
+>       assert failed and "/work is read-only during ws_install" in out and "with ws_run_bash" in out
+E       assert (True and '/work is read-only during ws_install' in '[install failed: exit code 1; the environment is unchanged]\nError opening output "logo1.png": Error opening file "/work/logos/logo1.png": Read-only file system\n')
+FAILED tests/test_ws_install_hint.py::test_apt_without_update_gets_the_update_hint
+FAILED tests/test_ws_install_hint.py::test_chained_check_failure_says_the_working_part_was_discarded_too
+FAILED tests/test_ws_install_hint.py::test_writing_into_work_during_install_gets_the_read_only_hint
+FAILED tests/test_ws_install_hint.py::test_description_tells_the_model_up_front
+4 failed, 1 passed in 0.07s
+
+### AFTER
+$ python3 -m pytest -q tests/test_ws_install_hint.py
+5 passed in 0.04s
+
+$ python3 -m pytest -q tests/   # whole titan-browser suite
+156 passed, 1 skipped in 81.95s (0:01:21)

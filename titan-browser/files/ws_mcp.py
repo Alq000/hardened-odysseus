@@ -126,6 +126,8 @@ TOOLS = [
     {"name": "ws_install", "description": "Install software into this chat's environment: ONE shell command run "
      "as root WITH network (e.g. 'apt-get update && apt-get install -y ffmpeg' or 'pip install requests'); "
      "/work is read-only during it. The result becomes part of this environment. Normal runs stay offline. "
+     "Put only install steps in it and check the result with ws_run_bash afterwards: if any part of the command "
+     "fails, nothing from it is kept. "
      "Asks the user first (or runs at once if they switched Auto on for it). Each call must finish within 240 s: split big installs into several calls, and install only what is missing "
      "(Tk and xvfb are already there). Record what you installed in the file /work/NOTES.md (ws_write_file) so the "
      "steps can be repeated elsewhere.",
@@ -638,6 +640,19 @@ def view_image(env, rel):
     return f"Image {p} ({orig} px, shown at {shown})", False, b64.strip()
 
 
+def install_hint(command, out):
+    """Why a failed ws_install often failed, so the model doesn't retry blindly (each retry asks the user again)."""
+    hints = []
+    if "Unable to locate package" in (out or "") and "apt-get update" not in command and "apt update" not in command:
+        hints.append("apt has no package lists yet: start the command with 'apt-get update && '.")
+    if "Read-only file system" in (out or "") or "ERROR on write" in (out or ""):
+        hints.append("/work is read-only during ws_install: install into the system (apt, pip, /usr/local), then "
+                     "make or download files in /work with ws_run_bash.")
+    hints.append("The whole command is one step: nothing from it was kept, not even parts that worked. Put only "
+                 "install steps in ws_install and check the result with ws_run_bash afterwards.")
+    return "\n[hint: " + " ".join(hints) + "]"
+
+
 def install(env, command, timeout, session=None):
     ok, why, waited = gate_ask(session, f"Install in this chat's workspace (with network):\n{command}")
     if not ok:
@@ -659,7 +674,7 @@ def install(env, command, timeout, session=None):
         pod("rm", "-f", build, timeout=60)
         why = (f"stopped after {t} s - split it into smaller installs" if rc in (124, 137, 247, -9)
                else f"exit code {rc}")
-        return f"[install failed: {why}; the environment is unchanged]\n" + (cap(out) or "(no output)"), True
+        return f"[install failed: {why}; the environment is unchanged]\n" + (cap(out) or "(no output)") + install_hint(command, out), True
     rc2, out2 = pod("commit", "--quiet", build, f"localhost/ws-env-{env}:latest", timeout=600)
     pod("rm", "-f", build, timeout=60)
     if rc2 != 0:
