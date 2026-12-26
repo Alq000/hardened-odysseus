@@ -1,0 +1,63 @@
+--- /tmp/h3img_client.pre-crop.py	2026-12-24 22:12:39.246482895 +0000
++++ /work/titan-browser/files/h3img_client.py	2026-12-24 22:18:20.582570508 +0000
+@@ -1086,10 +1086,14 @@
+         if split else g
+ 
+ 
+-def masked_edit_graph(image, mask, instruction, r, seed, steps=None, split=True, grow=8, feather=12):
++CROP_HINT = " Make the change in the middle of the picture; keep the area near its edges as it is."
++
++
++def masked_edit_graph(image, mask, instruction, r, seed, steps=None, split=True, grow=8, feather=12, box=None):
+     """Qwen-Image-2.1 edit restricted to a painted mask: the model edits the whole picture as usual, then only the
+     masked part of its result is put over the original (white in MASK = may change; soft edge of about FEATHER px),
+-    so nothing outside the mask can change. MASK is any image, scaled to the output size; its red channel is read."""
++    so nothing outside the mask can change. MASK is any image, scaled to the output size; its red channel is read.
++    BOX = (x, y, w, h) in output pixels (mask_box()): the model edits only that crop of the picture."""
+     g = qwen_edit_graph(image, instruction, r, seed, steps, split)
+     feather = max(0, min(31, int(feather)))
+     g["30"] = {"class_type": "ImageScale", "inputs": {"image": ["20", 0], "upscale_method": "lanczos",
+@@ -1110,9 +1114,43 @@
+                           "mask": ["36", 0]}}
+     g["12"]["inputs"]["images"] = ["37", 0]
+     g["12"]["inputs"]["filename_prefix"] = "qmaskedit"
++    if box:   # edit only a crop around the mask: what the model adds lands inside it (a whole-picture edit put a
++        #       balloon half outside the mask, and the paste-back cut it in half); the crop also gets more pixels
++        x, y, bw, bh = box
++        g["40"] = {"class_type": "ImageCrop", "inputs": {"image": ["30", 0], "width": bw, "height": bh, "x": x, "y": y}}
++        g["8"]["inputs"]["images.image_1"] = ["40", 0]
++        g["8"]["inputs"]["prompt"] = instruction + CROP_HINT
++        g["24"]["inputs"]["width"], g["24"]["inputs"]["height"] = bw, bh
++        g["41"] = {"class_type": "CropMask", "inputs": {"mask": ["36", 0], "x": x, "y": y, "width": bw, "height": bh}}
++        g["37"]["inputs"].update({"x": x, "y": y, "mask": ["41", 0]})
+     return g
+ 
+ 
++def mask_box(bbox, mw, mh, w, h, pad=0.12, min_side=384, max_share=0.6):
++    """Crop for a masked edit, in output pixels (w x h): the mask's bounding box BBOX = (x0, y0, x1, y1) in mask
++    pixels (mw x mh) plus a little context (PAD of its larger side, at least 32 px; at least MIN_SIDE per side when
++    the picture allows), always CENTRED on the mask - near an edge the margin shrinks on both sides - so the edit's
++    "in the middle of the picture" hint points at the painted part. Multiples of 8. None = edit the whole picture
++    (no mask, or the crop would cover more than MAX_SHARE of it anyway). Measured 12-24 (evidence paint-and-edit):
++    a loose or off-centre crop let the model put the new object across the mask edge, where the paste-back cut it."""
++    if not bbox:
++        return None
++    sx, sy = w / mw, h / mh
++    x0, y0, x1, y1 = bbox[0] * sx, bbox[1] * sy, (bbox[2] + 1) * sx, (bbox[3] + 1) * sy
++    p = max(32, pad * max(x1 - x0, y1 - y0))
++    out = []
++    for lo, hi, full in ((x0, x1, w), (y0, y1, h)):
++        c = (lo + hi) / 2
++        half = min(max((hi - lo) / 2 + p, min_side / 2), c, full - c)     # centred: limited by the nearer edge
++        half = max(half, (hi - lo) / 2)
++        a, b = max(0, int(c - half) // 8 * 8), min(full, -(-int(c + half) // 8) * 8)
++        out += [a, b - a]
++    x, bw, y, bh = out
++    if bw * bh > max_share * w * h:
++        return None
++    return x, y, bw, bh
++
++
+ def h3_t2i_graph(prompt, w, h, seed, steps=None, split=True):
+     """MiniMax H3 base, text to image - ComfyUI's image_minimax_h3_t2i template without the turbo LoRA."""
+     g = {

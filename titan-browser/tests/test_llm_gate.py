@@ -202,3 +202,41 @@ def test_control_socket_is_separate_and_private(gate):
     assert oct(os.stat(pub).st_mode & 0o777) == "0o600" and oct(os.stat(ctl).st_mode & 0o777) == "0o600"
     assert status(req(pub, b"GET /state HTTP/1.1\r\n\r\n")) == 403
     assert status(req(ctl, b"POST /idle?minutes=abc HTTP/1.1\r\nContent-Length: 0\r\n\r\n")) == 400
+
+
+def _mem_cmd(tmp, values):
+    """a fake nvidia-smi: each call prints the next line of VALUES (MiB per GPU)."""
+    f = os.path.join(tmp, "mem.txt")
+    open(f, "w").write("\n".join(values) + "\n")
+    sh = os.path.join(tmp, "mem.sh")
+    open(sh, "w").write(f"#!/bin/sh\nhead -n1 {f}\nsed -i 1d {f}\n")
+    os.chmod(sh, 0o755)
+    return sh
+
+
+MEMDIR = tempfile.mkdtemp(prefix="lgmem", dir="/tmp")
+
+
+@pytest.mark.parametrize("gate", [{"LLM_GATE_GPU_MEM_CMD": _mem_cmd(MEMDIR, ["21130 21485", "21126 21452"]),
+                                   "LLM_GATE_IDLE_MIN": "30"}], indirect=True)
+def test_sleep_that_frees_nothing_is_not_trusted(gate):
+    # measured on glm53 without --enable-sleep-mode: /sleep says 200 in 0.01 s, VRAM 21130/21485 -> 21126/21452
+    pub, ctl = gate
+    r = req(ctl, b"POST /sleep HTTP/1.1\r\nContent-Length: 0\r\n\r\n")
+    st = json.loads(req(ctl, b"GET /state HTTP/1.1\r\n\r\n").split(b"\r\n\r\n", 1)[1])
+    assert st["asleep"] is False and "enable-sleep-mode" in st["sleep_broken"] and st["idle_min"] == 0
+    assert paths() == [("POST", "/sleep?level=1"), ("POST", "/wake_up")]       # undone, not left half-asleep
+    req(ctl, b"POST /sleep HTTP/1.1\r\nContent-Length: 0\r\n\r\n")             # no retry loop against a broken sleep
+    assert paths() == [("POST", "/sleep?level=1"), ("POST", "/wake_up")]
+
+
+MEMDIR2 = tempfile.mkdtemp(prefix="lgmem", dir="/tmp")
+
+
+@pytest.mark.parametrize("gate", [{"LLM_GATE_GPU_MEM_CMD": _mem_cmd(MEMDIR2, ["21130 21485", "1200 1180"])}],
+                         indirect=True)
+def test_sleep_that_frees_memory_is_accepted(gate):
+    pub, ctl = gate
+    r = req(ctl, b"POST /sleep HTTP/1.1\r\nContent-Length: 0\r\n\r\n")
+    st = json.loads(req(ctl, b"GET /state HTTP/1.1\r\n\r\n").split(b"\r\n\r\n", 1)[1])
+    assert st["asleep"] is True and st["sleep_broken"] is None

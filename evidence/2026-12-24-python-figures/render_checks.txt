@@ -1,0 +1,1 @@
+"{\"browser_tool_markup\":\"<details class=\\\"agent-tool-output\\\"><summary>Screenshot</summary><img src=\\\"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQ\",\"unsafe_srcs_output\":\"\"}"

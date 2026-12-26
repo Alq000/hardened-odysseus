@@ -1,0 +1,63 @@
+--- /tmp/proxy.pre-hangup.py	2026-12-24 13:23:58.073581086 +0000
++++ harness/proxy.py	2026-12-24 13:24:06.495551450 +0000
+@@ -10,7 +10,7 @@
+   was in flight (their counter deltas are mixed).
+ Control (from the eval runner):  POST /__eval/tag {"tag": "<run>/<task>"}  - where the next calls are logged.
+ """
+-import http.client, json, os, re, sys, threading, time
++import http.client, json, os, re, select, socket, sys, threading, time
+ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+ 
+ LISTEN, UP, LOGDIR = int(sys.argv[1]), int(sys.argv[2]), sys.argv[3]
+@@ -67,6 +67,25 @@
+         t0 = time.time()
+         ttfb = None
+         raw = bytearray()
++        c = None
++        done, gone = threading.Event(), threading.Event()
++
++        def watch_client():
++            # The client hanging up (Odysseus's 30-60 s timeouts) must reach vLLM, or it computes an answer nobody reads
++            # while every later request queues behind it (12-24: a 247 s orphan, then a 9-minute cascade of timeouts).
++            # Closing the upstream connection makes vLLM abort the request.
++            while not done.wait(0.5):
++                try:
++                    r_, _, _ = select.select([self.connection], [], [], 0)
++                    if r_ and self.connection.recv(1, socket.MSG_PEEK) == b"":
++                        gone.set()
++                        state["client_gone_aborts"] = state.get("client_gone_aborts", 0) + 1
++                        if c is not None and c.sock is not None:
++                            c.sock.shutdown(socket.SHUT_RDWR)
++                        return
++                except OSError:
++                    return
++        threading.Thread(target=watch_client, daemon=True).start()
+         try:
+             c = http.client.HTTPConnection("127.0.0.1", UP, timeout=3600)
+             hdrs = {k: v for k, v in self.headers.items() if k.lower() not in ("host", "content-length", "connection")}
+@@ -102,12 +121,23 @@
+         except (BrokenPipeError, ConnectionResetError):
+             status = "client-gone"
+         except Exception as e:
+-            status = f"error: {e}"
++            if gone.is_set():
++                status = "client-gone"                 # upstream aborted on purpose (see watch_client)
++                e = None
++            else:
++                status = f"error: {e}"
+             try:
+-                self._reply(502, json.dumps({"error": str(e)}).encode())
++                if e is not None:
++                    self._reply(502, json.dumps({"error": str(e)}).encode())
+             except Exception:
+                 pass
+         finally:
++            done.set()
++            try:
++                if c is not None:
++                    c.close()
++            except OSError:
++                pass
+             with lock:
+                 state["inflight"] -= 1
+                 overlap = overlap or state["inflight"] > 0

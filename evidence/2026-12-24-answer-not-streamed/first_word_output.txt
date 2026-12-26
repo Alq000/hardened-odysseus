@@ -1,0 +1,4 @@
+odysseus       n= 75  first answer word median   3.8 s  turn end median   5.4 s  first word at 100% of the turn
+thin           n= 92  first answer word median   2.4 s  turn end median   4.0 s  first word at  64% of the turn
+pydantic_ai    n= 92  first answer word median   2.5 s  turn end median   4.3 s  first word at  59% of the turn
+openai_agents  n= 91  first answer word median   3.0 s  turn end median   5.1 s  first word at  67% of the turn

@@ -1337,8 +1337,12 @@ class Job:
             mw, mh = [int(v) for v in self.tool("imgsize", self.w("mask" + mext)).split()]
             if abs(mw * ih - mh * iw) > 0.02 * iw * ih:
                 raise RuntimeError(f"the mask ({mw}x{mh}) does not have the picture's shape ({iw}x{ih})")
+            mb = [int(v) for v in self.tool("maskbox", self.w("mask" + mext)).split()]
+            if len(mb) == 2:
+                raise RuntimeError("the mask is empty: nothing is painted")
+            box = self.c.mask_box(mb[2:], mb[0], mb[1], ow, oh)   # edit a crop around the painted part
             g = self.c.masked_edit_graph(name, self.put(self.h("mask" + mext), "mask"), str(self.job["instruction"]),
-                                         r, self.seed, split=self.split)
+                                         r, self.seed, split=self.split, box=box)
             how = "Edited inside the painted mask with Qwen-Image-2.1"
         else:
             g = self.c.qwen_edit_graph(name, str(self.job["instruction"]), r, self.seed, split=self.split)

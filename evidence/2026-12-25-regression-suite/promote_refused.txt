@@ -1,0 +1,9 @@
+cc: regression suite: shellcheck here, everything else in a container without network (log: /tmp/promo-demo/home/cc/stage.YvyS0e.suite.log)
+  ok    bash -n
+  skip  shellcheck (run by the caller)
+  ok    python compile (34 files)
+        4 failed, 140 passed, 1 skipped in 82.31s (0:01:22)
+  FAIL  pytest
+SUITE FAILED
+cc: REFUSED: the regression suite failed - nothing was installed (diff: /tmp/promo-demo/home/cc/stage.YvyS0e.diff, suite log: /tmp/promo-demo/home/cc/stage.YvyS0e.suite.log)
+rc=1

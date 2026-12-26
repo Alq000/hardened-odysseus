@@ -1,10 +1,14 @@
-# Phase 1 report: DRAFT (glm53 numbers pending the repeat-2 rerun)
+# Phase 1 report (baselines final; Phase 2 race running)
+
+Note on data validity: the harness's built-in cache canary never actually ran before 12-24 13:00 (URL bug, now fixed),
+so glm53 runs before that are guarded only by the manual canary checks recorded in `glm53-prefix-cache` /
+`glm53-cache-hunt`. The final glm53 run was redone with the fixed, self-healing canary (2 canary checks, both healthy); the client-hangup cascade (X02/X03/X07/X08.r2) was fixed and those runs redone; W06/H02/X06 were rerun on a vision server (patch-43 case).
 
 ## Baselines (46 tasks x 2 repeats, effort Default, dev Odysseus, auth off)
 | model | pass | rep1 | rep2 | wall s/task | calls/task | prompt tok/task | gen tok/task | cache hit |
 |---|---|---|---|---|---|---|---|---|
 | qwen4 (Qwen4-35B-A3B FP8) | 87/92 = 94.6% | 95.7% | 93.5% | 8.6 | 2.6 | 39.8K | 530 | 73.8% |
-| glm53 (GLM-5.3-Flash exl3 3.05bpw) | PENDING | 38/46 = 82.6% | PENDING (first try invalid: prefix-cache corruption) | 102 (incl. bad runs) | 2.6 | 37.7K | 1325 | 72.6% |
+| glm53 (GLM-5.3-Flash exl3 3.05bpw) | 81/92 = 88.0% | 89.1% | 87.0% | 105.0 | 2.7 | 42.1K | 1292 | 70.0% |
 
 ### Adjusted for environment and harness artifacts
 - **X07** (both models): auth-off dev has an empty owner, so `manage_memory` fails with "no sealed owned resource identity". This is a dev-only artifact; titan runs with AUTH on.
@@ -43,12 +47,13 @@
 ## Failure labels (harness/classify.py, by signature)
 - qwen4: 87/92 = 94.6% raw, 96.7% adjusted; env:owner 2, harness:empty 1, harness:finalizer 1, model 1 (B06.r2 skipped the browser).
 - glm53 repeat 1: 38/46 = 82.6% raw, 92.7% adjusted; env:image-400 3, env:owner 2, harness:finalizer 1, model 2.
-- glm53 repeat 2: PENDING the rerun.
+- glm53 final (both repeats): 81/92 = 88.0% raw, 93.1% adjusted (rep1 89.1/93.2, rep2 87.0/93.0); env:owner 5, harness:empty 2 (X06: empty answer after the image), harness:finalizer 1, model 3.
 
-## Ranked losses (PROVISIONAL: qwen4 complete, glm53 repeat 1; final numbers after the rerun + profile)
+## Ranked losses (qwen4 and glm53 baselines final)
 Ranked by expected gain per unit of effort. Each has a fix staged (patch) or a Phase-2 candidate.
 | # | loss | size (measured) | fix | status |
 |---|---|---|---|---|
+| 0 | glm53 prefix cache goes bad on a fresh server after ~70-100 agent requests (reliability) | 5/5 fresh-server runs; then nearly every task fails until the cache is reset | gate cache watch with verified idle reset (llm_gate.py, staged; repair worked 4/4); harness self-heals | cause not pinned (time-boxed) |
 | 1 | glm53 thinking time | 90% of generated tokens are thinking (943 vs 102 per task); ~10 tok/s -> most of 103 s/task | effort high vs max per tier; `thinking_token_budget` (server ready) | A/B after bench (2.5.0/2.5.1) |
 | 2 | Images sent to a text-only server | 3 of 46 glm53 tasks died (HTTP 400) | patch 43 retry without images; or glm53 vision mode | staged; vision rerun after bench |
 | 3 | Tool schemas dominate the prompt | 67% of every prompt (10.1K of 15.0K tok); 16 of 37 tools never used (53% of schema tokens) | stable order keeps them cached (44); on-demand schemas | 44 staged; diet = Phase 2 |
@@ -56,5 +61,6 @@ Ranked by expected gain per unit of effort. Each has a fix staged (patch) or a P
 | 5 | False "task incomplete" finalizer notices | qwen4 X01.r1, glm53 W01.r1 failed; 7 of 12 replays had the notice | patch 37 (1 of 12 after) | staged |
 | 6 | Approval prompt on the first web_fetch of a turn | 20/92 qwen4 and 12/46 glm53 runs needed a click | design choice (NEEDS-KING, recommendation b) | waiting for the user |
 | 7 | Empty forced answer -> HTTP 502 | qwen4 B03.r2 | patch 36 | staged |
+| 7b | Skill extraction after agent chats always times out on a local model (30 s) and is retried in bursts | bursts of abandoned requests after runs in the proxy log | patch 51 (low effort, 180 s, no retries) | staged |
 | 8 | Auth-off owner artifact (dev only) | X07 x all, T04.r1 | none needed on titan (login on) | excluded from adjusted scores |
 

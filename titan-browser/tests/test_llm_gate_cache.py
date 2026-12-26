@@ -11,7 +11,8 @@ from test_llm_gate import req, post, status, FILES   # noqa: E402
 
 class Fake(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
-    seen, corrupt, fixed_by = [], False, None      # fixed_by: "reset" | "sleep" | None
+    seen, corrupt, fixed_by, wobble = [], False, None, False   # fixed_by: "reset" | "sleep" | None
+    rephrase, bad_text = False, ""
 
     def log_message(self, *a):
         pass
@@ -29,19 +30,28 @@ class Fake(BaseHTTPRequestHandler):
         Fake.seen.append((self.path, body))
         if self.path == "/reset_prefix_cache" and Fake.fixed_by == "reset":
             Fake.corrupt = False
+        if self.path == "/reset_prefix_cache" and Fake.fixed_by == "reset2":   # 1st reset refused, yet HTTP 200
+            Fake.fixed_by = "reset"
         if self.path.startswith("/sleep") and Fake.fixed_by == "sleep":
             Fake.corrupt = False
         if self.path == "/v1/chat/completions":
             j = json.loads(body)
             bad = Fake.corrupt and not j.get("cache_salt")
-            msg = {"reasoning_content": "" if bad else "The user wants", "content": ""}
+            text = "The user wants me to open the page and read it"
+            if Fake.wobble and not j.get("cache_salt"):      # healthy hit, numerically different a few tokens later
+                text = "The user wants me to open a page, then summarise"
+            if Fake.rephrase:   # measured qwen4 2xGPU: cached and bypassed sides prefer different openings, same facts
+                text = ("RFC 2606 reserves the top-level domain .example, published in June 1999" if not j.get("cache_salt")
+                        else "The top-level domain .example is reserved by RFC 2606 (June 1999)")
+            msg = {"reasoning_content": Fake.bad_text if bad else text, "content": ""}
             return self._send(200, {"choices": [{"message": msg}]})
         self._send(200, {"ok": self.path})
 
 
 @pytest.fixture()
 def gate():
-    Fake.seen, Fake.corrupt, Fake.fixed_by = [], False, None
+    Fake.seen, Fake.corrupt, Fake.fixed_by, Fake.wobble = [], False, None, False
+    Fake.rephrase, Fake.bad_text = False, ""
     srv = ThreadingHTTPServer(("127.0.0.1", 0), Fake)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     d = tempfile.mkdtemp(prefix="lgc", dir="/tmp")
@@ -80,7 +90,7 @@ def test_healthy_cache_is_left_alone(gate):
     pr = probes()
     assert len(pr) == 2 and [bool(x.get("cache_salt")) for x in pr] == [False, True]
     for x in pr:      # short, deterministic, non-streaming, shared prefix only (system + first user message)
-        assert x["max_tokens"] == 16 and x["temperature"] == 0 and "stream" not in x
+        assert x["max_tokens"] == 48 and x["temperature"] == 0 and "stream" not in x
         assert [m["content"] for m in x["messages"]] == ["SYSTEM", "first question"] and x["tools"]
 
 
@@ -131,3 +141,41 @@ def test_watch_runs_by_itself_when_idle_and_never_writes_the_request(gate):
 def test_no_request_yet_means_no_probe(gate):
     pub, ctl, *_ = gate
     assert check(ctl)["verdict"] == "skipped" and probes() == []
+
+
+def test_late_wobble_on_a_healthy_cache_is_not_corruption(gate):
+    """Hybrid (recurrent-state) models: a cache hit may diverge from a fresh run after the first words. That must not
+    trigger a reset (it would reset on every check)."""
+    pub, ctl, state, d = gate
+    Fake.wobble = True
+    assert status(post(pub, "/v1/chat/completions", CHAT)) == 200
+    assert check(ctl)["verdict"] == "healthy"
+    assert not [p for p, _ in Fake.seen if p == "/reset_prefix_cache" or p.startswith("/sleep")]
+
+
+def test_reset_refused_with_200_is_retried_before_sleep(gate):
+    """vLLM answers 200 even when it refuses the reset (blocks still in use): verify and retry the reset."""
+    pub, ctl, state, d = gate
+    assert status(post(pub, "/v1/chat/completions", CHAT)) == 200
+    Fake.corrupt, Fake.fixed_by = True, "reset2"
+    assert check(ctl)["verdict"] == "repaired: reset_prefix_cache"
+    assert len([p for p, _ in Fake.seen if p == "/reset_prefix_cache"]) == 2
+    assert not [p for p, _ in Fake.seen if p.startswith("/sleep")]
+
+
+def test_systematic_rephrasing_on_cache_hits_is_not_corruption(gate):
+    """Cached and bypassed answers worded differently every time (same facts) must stay "healthy": the old
+    first-words signature would have flagged it and, with no reset available, ended in cache_bad (503 for chats)."""
+    pub, ctl, state, d = gate
+    Fake.rephrase = True
+    assert status(post(pub, "/v1/chat/completions", CHAT)) == 200
+    assert check(ctl)["verdict"] == "healthy"
+    assert not [p for p, _ in Fake.seen if p == "/reset_prefix_cache" or p.startswith("/sleep")]
+
+
+def test_corruption_that_answers_another_question_is_caught(gate):
+    """What the real glm53 corruption looked like: the cached side answered as if the message were empty."""
+    pub, ctl, state, d = gate
+    Fake.corrupt, Fake.fixed_by, Fake.bad_text = True, "reset", "It looks like your message came through empty"
+    assert status(post(pub, "/v1/chat/completions", CHAT)) == 200
+    assert check(ctl)["verdict"] == "repaired: reset_prefix_cache"

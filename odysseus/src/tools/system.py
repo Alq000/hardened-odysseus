@@ -761,6 +761,7 @@ _APP_API_BLOCKLIST_PREFIXES = (
     "/api/admin",          # admin one-shots (wipe etc.)
     "/api/shell",          # host shell execution must stay behind named command tooling
     "/api/backup/restore", # destructive restore
+    "/api/vault", "/api/export", "/api/import",   # titan patch 52 (upstream 241976a5): credentials, full backup
 )
 
 # (method, prefix) pairs to refuse specifically. Used for endpoints
@@ -769,6 +770,9 @@ _APP_API_BLOCKLIST_PREFIXES = (
 # {"tasks": []} to /api/cookbook/state, which overwrote the whole file.
 # Use dedicated tools or UI flows instead.
 _APP_API_BLOCKLIST_METHOD_PATH = (
+    ("POST", "/api/mcp/servers"), ("PUT", "/api/mcp/servers"),       # titan patch 52: MCP servers and OAuth
+    ("PATCH", "/api/mcp/servers"), ("DELETE", "/api/mcp/servers"),   # are changed by a human in Settings
+    ("POST", "/api/mcp/oauth"),
     ("GET",    "/api/email/accounts"),  # owner-filtered in tool context; use list_email_accounts MCP tool
     ("POST",   "/api/cookbook/state"),   # whole-file overwrite — agent must use serve_preset/serve_model instead
     ("DELETE", "/api/cookbook/state"),
@@ -886,13 +890,28 @@ async def do_app_api(content: str, owner: Optional[str] = None) -> Dict:
         return {"error": "path is required (e.g. '/api/cookbook/gpus')", "exit_code": 1}
     if not path.startswith("/"):
         path = "/" + path
-    if any(path.startswith(p) for p in _APP_API_BLOCKLIST_PREFIXES):
+    # titan patch 52: check the path the app will really see (httpx drops ../ and ./; decode %2e etc. first)
+    import posixpath as _pp
+    from urllib.parse import unquote as _uq
+    _raw, _, _q = path.partition("?")
+    for _ in range(4):
+        _d = _uq(_raw)
+        if _d == _raw:
+            break
+        _raw = _d
+    if "%" in _raw or "\\" in _raw:
+        return {"error": f"Path blocked for safety: {path}. Encoded or backslash paths are refused.", "exit_code": 1}
+    path = "/" + _pp.normpath(_raw).lstrip("/") + ("?" + _q if _q else "")
+    _low = path.lower()
+    if any(_low.startswith(p) for p in _APP_API_BLOCKLIST_PREFIXES):
         return {"error": f"Path blocked for safety: {path}. Sensitive endpoints are off-limits via app_api.", "exit_code": 1}
 
     method = (args.get("method") or "GET").upper()
     if method not in ("GET", "POST", "PUT", "PATCH", "DELETE"):
         return {"error": f"Unsupported method: {method}", "exit_code": 1}
-    if any(method == m and path.startswith(p) for m, p in _APP_API_BLOCKLIST_METHOD_PATH):
+    if any(method == m and _low.startswith(p) for m, p in _APP_API_BLOCKLIST_METHOD_PATH):
+        if _low.startswith("/api/mcp/"):   # titan patch 52
+            return {"error": "MCP servers and their OAuth cannot be changed from chat. Ask the user to change them in Settings > Integrations.", "exit_code": 1}
         if "/api/email/accounts" in path:
             return {"error": "Don't use /api/email/accounts via app_api — it is owner-filtered in tool context and may return empty. Use the `list_email_accounts` email tool, then pass `account` to list_emails/read_email.", "exit_code": 1}
         if "/api/cookbook/packages/install" in path:

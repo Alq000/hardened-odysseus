@@ -1,0 +1,61 @@
+--- /tmp/test_llm_gate_cache.pre-overlap.py	2026-12-24 15:14:59.511211355 +0000
++++ titan-browser/tests/test_llm_gate_cache.py	2026-12-24 15:15:39.419719352 +0000
+@@ -12,6 +12,7 @@
+ class Fake(BaseHTTPRequestHandler):
+     protocol_version = "HTTP/1.1"
+     seen, corrupt, fixed_by, wobble = [], False, None, False   # fixed_by: "reset" | "sleep" | None
++    rephrase, bad_text = False, ""
+ 
+     def log_message(self, *a):
+         pass
+@@ -39,7 +40,10 @@
+             text = "The user wants me to open the page and read it"
+             if Fake.wobble and not j.get("cache_salt"):      # healthy hit, numerically different a few tokens later
+                 text = "The user wants me to open a page, then summarise"
+-            msg = {"reasoning_content": "" if bad else text, "content": ""}
++            if Fake.rephrase:   # measured qwen4 2xGPU: cached and bypassed sides prefer different openings, same facts
++                text = ("RFC 2606 reserves the top-level domain .example, published in June 1999" if not j.get("cache_salt")
++                        else "The top-level domain .example is reserved by RFC 2606 (June 1999)")
++            msg = {"reasoning_content": Fake.bad_text if bad else text, "content": ""}
+             return self._send(200, {"choices": [{"message": msg}]})
+         self._send(200, {"ok": self.path})
+ 
+@@ -47,6 +51,7 @@
+ @pytest.fixture()
+ def gate():
+     Fake.seen, Fake.corrupt, Fake.fixed_by, Fake.wobble = [], False, None, False
++    Fake.rephrase, Fake.bad_text = False, ""
+     srv = ThreadingHTTPServer(("127.0.0.1", 0), Fake)
+     threading.Thread(target=srv.serve_forever, daemon=True).start()
+     d = tempfile.mkdtemp(prefix="lgc", dir="/tmp")
+@@ -85,7 +90,7 @@
+     pr = probes()
+     assert len(pr) == 2 and [bool(x.get("cache_salt")) for x in pr] == [False, True]
+     for x in pr:      # short, deterministic, non-streaming, shared prefix only (system + first user message)
+-        assert x["max_tokens"] == 16 and x["temperature"] == 0 and "stream" not in x
++        assert x["max_tokens"] == 48 and x["temperature"] == 0 and "stream" not in x
+         assert [m["content"] for m in x["messages"]] == ["SYSTEM", "first question"] and x["tools"]
+ 
+ 
+@@ -156,3 +161,21 @@
+     assert check(ctl)["verdict"] == "repaired: reset_prefix_cache"
+     assert len([p for p, _ in Fake.seen if p == "/reset_prefix_cache"]) == 2
+     assert not [p for p, _ in Fake.seen if p.startswith("/sleep")]
++
++
++def test_systematic_rephrasing_on_cache_hits_is_not_corruption(gate):
++    """Cached and bypassed answers worded differently every time (same facts) must stay "healthy": the old
++    first-words signature would have flagged it and, with no reset available, ended in cache_bad (503 for chats)."""
++    pub, ctl, state, d = gate
++    Fake.rephrase = True
++    assert status(post(pub, "/v1/chat/completions", CHAT)) == 200
++    assert check(ctl)["verdict"] == "healthy"
++    assert not [p for p, _ in Fake.seen if p == "/reset_prefix_cache" or p.startswith("/sleep")]
++
++
++def test_corruption_that_answers_another_question_is_caught(gate):
++    """What the real glm53 corruption looked like: the cached side answered as if the message were empty."""
++    pub, ctl, state, d = gate
++    Fake.corrupt, Fake.fixed_by, Fake.bad_text = True, "reset", "It looks like your message came through empty"
++    assert status(post(pub, "/v1/chat/completions", CHAT)) == 200
++    assert check(ctl)["verdict"] == "repaired: reset_prefix_cache"

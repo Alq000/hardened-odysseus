@@ -1,0 +1,2 @@
+check 0 False ['text:<tool_call>br_open<arg_key>url</arg_key><arg_value>https://example.com</arg_value></tool_call>', 'text:', 'tool:br_open'] 3/3
+check 1 False ['text:', 'text:<tool_call>br_open<arg_key>url</arg_key><arg_value>https://example.com</arg_value></tool_call>', 'text:'] 3/3

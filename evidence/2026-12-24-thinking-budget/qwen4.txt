@@ -1,0 +1,4 @@
+budget=None: completion_tokens=281 reasoning_words=35 answer=': Moving time**\n\n$$205 - 24 = 181 \\text{ minutes}$$\n\n$$181 \\text{ minutes} = \\boxed{3 \\text{ hours } 1 \\text{ minute}}$$' 2.6s
+budget=0: completion_tokens=205 reasoning_words=0 answer='- 24\\text{ min} = 3\\text{ h }1\\text{ min}$$\n\n## Answer\n\n**The train was moving for 3 hours and 1 minute** (181 minutes).' 1.9s
+budget=128: completion_tokens=265 reasoning_words=35 answer='moving**\n\n205 − 24 = 181 minutes\n\n181 minutes = **3 hours 1 minute**\n\nThe train was moving for **3 hours and 1 minute**.' 2.4s
+budget=512: completion_tokens=349 reasoning_words=92 answer='## Step 3: Subtract\n\n205 − 24 = **181 minutes**\n\n## Answer\n\nThe train was moving for **181 minutes = 3 hours 1 minute**.' 3.2s

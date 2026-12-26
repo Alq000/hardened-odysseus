@@ -108,7 +108,7 @@ audit() {
   say "read them with: less $MD/<file>   (they run with no network, read-only model, inside the container)"
 }
 
-gpus_busy() { nvidia-smi --query-compute-apps=pid --format=csv,noheader 2>/dev/null | grep -q .; }
+gpus_busy() { [ -n "$(nvidia-smi --query-compute-apps=pid --format=csv,noheader 2>/dev/null)" ]; }   # no pipe into grep -q (pipefail + SIGPIPE = "not busy")
 
 stop() {
   podman pod kill qwen4 >/dev/null 2>&1 || true

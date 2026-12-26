@@ -1,0 +1,61 @@
+--- /tmp/llm_gate.pre-disconnect.py	2026-12-24 13:22:33.208980651 +0000
++++ files/llm_gate.py	2026-12-24 13:23:07.761786492 +0000
+@@ -51,7 +51,8 @@
+ S = {"asleep": False, "busy": 0, "last": time.monotonic(), "idle_min": float(os.environ.get("LLM_GATE_IDLE_MIN") or 0),
+      "sleeps": 0, "wakes": 0, "last_wake_s": None, "denied": 0, "changing": False,
+      "cache_min": float(os.environ.get("LLM_GATE_CACHE_CHECK_MIN") or 0), "cache_checks": 0, "cache_mismatches": 0,
+-     "cache_repairs": [], "cache_bad": False, "last_check": None, "last_req": None, "checked_since_req": True}
++     "cache_repairs": [], "cache_bad": False, "last_check": None, "last_req": None, "checked_since_req": True,
++     "client_gone": 0}
+ LOCK = asyncio.Lock()
+ POLL_S = float(os.environ.get("LLM_GATE_CACHE_POLL_S") or 30)   # tests shorten it
+ IDLE_BEFORE_CHECK_S = float(os.environ.get("LLM_GATE_CACHE_IDLE_S") or 60)
+@@ -74,7 +75,8 @@
+             "idle_s": round(time.monotonic() - S["last"]), "sleeps": S["sleeps"], "wakes": S["wakes"],
+             "last_wake_s": S["last_wake_s"], "denied": S["denied"], "cache_check_min": S["cache_min"],
+             "cache_checks": S["cache_checks"], "cache_mismatches": S["cache_mismatches"],
+-            "cache_repairs": S["cache_repairs"][-5:], "cache_bad": S["cache_bad"], "last_check": S["last_check"]}
++            "cache_repairs": S["cache_repairs"][-5:], "cache_bad": S["cache_bad"], "last_check": S["last_check"],
++            "client_gone": S["client_gone"]}
+ 
+ 
+ async def upstream(method, path, body=b"", timeout=900):
+@@ -318,10 +320,34 @@
+             reply(writer, 503, {"error": "the model server is not answering (starting?)"})
+             await writer.drain()
+             return
+-        uw.write(head + body)
+-        await uw.drain()
+-        await pipe(ur, writer)            # the response (streams included); the client side is not read again
+-        uw.close()
++        try:
++            uw.write(head + body)
++            await uw.drain()
++            # The response (streams included). Meanwhile watch the client: when it hangs up (e.g. Odysseus's 30-60 s
++            # timeouts on background calls), close the upstream connection so vLLM aborts the request instead of
++            # computing an answer nobody reads while every later request queues behind it (measured 12-24).
++            pump = asyncio.ensure_future(pipe(ur, writer))
++            watch = asyncio.ensure_future(reader.read(1))
++            try:
++                while True:
++                    done, _ = await asyncio.wait({pump, watch}, return_when=asyncio.FIRST_COMPLETED)
++                    if pump in done:
++                        break
++                    try:
++                        gone = watch.result() == b""
++                    except (ConnectionError, OSError):
++                        gone = True
++                    if gone:
++                        S["client_gone"] = S.get("client_gone", 0) + 1
++                        log(f"client hung up before the answer was complete: aborting {path} upstream")
++                        break
++                    watch = asyncio.ensure_future(reader.read(1))    # stray bytes from the client: keep watching
++            finally:
++                for t in (pump, watch):
++                    if not t.done():
++                        t.cancel()
++        finally:
++            uw.close()                    # closing the upstream connection is what makes vLLM abort the request
+     finally:
+         S["busy"] -= 1
+         S["last"] = time.monotonic()

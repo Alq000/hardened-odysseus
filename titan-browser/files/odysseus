@@ -39,7 +39,8 @@
 #                  in a small VM (needs the krun package).
 #   nginx          127.0.0.1:7001 -> the pod, plus the overlay: speed bar (Maya's or vLLM's /metrics)
 set -eu
-SHARE=/usr/local/share/odysseus
+SHARE=${ODY_SHARE:-/usr/local/share/odysseus}   # ODY_SHARE: only the regression tests (tests/run) set it
+SECCOMP_DEFAULT=${ODY_SECCOMP_DEFAULT:-/usr/share/containers/seccomp.json}
 APP="$HOME/.local/share/odysseus"; SRC="$APP/src"; DATA="$APP/data"; LOGS="$APP/logs"
 NGX="$HOME/.local/share/odysseus-nginx"
 WSD="$HOME/.local/share/odysseus-ws"; WSS="$WSD/sock"
@@ -53,6 +54,7 @@ OAUTHCONF="$HOME/.config/odysseus/mail-oauth.env"   # OAuth client ids for YOUR 
 PHONECONF="$HOME/.config/odysseus/phone.env"         # phone access over WireGuard only (see 'odysseus phone-help')
 GATED="$HOME/.local/share/odysseus-gate"; GASK="$GATED/ask"; GUI_SOCK="$NGX/gate.sock"
 PORT=7001; APP_PORT=7011
+# shellcheck disable=SC2034  # upstream, for reference (update uses the clone's origin)
 REPO=https://github.com/odysseus-dev/odysseus.git
 CHROMA=docker.io/chromadb/chroma:1.5.9@sha256:1e0b73a187a28757c572acba508c46f48c9e8b0acaf5c20e6d95cdedce1acdf6
 SEARXNG=docker.io/searxng/searxng:2026.10.24-ef0ec03da@sha256:7c7cbe509429e82755104b2a95f52085a98633c95d53f44e4e905fa3a59f08c8
@@ -111,7 +113,7 @@ HARD="--cap-drop ALL --security-opt no-new-privileges"
 # seccomp: podman's own default profile plus the namespace calls Chromium's sandbox needs (unprivileged user
 # namespaces; the kernel still decides). Regenerated each start from the installed containers-common.
 br_seccomp() {
-  python3 - /usr/share/containers/seccomp.json "$BRD/seccomp.json" <<'PY'
+  python3 - "$SECCOMP_DEFAULT" "$BRD/seccomp.json" <<'PY'
 import json, sys
 d = json.load(open(sys.argv[1]))
 need = {"clone", "clone3", "unshare", "setns", "chroot"}
@@ -130,6 +132,7 @@ phone_server() {   # phone_server <wireguard ip> "<allow ...; allow ...;>" - ngi
     listen $1:$PORT;              # the WireGuard address only: not the LAN, not other interfaces
     $2
     deny all;                     # anything but the listed WireGuard peers (Linux would accept the address on any NIC)
+    if (\$ody_host_ok = 0) { return 421; }   # DNS rebinding
     location = /__titan_auth {    # login check for titan's own endpoints (Odysseus checks its own pages itself)
       internal;
       proxy_pass http://127.0.0.1:$APP_PORT/api/runtime;
@@ -169,7 +172,7 @@ PHONE
 
 br_run() {   # br_run <name> <extra podman args...> -- <br_server args...>
   name=$1; shift
-  [ -f /usr/share/containers/seccomp.json ] || die "missing /usr/share/containers/seccomp.json (containers-common)"
+  [ -f "$SECCOMP_DEFAULT" ] || die "missing $SECCOMP_DEFAULT (containers-common)"
   br_seccomp
   U=$(br_uid)
   RT=""; [ "${ODY_BROWSER_RUNTIME:-}" = krun ] && RT="--runtime krun"
@@ -298,6 +301,9 @@ print(" ".join(out))' "$WG_ADDR" "$PHONE_PEERS") || die "phone access: bad PHONE
       NGX_DEV_MAP="map \$http_origin \$ody_bad_origin { default 1; '' 0; 'http://127.0.0.2:7101' 0; 'http://dev:7101' 0; }"
       NGX_DEV_CHECK="if (\$ody_bad_origin) { return 403; }"
     fi
+    # only our own host names: a site that points its name at 127.0.0.1 (DNS rebinding) gets 421, not the overlay
+    NGX_HOSTS="'localhost:$PORT' 1;"
+    for o in $(echo "$ORIGINS" | tr , " "); do NGX_HOSTS="$NGX_HOSTS '${o#http://}' 1;"; done
     MA=""
     if [ -f "$MAILCONF" ]; then python3 -I "$SHARE/mail_mcp.py" "$MLS/mail.sock" "$GASK/ask.sock" & MA=$!
     else echo "odysseus: no agent mailbox configured ($MAILCONF) - the mail_* tools stay off"; fi
@@ -318,10 +324,12 @@ http {
   client_max_body_size 4200m;   # chat uploads up to 4 GB (videos for the workspace)
   map \$http_upgrade \$connection_upgrade { default upgrade; '' close; }
   $NGX_DEV_MAP
+  map \$http_host \$ody_host_ok { default 0; $NGX_HOSTS }
   server {
     listen $BIND:$PORT;
     $NGX_DEV_LISTEN
     $NGX_DEV_CHECK
+    if (\$ody_host_ok = 0) { return 421; }
     location = /__overlay/bar.js {
       alias $BARJS;
       default_type application/javascript;
@@ -376,7 +384,7 @@ $PHONE_SERVER
 NGINX
     nginx -t -q -e "$NGX/error.log" -p "$NGX" -c "$NGX/nginx.conf" || die "nginx config test failed (see $NGX/error.log)"
     nginx -e "$NGX/error.log" -p "$NGX" -c "$NGX/nginx.conf" -g 'daemon off;' & NG=$!
-    trap 'echo; echo "odysseus: stopping"; podman pod stop -t 10 "$POD" >/dev/null 2>&1; kill "$NG" "$WS" "$GT" "$SD" $MA 2>/dev/null; br_stop' EXIT INT TERM
+    trap 'echo; echo "odysseus: stopping"; podman pod stop -t 10 "$POD" >/dev/null 2>&1; kill "$NG" "$WS" "$GT" "$SD" $MA 2>/dev/null || true; br_stop' EXIT INT TERM   # || true: under set -e a service that already exited (Ctrl+C reaches them too) skipped br_stop
     br_launch        # the browser loads while the pod starts; br_wait below
 
     if podman pod exists "$POD"; then

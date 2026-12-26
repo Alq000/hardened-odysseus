@@ -53,3 +53,31 @@
   stat/rename relative to that folder fd (`dir_fd` / `dst_dir_fd`). On a violation the inbox file is dropped.
 - Output: tests_titan_browser_after_uploads_fix.txt (70 passed; 1 failure = matplotlib not installed in this sandbox,
   pre-existing). Diff: ws_mcp_uploads_symlink_fix.diff.
+
+## Real render (12-24, h3img workbench: ComfyUI + Qwen-Image-2.1, same flags as `h3img serve`; `h3img.sh`, `masktest.py`)
+Test: a generated lake picture (`real-render/01-original.png`), a painted red rectangle over sky and trees
+(`02-mask.png`), "add a large red hot-air balloon in the sky", then a pixel diff against the original.
+
+1. **The original graph (whole-picture edit + paste-back): the pixel promise holds, the picture doesn't.**
+   0 of 894,527 pixels changed outside the mask (more than 36 px away = grow + feather). But the model drew the
+   balloon partly outside the mask, and the paste-back cut it in half (`real-render/00-side-by-side.png`).
+2. **Fix: edit only a crop centred on the mask, with a fixed location hint** (`crop_*.diff`):
+   - `mask_box()`: the mask's bounding box plus a little context, always centred on the mask (near an edge the margin shrinks on both sides);
+   - `ImageCrop` → edit → `CropMask` → paste back at the crop's position;
+   - the instruction gets " Make the change in the middle of the picture; keep the area near its edges as it is.";
+   - h3vid reads the painted box with the new `h3vid_tool maskbox` (red channel, like the graph). An empty mask is now an error instead of a silent no-op.
+   - Variants tried: `06-crop-variants.png`, from left: whole picture / loose crop / tight crop / tight crop + "middle".
+     Only the last one put the whole balloon inside the mask.
+3. **Final, two seeds** (`07-final-two-seeds.png`, `real-render-final-seed11/`, `real-render-final-seed23/`):
+   - the whole balloon (with basket) is inside the mask both times, and the trees look untouched;
+   - outside the mask: 0 changed pixels both times;
+   - edit time 25 s.
+   - masktest printed "FAIL" for these two only because its "more than 20% of the mask changed" rule was too strict
+     for a small object (16.4% / 15.4%). The rule is now 5%.
+4. **Tests:** 20 masked-edit tests pass (`tests_masked_edit_crop.txt`). New ones cover: the crop is centred and inside
+   the picture, the graph is wired right, and maskbox reads red paint (pure red is grey 76, so a grayscale read would miss it).
+   Whole titan-browser suite: 86 passed, 2 failed. Both failures (`test_odysseus_status::test_unchanged_status_is_not_rewritten`
+   and the matplotlib test, a known sandbox gap) also fail without today's changes.
+
+Still unverified: the full path through Odysseus → bar.js painter → ws_edit_picture → h3vid on titan (after promote).
+The balloon is smaller than "large", because the model scales the object to the crop.

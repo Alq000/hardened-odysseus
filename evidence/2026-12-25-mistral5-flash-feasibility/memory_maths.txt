@@ -1,0 +1,7 @@
+layers: 92 = 40 GDP linear-attention, 12 sparse-MQA attention, 36 MoE, 4 other
+per routed expert (latent 1536 x 7168, squared-ReLU up+down): 22.0 M params
+routed experts total: 405.9 B   active per token (10 of 512): 7.93 B
+non-routed (trunk, shared experts, embeddings, vision): 422.1 - 405.9 = 16.2 B
+KV cache per token (12 attn layers, 1 KV head x 256, fp8 K+V, + indexer keys): 7680 bytes -> 256K ctx 1.88 GiB, 1M ctx 7.5 GiB
+GDP recurrent state per sequence (bf16): 25 MiB
+bytes read per token from the routed experts: MXFP4 (4.25 bpw) 4.21 GB, ~2.3 bpw 2.28 GB, EXL3 3.0 bpw 3.03 GB

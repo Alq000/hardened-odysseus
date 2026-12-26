@@ -16,8 +16,9 @@ def _system():
 
 async def _complete(turn, messages, tools, emit):
     """One streamed model call. Calls emit(chunk) for UI chunks; returns (text, tool_calls, usage)."""
-    body = {"model": turn.model, "messages": messages, "stream": True, "max_tokens": turn.max_tokens,
-            "stream_options": {"include_usage": True}}
+    body = {"model": turn.model, "messages": messages, "stream": True, "stream_options": {"include_usage": True}}
+    if turn.max_tokens:
+        body["max_tokens"] = turn.max_tokens
     if tools:
         body["tools"] = tools
     if turn.temperature is not None:

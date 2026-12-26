@@ -1,0 +1,6 @@
+t2i: /work/.gpu-home/comfy/out/qwen-3d09e226_00001_.png exec 32.5s wall 33.1s
+masked edit: /work/.gpu-home/comfy/out/qmaskedit-4a9c75ec_00001_.png exec 26.0s wall 26.2s
+outside mask (> 36px away): pixels changed 0 of 894527, max diff 0
+inside mask: mean diff 20.1, pixels changed >16: 20.7%
+feather band: max diff 188
+RESULT: PASS

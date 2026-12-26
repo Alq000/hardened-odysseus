@@ -1,0 +1,14 @@
+HTTP/1.1 200 OK
+Server: nginx
+Date: Thu, 24 Dec 2026 12:08:09 GMT
+Content-Type: text/html; charset=utf-8
+Connection: keep-alive
+accept-ranges: bytes
+cache-control: no-store
+vary: Origin
+x-content-type-options: nosniff
+referrer-policy: no-referrer
+permissions-policy: camera=(), microphone=(self), geolocation=()
+x-frame-options: SAMEORIGIN
+content-security-policy: sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval'; style-src 'unsafe-inline'; img-src data: blob:; media-src data: blob:; font-src data:; connect-src 'none'; form-action 'none'; base-uri 'none'; frame-src 'none'; worker-src 'none'; manifest-src 'none'; object-src 'none'; frame-ancestors 'self'
+

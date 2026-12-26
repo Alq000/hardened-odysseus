@@ -253,7 +253,7 @@ up() {
 }
 
 # ---- GPU lending
-gpus_free() { ! nvidia-smi --query-compute-apps=pid --format=csv,noheader 2>/dev/null | grep -q .; }
+gpus_free() { [ -z "$(nvidia-smi --query-compute-apps=pid --format=csv,noheader 2>/dev/null)" ]; }   # no pipe into grep -q: under pipefail a SIGPIPE to nvidia-smi read as "free"
 lent() { [ -f "$RUND/gpu-lent" ]; }
 gpu_image() {   # h3img | glm53 | qwen4 -> your existing, reviewed image
   local c s
@@ -321,11 +321,36 @@ stage_pkg() {   # copy Claude Code's package to a fresh folder: no git, no links
   printf '%s' "$S"
 }
 
+suite() {   # staged package -> its regression suite (tests/run); the log stays next to the stage
+  local S=$1 L="$1.suite.log" f
+  [ -f "$S/tests/run" ] || { say "the package has no regression suite (tests/run)"; return 1; }
+  command -v shellcheck >/dev/null || { say "the regression suite needs shellcheck: sudo pacman -S shellcheck"; return 1; }
+  local scripts=()
+  for f in "$S"/files/* "$S/install" "$S/tests/run"; do   # static analysis only (reads the files): safe to run here
+    [ -f "$f" ] && grep -qE '^#!.*(/|env )(ba)?sh\b' <<<"$(head -n1 "$f")" && scripts+=("$f"); done
+  say "regression suite: shellcheck here, everything else in a container without network (log: $L)"
+  if ! shellcheck -S warning "${scripts[@]}" > "$L" 2>&1; then
+    sed "s|$S/||g" "$L" | head -40 | clean >&2; return 1
+  fi
+  # the tests run the package's own code: only in a throwaway container - no network, read-only package and
+  # Odysseus source (for the clean-checkout patch test), nothing of yours writable
+  podman run --rm --network none "${HARD[@]}" --read-only --tmpfs /tmp:rw,exec,size=4g --pids-limit 2048 --memory 8g \
+    --userns keep-id:uid=1000,gid=1000 --user 1000:1000 -e HOME=/tmp -e ODY_UPSTREAM=/upstream -e SUITE_SKIP_SHELLCHECK=1 \
+    -v "$S:/pkg:ro" -v "$OSRC:/upstream:ro" --entrypoint bash "$IMG" /pkg/tests/run >> "$L" 2>&1
+  local rc=$?
+  grep -E '^ +(ok|FAIL|skip) |SUITE|passed|failed' "$L" | clean >&2
+  return $rc
+}
+
 promote() {
   [ -d "$BASE/titan-browser" ] || die "no pristine copy at $BASE/titan-browser"
   local S; S=$(stage_pkg)
   showdiff "$BASE/titan-browser" "$S" > "$S.diff"
   if [ ! -s "$S.diff" ]; then rm -rf "$S" "$S.diff"; say "no changes to promote"; return; fi
+  if ! suite "$S"; then
+    rm -rf "$S"
+    die "REFUSED: the regression suite failed - nothing was installed (diff: $S.diff, suite log: $S.suite.log)"
+  fi
   say "the full change is in $S.diff - read it all (it opens now; q to close)"
   less "$S.diff"
   printf 'Install exactly this onto your REAL Odysseus? It stops your real Odysseus, installs, rebuilds the image.\n'
@@ -336,7 +361,7 @@ promote() {
   git -C "$OSRC" checkout -q -- .          # your real source back to upstream, so the new patch set applies cleanly
   odysseus rebuild
   odysseus recreate
-  rm -rf "$BASE/titan-browser"; mv "$S" "$BASE/titan-browser"
+  rm -rf "$BASE/titan-browser"; mv "$S" "$BASE/titan-browser"; rm -f "$S.suite.log"
   say "promoted. Start your models and 'odysseus start' as usual. (diff kept: $S.diff)"
 }
 

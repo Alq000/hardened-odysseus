@@ -4626,6 +4626,7 @@ def setup_chat_routes(
 
                     from src import titan_timing as _t40   # titan patch 40: thinking/tool time for the stats popup
                     _t40_timer = _t40.Timer()
+                    _t40.bind(_t40_timer)
                     async for chunk in _stream_agent_with_execution_bridge(
                         _external_execution_bridge(client_runtime_context),
                         sess.endpoint_url,

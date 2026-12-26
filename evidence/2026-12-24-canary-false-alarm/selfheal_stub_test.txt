@@ -1,0 +1,6 @@
+healthy: verdict=ok resets=0
+bad, fixed by 1st reset: verdict=repaired resets=1
+bad, refused-with-200 once, fixed by 2nd: verdict=repaired resets=2
+bad, reset not available (404): verdict=STOPPED resets=1
+bad, 3 resets fail: verdict=STOPPED resets=3
+bad once, reset not available (404), recheck ok: verdict=ok resets=1

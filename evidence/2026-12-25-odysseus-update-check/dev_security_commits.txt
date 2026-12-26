@@ -1,0 +1,74 @@
+ddb2a065 Merge pull request #7490 from alteixeira20/security/orjson-remediation
+696ba8d1 fix(security): refuse the internal tool token on vault, backup and API token routes
+28977c59 fix(security): harden orjson guard exit codes and non-destructive venv recovery
+ecb50c24 merge(agent): integrate dev security hardening into Harness V2
+0c0309a1 Merge pull request #7479 from odysseus-dev/security/interim-1.0.4-dev.s1
+40112868 fix(security): refuse app_api paths that stay encoded and cover the MCP OAuth callback
+aca40568 fix(security): enforce connect-time DNS pinning on note reminder webhooks and ntfy
+241976a5 fix(security): block vault, export/import, and mutating MCP routes via app_api
+d6a1c423 fix(security): block AWS IPv6 IMDS address fd00:ec2::254 in outbound metadata guards
+57c3bcea Merge pull request #7465 from odysseus-dev/security/s1-stabilization
+8625c4c3 test: preserve integrations module identity across security regressions
+cf047997 fix(security): keep SSRF pinning when httpx methods are wrapped
+a8bfc4ae fix(security): keep one bad legacy sessions.headers row from blocking startup
+902f2e10 security: cap decoded outbound response allocations
+f624684e security: make PostgreSQL startup migrations complete
+4dad257f security: bound pinned outbound response streaming
+459d1e35 security: constrain email calendar mutation authority
+38d4717e style(tests): remove trailing blank lines at EOF in security test files
+23036081 test(security): align maintained regression suites with S1 security contracts
+39c7f8ed fix(cookbook): enforce BasicSR patched-wheel security across pip invocation variants
+32698d6d fix(security): publish app encryption key atomically across concurrent startups
+2f7ab923 test(security): align SEC-2 mlx_image_server prompt test with SEC-5A canonical model IDs
+82af9a1d fix(security): align frontend incognito metadata with SEC-1 safe hash navigation (S1-IC6)
+78fad557 fix(security): reconcile standalone sidecar logging and guard sys.path fallback (S1-IC5)
+9ceba61b fix(security): unify account deletion with encrypted session and incognito cleanup (S1-IC4)
+86c10141 docs(security): codify fail-closed checkpoint provenance policy (S1-IC3)
+bda68893 fix(security): enforce patched BasicSR wheel builder for native installs (S1-IC2)
+fa0b2709 fix(security): export strict setup.setup_container bootstrap hook (S1-IC1)
+488f9df6 fix(security): persist explicit is_incognito metadata and harden owner-scoped incognito cleanup
+f1564a7e fix(security): encrypt Session.headers at rest with recoverable migration and strict decryption
+72619d28 fix(security): harden SW .mjs offline cache, referrer policy, and edited SVG previews
+27cdbe6b test(security): align DOMPurify test harnesses, resolve Alert #1276, and add license notice
+71e61829 fix(security): harden routing, worker origins, regex anchors, and script file handling
+208ec207 fix(security): harden DOMPurify sanitizer, restore UI SVGs, and resolve frontend XSS findings
+c9d147a9 chore(security): migrate Daybreak Blue frontend security changes onto dev
+8aa03fac fix(security): harden torch.load concurrency, checkpoint temp recovery, and sidecar log sanitization
+14c7340b fix(security): enforce operator model-loading trust and checkpoint integrity
+c18af26d fix(scheduler): isolate untrusted check-in data, enforce non-amplifying authority, and pin Miniflux SSRF
+4a96173e fix(authz): enforce cross-route token scopes, unified model policy, upload oracle, app_api canonicalization, and CSRF
+141d8e67 fix(security): enforce write-ahead bootstrap credential commit and exit status in setup.py
+3fda4210 fix(security): enforce Python >=3.11.5 startup floor in setup.py and app.py
+a6e2fe6c fix(security): enforce SanitizingFormatter on search error logger and sidecar servers
+335b6af1 fix(security): enforce atomic 0600 no-follow persistence for auth sessions
+ec57029e fix(security): harden serve command subshell grammar and shell operator validation
+310b7bf9 fix(security): harden GGUF serve prelude and fix niquests CalDAV pinning and CI regressions
+fde5d1b8 fix(security): define missing module loggers in hwfit_routes and codex_routes
+798a3d87 fix(security): sanitize logs and exception redaction, and replace PBKDF2 key cache with keyed HMAC
+c372f9db fix(security): enforce atomic 0600 secret persistence, vault auto-migration, and bootstrap password lifecycle
+12dcd4db fix(security): harden SSH/SCP/tmux argv, sensitive-path policy, Windows exact-root, and subprocess env
+68ee91a9 fix(security): enforce connect-time private-IP policy, CGNAT/IPv6-transition blocking, and CalDAV pinning
+b7eedb1b fix(security): repair ping error handler, multiline preamble, mjs cache policy, and CLI/URL logging
+6b91d29a fix(security): close residual error exposure, ReDoS, SHA-1, and confinement gaps
+bb866730 fix(security): eliminate polynomial ReDoS in agent_loop leaf text parsers
+ebd2e293 fix(security): eliminate polynomial ReDoS in URL, calendar, chat, skill, and turn parsers
+9aafc66f fix(security): harden error responses, encrypt vault session, and strengthen API key fingerprint
+33521549 fix(security): enforce connect-time SSRF pinning and exact URL host checks
+c844a3e0 fix(security): standardize path confinement and harden file permissions
+53a8b99f fix(security): eliminate shell interpolation in cookbook and codex subprocesses
+366af244 test(docker): make Real-ESRGAN wheel security tests self-contained for CI
+9e8f0041 docs(security): synchronize dependency, TLS trust, SearXNG, and container hardening docs
+0ab5af67 ci(security): align dev requirements, pip-audit coverage, and optional STT tests
+29c25a1d chore(security): migrate Daybreak Blue dependency and CI changes onto dev
+516f046f fix(chat): label the vision description injected for text-only models (#6223)
+571ac09c fix(security): sanitize file_id and enforce strict prefix confinement on upload paths
+6d102a21 fix(security): confine teardown paths and avoid interpolating exception data in logs
+de8f1516 fix(security): harden trace teardown and gallery error responses
+f4e3ae6e test(security): allowlist synthetic dummy api key in trace sanitizer test fixture
+2e1c2a34 merge(dev): reconcile photo editor security and upstream changes
+c237a1cb feat(editor): harden photo editor security and interactions
+57a1859f fix(security): stop the agent from re-enabling tools an admin disabled (#6357)
+0133de6f feat(security): apply audited PR #6738 remediations and test hardening
+106b1e7c Verify saved action names and steps cannot inject HTML
+4d0610a1 fix(email): guard user-supplied IMAP/SMTP hosts against SSRF (#6355)
+be9f575b fix(security): block read-only cookbook tools for non-admin owners (#6353)

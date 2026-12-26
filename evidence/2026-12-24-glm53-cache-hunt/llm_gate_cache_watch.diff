@@ -1,5 +1,5 @@
 --- /tmp/llm_gate.pre-cache.py	2026-12-24 06:30:48.245263978 +0000
-+++ files/llm_gate.py	2026-12-24 06:31:01.925766169 +0000
++++ files/llm_gate.py	2026-12-24 07:19:02.486429626 +0000
 @@ -14,7 +14,16 @@
  Auto-sleep:  after IDLE minutes without requests (and none open - streams count until they end) the gate puts vLLM
               to sleep (LEVEL 1 or 2). A request that arrives while asleep wakes it first (level 2 also reloads the
@@ -43,10 +43,13 @@
  
  
  async def upstream(method, path, body=b"", timeout=900):
-@@ -110,6 +125,91 @@
+@@ -110,6 +125,106 @@
          return True
  
  
++PROBE_WORDS = 6
++
++
 +def _probe_body(salt=None):
 +    """The latest chat request cut to its leading system messages + first user message: that is the long shared
 +    prefix (system prompt, tool schemas) the prompt cache serves to every request, and it keeps the probe short."""
@@ -71,8 +74,11 @@
 +        raise RuntimeError(f"probe HTTP {st}")
 +    m = json.loads(body)["choices"][0]["message"]
 +    calls = [c["function"]["name"] for c in m.get("tool_calls") or []]
-+    return "|".join([(m.get("reasoning_content") or m.get("reasoning") or "").strip(), (m.get("content") or "").strip()]
-+                    + calls)
++    # Coarse signature: the first words + tool names. A corrupted cache changes the answer from the first words on;
++    # a healthy cache hit on a hybrid (recurrent-state) model may differ numerically a few tokens later, which must
++    # not count as corruption.
++    words = " ".join([m.get("reasoning_content") or m.get("reasoning") or "", m.get("content") or ""]).split()
++    return " ".join(words[:PROBE_WORDS]) + "|" + ",".join(calls)
 +
 +
 +async def _cache_ok():
@@ -99,12 +105,21 @@
 +        return "healthy"
 +    S["cache_mismatches"] += 1
 +    log("prompt cache gives different answers than a cache-bypassed request: repairing")
-+    st, _ = await upstream("POST", "/reset_prefix_cache")
-+    if st == 200 and await _cache_ok():
-+        S["cache_repairs"].append({"at": S["last_check"], "fix": "reset_prefix_cache"})
-+        log("repaired by reset_prefix_cache")
-+        save_state()
-+        return "repaired: reset_prefix_cache"
++    # vLLM refuses the reset while any request holds blocks but still answers 200 (measured 12-24): reset only when
++    # no chat request is running, and verify; a few tries before the heavier sleep/wake.
++    for _ in range(3):
++        for _ in range(240):
++            if S["busy"] == 0:
++                break
++            await asyncio.sleep(0.5)
++        st, _ = await upstream("POST", "/reset_prefix_cache")
++        if st == 200 and await _cache_ok():
++            S["cache_repairs"].append({"at": S["last_check"], "fix": "reset_prefix_cache"})
++            log("repaired by reset_prefix_cache")
++            save_state()
++            return "repaired: reset_prefix_cache"
++        if st != 200:
++            break
 +    if await do_sleep() and await do_wake() and await _cache_ok():
 +        S["cache_repairs"].append({"at": S["last_check"], "fix": "sleep+wake"})
 +        log("repaired by sleep + wake")
@@ -135,7 +150,7 @@
  async def read_head(reader):
      head = await reader.readuntil(b"\r\n\r\n")
      if len(head) > MAX_HEAD:
-@@ -181,6 +281,14 @@
+@@ -181,6 +296,14 @@
      keep = [ln for ln in lines if not ln.lower().startswith((b"connection:", b"keep-alive:", b"upgrade:",
                                                               b"proxy-connection:", b"te:", b"expect:"))]
      head = b"\r\n".join([head.split(b"\r\n", 1)[0]] + keep + [b"Connection: close", b"", b""])
@@ -150,7 +165,7 @@
      S["busy"] += 1
      S["last"] = time.monotonic()
      try:
-@@ -222,6 +330,12 @@
+@@ -222,6 +345,12 @@
          elif (method, path) == ("POST", "/wake"):
              ok = await do_wake()
              reply(writer, 200 if ok else 503, public_state() if ok else {"error": "wake failed"})
@@ -163,7 +178,7 @@
          elif (method, path) == ("POST", "/idle"):
              mm = re.fullmatch(r"minutes=(\d{1,4})", query)
              if not mm:
-@@ -263,7 +377,7 @@
+@@ -263,7 +392,7 @@
      log(f"public {PUBLIC}, control {CONTROL}, upstream {UP_HOST}:{UP_PORT}, auto-sleep "
          f"{S['idle_min'] or 'off'} min, level {LEVEL}")
      async with pub, ctl:

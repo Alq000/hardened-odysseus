@@ -1,0 +1,53 @@
+26c26,30
+<      LLM_GATE_CACHE_CHECK_MIN (0 = off, default 0).
+---
+>      LLM_GATE_CACHE_CHECK_MIN (0 = off, default 0), LLM_GATE_SLEEP_MIN_FREE_MIB (default 2048),
+>      LLM_GATE_GPU_MEM_CMD (default: nvidia-smi used-memory query; "" = don't verify).
+> Sleep is verified: vLLM started without --enable-sleep-mode answers /sleep with 200 and frees nothing (measured on
+> glm53 as titan starts it; qwen4's launcher lacks the flag too). If GPU memory doesn't drop by at least SLEEP_MIN_FREE_MIB, the gate wakes it
+> again, says so in /state (sleep_broken) and the log, and turns auto-sleep off instead of pretending to free the GPUs.
+31a36
+> import shlex
+39a45,47
+> MIN_FREE_MIB = float(os.environ.get("LLM_GATE_SLEEP_MIN_FREE_MIB") or 2048)
+> GPU_MEM_CMD = os.environ.get("LLM_GATE_GPU_MEM_CMD",
+>                              "nvidia-smi --query-gpu=memory.used --format=csv,noheader,nounits")
+55c63
+<      "client_gone": 0}
+---
+>      "client_gone": 0, "sleep_broken": None}
+79c87
+<             "client_gone": S["client_gone"]}
+---
+>             "client_gone": S["client_gone"], "sleep_broken": S["sleep_broken"]}
+96a105,118
+> async def gpu_used_mib():
+>     """Total GPU memory in use (MiB), or None when it can't be read (no nvidia-smi, odd output)."""
+>     if not GPU_MEM_CMD:
+>         return None
+>     try:
+>         p = await asyncio.create_subprocess_exec(*shlex.split(GPU_MEM_CMD), stdout=asyncio.subprocess.PIPE,
+>                                                  stderr=asyncio.subprocess.DEVNULL)
+>         out, _ = await asyncio.wait_for(p.communicate(), 10)
+>         vals = [float(x) for x in out.decode().split()]
+>         return sum(vals) if p.returncode == 0 and vals else None
+>     except Exception:  # noqa: BLE001 - unverifiable, not fatal
+>         return None
+> 
+> 
+100a123,125
+>         if S["sleep_broken"]:
+>             return False
+>         before = await gpu_used_mib()
+103a129,139
+>             return False
+>         after = await gpu_used_mib() if before is not None else None
+>         if before is None or after is None:
+>             log("sleep: GPU memory can't be read, not verified")
+>         elif before - after < MIN_FREE_MIB:
+>             S["sleep_broken"] = (f"sleep freed {before - after:.0f} MiB (need {MIN_FREE_MIB:.0f}): is the server "
+>                                  f"started with --enable-sleep-mode? auto-sleep is off")
+>             S["idle_min"] = 0
+>             await upstream("POST", "/wake_up")
+>             log(S["sleep_broken"])
+>             save_state()

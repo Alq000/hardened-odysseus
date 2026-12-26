@@ -81,7 +81,14 @@ _last_tier = {}
 
 
 def enabled():
-    return os.environ.get("TITAN_ADAPTIVE_THINKING", "").strip() == "1"
+    """On with env TITAN_ADAPTIVE_THINKING=1 or the setting titan_adaptive_thinking (Settings JSON)."""
+    if os.environ.get("TITAN_ADAPTIVE_THINKING", "").strip() == "1":
+        return True
+    try:
+        from src.settings import get_setting
+        return str(get_setting("titan_adaptive_thinking", False)).strip().lower() in ("1", "true", "on")
+    except Exception:  # noqa: BLE001
+        return False
 
 
 def budget_none():

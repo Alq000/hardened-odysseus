@@ -1,0 +1,4 @@
+budget=None: completion_tokens=366 reasoning_words=123 answer='total time\n\n$$205 - 24 = 181 \\text{ minutes}$$\n\n## Answer\n\nThe train was moving for **181 minutes = 3 hours 1 minute** ✅' 17.9s
+budget=0: completion_tokens=209 reasoning_words=14 answer='utes} = 3 \\text{ hours } 1 \\text{ minute}$$\n\n## Answer\n\nThe train was moving for **3 hours and 1 minute** (181 minutes).' 10.9s
+budget=128: completion_tokens=324 reasoning_words=85 answer='utes} = 3 \\text{ hours } 1 \\text{ minute}$$\n\n## Answer\n\nThe train was moving for **3 hours and 1 minute** (181 minutes).' 15.8s
+budget=512: completion_tokens=358 reasoning_words=119 answer='total time\n\n$$205 - 24 = 181 \\text{ minutes}$$\n\n## Answer\n\nThe train was moving for **181 minutes = 3 hours 1 minute** ✅' 17.0s

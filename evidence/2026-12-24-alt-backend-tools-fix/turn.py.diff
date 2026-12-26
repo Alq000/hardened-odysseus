@@ -1,0 +1,26 @@
+--- /tmp/turn.pre-events.py	2026-12-24 14:12:04.213019121 +0000
++++ src/titan_harness/turn.py	2026-12-24 14:12:19.543495278 +0000
+@@ -180,8 +180,10 @@
+         yield {"text": guarded, "ok": tool_result_is_successful(result), "ask_user": None}
+ 
+     def _result_events(self, block, result, ids):
+-        out = str(result.get("output") or result.get("error") or result.get("response") or result.get("results")
+-                  or result.get("content") or "")
++        out = result.get("output") or result.get("results") or result.get("content") or result.get("response")
++        if not out and "stdout" in result:       # bash/python shape: stdout + stderr
++            out = "\n".join(x for x in (result.get("stdout"), result.get("stderr")) if x)
++        out = str(out or result.get("error") or "")
+         ev = {"tool": block.tool_type, "command": block.content, "output": out[:20000],
+               "exit_code": result.get("exit_code"), **({"ask_user": result["ask_user"]} if "ask_user" in result else {})}
+         for k in ("doc_id", "title", "version", "action", "ui_event"):
+@@ -223,7 +225,9 @@
+ 
+     def metrics(self, **extra):
+         return sse({"type": "metrics", "data": {"response_time": round(time.monotonic() - self.t0, 2),
+-                                                "agent_backend": extra.pop("backend", None), **extra}})
++                                                "agent_backend": extra.pop("backend", None),
++                                                "tool_events": [{k: v for k, v in e.items() if k != "screenshot"}   # saved with the reply
++                                                                for e in self.tool_events], **extra}})
+ 
+ 
+ SYSTEM_PROMPT = """You are a capable assistant working for one user on their own computer. You can use tools.

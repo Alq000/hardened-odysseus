@@ -20,6 +20,7 @@ no capabilities; /w is the job's work folder (the only thing it can write), /fac
   concat LIST.json OUT.mp4                   clips with sound one after another (long videos)
   lastframe VIDEO OUT.png                    the last frame of a clip
   imgsize IMAGE                              prints W H
+  maskbox MASK                               painted part of a mask (red channel > 127): prints W H X0 Y0 X1 Y1, or W H
   whois FACESDIR KNOWNDIR OUT.json           which people of this video match a remembered person's face
 
 Everything is decided by arguments and JSON written by titan's own h3vid.py; video files are decoded by FFmpeg/PyAV
@@ -1357,11 +1358,20 @@ def cmd_imgsize(p):
     print(img.shape[1], img.shape[0])
 
 
+def cmd_maskbox(p):
+    """the bounding box of the painted part, read like the edit graph reads masks (red channel)."""
+    img = cv2.imread(inside(p), cv2.IMREAD_COLOR)
+    if img is None:
+        die(f"cannot read {p}")
+    ys, xs = np.nonzero(img[:, :, 2] > 127)
+    print(img.shape[1], img.shape[0], *((xs.min(), ys.min(), xs.max(), ys.max()) if len(xs) else ()))
+
+
 CMDS = {"selftest": (cmd_selftest, 0, 0), "prep": (cmd_prep, 5, 5), "shots": (cmd_shots, 3, 4),
         "faces": (cmd_faces, 4, 4), "cut": (cmd_cut, 7, 8), "pngs2mov": (cmd_pngs2mov, 4, 4),
         "assign": (cmd_assign, 2, 2), "maskvid": (cmd_maskvid, 2, 2), "refs": (cmd_refs, 1, 1),
         "assemble": (cmd_assemble, 2, 2), "concat": (cmd_concat, 2, 2), "lastframe": (cmd_lastframe, 2, 2),
-        "imgsize": (cmd_imgsize, 1, 1), "debugsheet": (cmd_debugsheet, 2, 2),
+        "imgsize": (cmd_imgsize, 1, 1), "maskbox": (cmd_maskbox, 1, 1), "debugsheet": (cmd_debugsheet, 2, 2),
         "whois": (cmd_whois, 3, 3), "frame": (cmd_frame, 6, 6), "refcomposite": (cmd_refcomposite, 1, 1),
         "nearmask": (cmd_nearmask, 1, 1), "composite": (cmd_composite, 1, 1), "probe": (cmd_probe, 1, 1),
         "keepvid": (cmd_keepvid, 1, 1),

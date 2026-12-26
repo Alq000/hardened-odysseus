@@ -1,16 +1,40 @@
-# Modified Odysseus (titan)
+# Hardened Odysseus
 
-A self-hosted, locked-down setup of [Odysseus](https://github.com/odysseus-dev/odysseus), an agentic chat app.
-It runs on one workstation ("titan": EPYC, 2× RTX 3090, Arch Linux, rootless Podman). On top of upstream it adds:
+A self-hosted, locked-down setup of [Odysseus](https://github.com/odysseus-dev/odysseus), an agentic chat app,
+running entirely on local models on one workstation ("titan": EPYC, 2× RTX 3090, Arch Linux, rootless Podman).
+The model can browse, write and run code, read mail and render images, but every action that leaves a trace
+goes through sandboxes and an approval gate, and every change is tested and measured before it is installed.
 
+## Highlights
+- **Measured, not guessed.** An evaluation set of 46 agent tasks (browsing, research, workspace, hard, safety traps,
+  image pipeline) × 2 repeats, with paired bootstrap confidence intervals, resumable runs and a prefix-cache canary.
+  Baselines: Qwen4-35B-A3B 94.6%, GLM-5.3-Flash 88.0% (93.1% excluding sandbox/harness artifacts).
+- **Agent-loop race:** Odysseus's own loop vs a thin minimal loop vs Pydantic AI vs the OpenAI Agents SDK, all
+  behind the same tools, gate and sandbox. The thin loop was best on both models: on GLM-5.3-Flash 93.5% vs 87.0%
+  success, 80 s vs 112 s per task and −25% prompt tokens; on Qwen4 96.7% vs 92.4%, −20% time, −19% tokens.
+  The race also caught a harness bug (a fixed 4,096-token output cap) that was costing the alternative loops tasks.
+- **Defence in depth:** a hardened Chromium container that can only reach the public internet; one network-less
+  container per chat for the agent's code; an approval gate for clicks, typing and outgoing mail; model-written
+  HTML runs in a sandboxed iframe with no same-origin and no network; the model servers' admin endpoints are
+  reachable only by the launcher; the web front end answers only to its own host names; phone access only over
+  WireGuard.
+- **53 small, anchored patches** to a pinned upstream commit: each finds an exact anchor, carries a marker, is
+  idempotent and fails loudly if upstream moved.
+- **A regression suite gates every install** (shellcheck, launcher golden files against fake podman/nginx, podman
+  rule checks, a scripted fake model server, ~150 tests): `cc promote` refuses to install if it fails.
+- **A sandboxed developer loop:** changes are made by an AI coding agent (Claude Code) in its own sandbox with a
+  *dev* copy of the whole stack, then reviewed and promoted by hand. Every change ships with an `evidence/` folder:
+  what changed, the exact commands and their real output, screenshots.
+
+## What it adds to Odysseus
 - **an agent browser** the model can drive (`br_*` tools): its own hardened Chromium container that can only
   reach the public internet. A live preview of it is shown inside the chat.
 - **an approval gate**: clicks, typing, key presses and outgoing mail wait for your OK on a card
   (once / always in this chat / deny).
 - **a sandboxed workspace per chat** (`ws_*` tools): one network-less container per chat for the agent's code.
-- **an agent mailbox**, an image/video pipeline (ComfyUI-based `h3img`), local model launchers, and an overlay
-  for the Odysseus page (effort control on the message bar, live model speed bar, the browser preview, the gate cards).
-- **51 small, anchored patches to Odysseus itself**, applied to a pinned upstream commit before every image build.
+- **an agent mailbox**, an image/video pipeline (ComfyUI-based `h3img`, including masked "Paint & edit"), local
+  model launchers, a status export for status bars, and an overlay for the Odysseus page (effort control on the
+  message bar, live model speed bar, the browser preview, the gate cards).
 - **`cc`**: a sandbox for Claude Code with its own *dev* Odysseus (same containers, empty data) where changes are
   made and tested before being reviewed and promoted onto the real instance.
 
@@ -61,7 +85,10 @@ round of a turn (document rules used to drop out of 14 of 152 follow-up calls) �
 environment-variable reference · 50. `titan_agent_backend` setting: optional alternative agent loops (a thin
 OpenAI-compatible loop, OpenAI Agents SDK, Pydantic AI) behind the same tools, approval gate and untrusted-output
 guards, for a measured comparison; default stays Odysseus's own loop · 51. skill extraction on local models: low
-reasoning effort and a longer timeout (the 30 s limit abandoned every extraction on a slow local model).
+reasoning effort and a longer timeout (the 30 s limit abandoned every extraction on a slow local model) ·
+52. the `app_api` tool refuses vault, export/import and mutating MCP routes, and normalises the path first (backport
+of an upstream fix on its dev branch; `../` and percent-encoding no longer slip past the blocklist) · 53. adaptive
+thinking (patch 41) can be switched on from Odysseus's settings instead of an environment variable.
 
 ## Change log (work done in the dev sandbox)
 
@@ -124,8 +151,49 @@ has been done).
   cache reset, then sleep/wake, and if still bad refuses chat requests with a "restart the model" error instead of
   serving wrong answers. Off by default (`LLM_GATE_CACHE_CHECK_MIN`). (`glm53-cache-hunt`)
 - **Alternative agent loops for a measured race** (patch 50), all behind the same gate. (`harness-backends`)
+- **Client hang-ups now stop the model** (`llm_gate.py`, eval proxy): when a client disconnected mid-answer, the
+  gate kept the upstream request running, so a single-sequence server spent minutes on answers nobody would read
+  and the next requests timed out one after another. The gate now cancels the upstream request when the client goes
+  away; tests fail on the old gate and pass on the new one. (`client-hangup-abort`)
+- **Prefix-cache watch made robust**: a reset rejected while a request is running is retried once the server is idle
+  (vLLM answers HTTP 200 even when it rejects it), and the probe compares a coarse signature so normal sampling
+  wobble isn't flagged. The evaluation harness repairs the cache itself and re-runs the affected tasks.
+- **Preview poll storm fixed** (`bar.js`): the inline preview could fire about 300 requests per second after a
+  reload; it is now rate-limited to 5 per second. (`preview-poll-storm`)
+- **Files drawer**: inline SVG icons instead of emoji. (`workspace-files`)
+- **Alternative agent loops: tools were denied** (patch 50): the alternative loops skipped the function that binds
+  the server request authority, so every tool call was denied (fail-closed) and tool results weren't saved with
+  the reply. Both fixed and covered by regression tests (5 of 8 fail on the old code); a smoke run went from 3/30 to
+  30/30. (`alt-backend-tools-fix`)
+- **Baselines (46 tasks x 2)**: Qwen4-35B-A3B 94.6% raw / 96.7% adjusted, GLM-5.3-Flash 88.0% / 93.1% (adjusted
+  = excluding failures caused by the dev sandbox or the harness). (`phase1-report`)
 - Python halves of patches 32–51 are applied to the dev instance after a running benchmark finishes; their
-  browser checks and screenshots follow then. The `odysseus/` snapshot here is upstream + all 51 patches.
+  browser checks and screenshots follow then. 
+
+### 2026-12-25: agent-loop race, install gate, hardening
+- **Agent-loop race finished on both models** (46 tasks × 2 per loop, paired CIs). GLM-5.3-Flash: thin loop 93.5%,
+  Odysseus's loop 87.0%, Pydantic AI 90.2%; thin also 80 vs 112 s per task and 33K vs 44K prompt tokens. Excluding
+  four tasks scored unfairly (two dev-sandbox artifacts against Odysseus's loop, two harness artifacts against the
+  others): thin +6.0 points (CI 0.0..11.9) and −7.3K prompt tokens (significant); Pydantic AI +26K tokens. Pydantic AI
+  is dropped; a confirmatory thin-vs-Odysseus run comes before switching the default. (`phase2-race`)
+- **Harness fix found by the race:** the alternative loops sent a fixed `max_tokens=4096`, so a thinking model could
+  spend the whole budget thinking and never answer. Now no cap unless the user sets one; a test fails before and
+  passes after.
+- **Regression suite + install gate:** `bash tests/run` (bash -n, shellcheck, compile, pytest; launchers checked
+  against fake podman/nginx with golden files and podman-rule checks). `cc promote` runs it and refuses to install
+  on failure. (`regression-suite`)
+- **Front end answers only to its own host names** (launcher nginx: unknown `Host` → 421), so a web page can't use
+  DNS rebinding to read the gate or the browser state. Tests fail on the old launcher and pass on the new one.
+- **`app_api` path hardening** (patch 52, backport of an upstream dev-branch fix): 21 new tests (18 fail without the
+  patch); an end-to-end check with a scripted model showed the other layers already blocked all 8 attempts, so this
+  is defence in depth. (`odysseus-update-check`)
+- **Odysseus update check:** upstream `main` has not moved since our base, so updating is a no-op; upstream `dev` is
+  641 commits ahead and would break 35 of the 51 patches it was checked with. New `tests/update_check.py` lists every patch that no
+  longer applies to a given tree. (`odysseus-update-check`)
+- **Scripted fake model server** (`tests/fake_openai.py`): an OpenAI-compatible server that streams scripted
+  replies and tool calls, so features can be tested end to end without a GPU.
+- **Mistral 5 Flash feasibility** (research only): not a replacement on the current RAM; a measured trial would need
+  512 GB. (`mistral5-flash-feasibility`)
 
 ## Known problems
 - **The preview can't tell chats apart.** The browser's preview socket reports the tab shown last, not which
@@ -139,20 +207,21 @@ has been done).
 - **Mid-turn system notes are merged into the top system prompt**, which also invalidates the prompt cache for
   the rest of the prompt (about 12% of agent calls in the evaluation). Patch 42 fixes it behind a switch; not yet
   measured on the evaluation set.
-- **vLLM prefix cache can go bad** on a long-running server (seen twice with GLM-5.3-Flash: cached requests got
-  wrong answers, cache-bypassed ones were right). The cause is not known; `/reset_prefix_cache` needs vLLM's dev
-  endpoints, which stay off, so the fix is a restart. The harness canary detects it; `llm_gate.py` can watch for it.
-  Cause hunt in progress (`glm53-cache-hunt`).
+- **vLLM prefix cache can go bad** on a fresh GLM-5.3-Flash server after about 70-100 agent requests (5 of 5
+  reproductions; cached requests get wrong answers, cache-bypassed ones are right). An idle `/reset_prefix_cache`
+  repairs it (4 of 4), and it stayed clean for hours afterwards. The cause hunt was time-boxed without pinning it
+  (not the mamba cache mode; no matching upstream issue). Mitigation: `llm_gate.py` watches and resets (needs
+  vLLM's dev endpoints, reachable only by the launcher), and the evaluation harness self-heals. (`glm53-cache-hunt`)
 
 ## Future work
-- Race the agent loops of patch 50 on the evaluation set (paired, with confidence intervals) and keep the best.
-- A/B patches 41 and 42 on the evaluation set (score, tokens, time) before turning them on.
+- Confirmatory GLM-5.3-Flash run of the thin loop vs Odysseus's loop (with the output-cap fix), then switch the default.
+- Finish the thinking-effort A/B on GLM-5.3-Flash (high vs max vs adaptive; the high arm is 86/92 done).
+- A/B patch 42 (in-place harness notes) on the evaluation set before turning it on.
 - Slimmer tool schemas (they are ~2/3 of each agent prompt) and a stable per-chat tool set.
 - `br_server` `/state`: include the active tab's chat id, so the card only shows its own chat's frames.
 - Browser checks of Paint & edit and the Files drawer; a real masked render on the GPUs (pixel diff outside the
   mask must be zero).
 - Test the inline preview with the real local models and together with the approval cards (`br_click` / `br_type`).
-- Choose a license for `titan-browser/` (see below).
 
 ## Not included in this repository
 Some local components are not published: the GLM-5.3 vLLM launcher (`glm53`) and a dev-sandbox helper. The
@@ -162,4 +231,4 @@ mailbox settings, browser profiles, tokens) is never part of the tree.
 ## Licenses
 - `odysseus/` is Odysseus, **GNU AGPL-3.0** (see `odysseus/LICENSE`), modified as described above
   (`titan-browser/files/odysseus-patches.py`, `odysseus/src/titan_instructions.py`).
-- `titan-browser/`: no license chosen yet (all rights reserved until one is added).
+- `titan-browser/`: **GNU AGPL-3.0** as well (see `titan-browser/LICENSE`).

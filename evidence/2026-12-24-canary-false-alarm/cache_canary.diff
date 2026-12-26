@@ -1,0 +1,59 @@
+--- /tmp/cache_canary.pre-overlap.py	2026-12-24 15:09:03.836005080 +0000
++++ evals/harness/cache_canary.py	2026-12-24 15:09:14.678403272 +0000
+@@ -10,7 +10,7 @@
+ usage: cache_canary.py PROXY_JSON [--url http://gpu:8000/v1] [-n 3] [--expect-tool NAME]
+ exit 0 = healthy, 1 = suspect (bypassed answers mostly right, cached mostly wrong).
+ """
+-import argparse, json, os, sys, uuid, urllib.request
++import argparse, json, os, re, sys, uuid, urllib.request
+ from collections import Counter
+ 
+ 
+@@ -30,7 +30,28 @@
+     calls = m.get("tool_calls") or []
+     if calls:
+         return "tool:" + calls[0]["function"]["name"].split("__")[-1]   # drop MCP prefix mcp__<id>__
+-    return "text:" + " ".join((m.get("content") or "").split()[:8])
++    return "text:" + " ".join((m.get("content") or "").split())
++
++
++MIN_OVERLAP = 0.25   # word-set Jaccard: paraphrases of one answer share most content words; corruption shares ~none
++
++
++def _words(sig):
++    return set(re.findall(r"[a-z0-9]+(?:[-.][a-z0-9]+)*", sig[5:].lower()))
++
++
++def same_answer(a, b):
++    """Same kind of answer: the same tool, or texts with real word overlap (sampling noise changes wording even at
++    temperature 0 on multi-GPU servers; corruption answered a different question, e.g. 'your message came through
++    empty' instead of a tool call)."""
++    if a.startswith("tool:") or b.startswith("tool:"):
++        return a == b
++    wa, wb = _words(a), _words(b)
++    return bool(wa and wb) and len(wa & wb) / len(wa | wb) >= MIN_OVERLAP
++
++
++def _short(sig):
++    return " ".join(sig.split()[:8])
+ 
+ 
+ def check(url, req, n=3, expect_tool=None):
+@@ -38,10 +59,13 @@
+     (expect_tool, else the bypassed majority)."""
+     cached = [call(url, req) for _ in range(n)]
+     salted = [call(url, req, uuid.uuid4().hex) for _ in range(n)]
+-    expect = ("tool:" + expect_tool) if expect_tool else Counter(salted).most_common(1)[0][0]
+-    ok_c = sum(x == expect for x in cached)
+-    ok_s = sum(x == expect for x in salted)
+-    info = {"expect": expect, "cached": cached, "salted": salted,
++    if expect_tool:
++        refs = ["tool:" + expect_tool]
++    else:   # the bypassed answers that agree with most other bypassed answers
++        refs = [x for x in salted if sum(same_answer(x, y) for y in salted) > n // 2] or salted[:1]
++    ok_c = sum(any(same_answer(x, r) for r in refs) for x in cached)
++    ok_s = sum(any(same_answer(x, r) for r in refs) for x in salted)
++    info = {"expect": _short(refs[0]), "cached": [_short(x) for x in cached], "salted": [_short(x) for x in salted],
+             "cached_ok": f"{ok_c}/{n}", "salted_ok": f"{ok_s}/{n}"}
+     # suspect only when the cache-bypassed side mostly agrees and the cached side mostly doesn't
+     # (corruption looked like cached 0/3 vs bypassed 3/3); a single nondeterministic wobble is not a stop

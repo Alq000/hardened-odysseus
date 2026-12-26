@@ -81,7 +81,7 @@ def main():
                     f.write(json.dumps({"at": time.time(), "i": i, **res}) + "\n")
 
     seg0 = time.time(); base = st["elapsed"]
-    threads = [threading.Thread(target=worker, daemon=True) for _ in range(a.concurrency)]
+    threads = [threading.Thread(target=worker, daemon=True) for _ in range(a.concurrency)]  # noqa
     for t in threads:
         t.start()
     verdict = "no corruption within the time limit"
@@ -101,11 +101,14 @@ def main():
                   f"(cached {info['cached_ok']}, bypassed {info['salted_ok']})", flush=True)
             if not ok:
                 verdict = f"CORRUPTED after {rec['min']} min / {st['sent']} requests"
-                stop.set(); time.sleep(5)
+                stop.set()
+                for t in threads:                        # vLLM refuses a reset while blocks are in use - but still
+                    t.join(timeout=900)                  # answers 200 - so wait until the load is really idle
+                time.sleep(5)
                 try:                                     # does dropping the prefix cache fix it? (dev mode only)
                     rr = urllib.request.urlopen(urllib.request.Request(URL.rsplit("/v1", 1)[0] + "/reset_prefix_cache",
                                                                        b"", method="POST"), timeout=60)
-                    reset = f"reset_prefix_cache HTTP {rr.status}"
+                    reset = f"reset_prefix_cache (idle) HTTP {rr.status}"
                 except Exception as e:
                     reset = f"reset_prefix_cache failed: {e}"
                 ok2, info2 = cache_canary.check(URL, canary, n=3, expect_tool="br_open")

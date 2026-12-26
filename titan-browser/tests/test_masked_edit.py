@@ -181,3 +181,51 @@ def test_inbox_never_writes_through_a_symlinked_uploads_folder(ws, monkeypatch):
     m.take_uploads()
     assert list(outside.iterdir()) == []
     assert not list((tmp / "inbox").iterdir())
+
+
+# ---- crop around the mask (real render 12-24: a whole-picture edit put the balloon half outside the mask)
+def test_crop_box_is_centred_on_the_mask_and_inside_the_picture():
+    c = load("h3img_client_mask", "h3img_client.py")
+    for bbox in [(560, 120, 900, 420), (10, 10, 60, 60), (900, 900, 1000, 1000), (0, 400, 300, 600)]:
+        x, y, w, h = c.mask_box(bbox, 1024, 1024, 1024, 1024)
+        assert 0 <= x and 0 <= y and x + w <= 1024 and y + h <= 1024
+        assert x <= bbox[0] and y <= bbox[1] and x + w >= bbox[2] + 1 and y + h >= bbox[3] + 1   # mask fully inside
+        assert abs((x + w / 2) - (bbox[0] + bbox[2] + 1) / 2) <= 8                             # centred (8 px grid)
+        assert abs((y + h / 2) - (bbox[1] + bbox[3] + 1) / 2) <= 8
+    assert c.mask_box((280, 210, 559, 419), 640, 480, 1280, 960)[2:] == (c.mask_box((560, 420, 1119, 839), 1280, 960, 1280, 960)[2:])
+    assert c.mask_box((0, 0, 1023, 1023), 1024, 1024, 1024, 1024) is None      # most of the picture: whole edit
+    assert c.mask_box(None, 1024, 1024, 1024, 1024) is None
+
+
+def test_box_graph_edits_the_crop_and_pastes_it_back_at_its_place():
+    c, g = graph(box=(512, 72, 432, 392))
+    assert g["40"] == {"class_type": "ImageCrop",
+                       "inputs": {"image": ["30", 0], "width": 432, "height": 392, "x": 512, "y": 72}}
+    assert g["8"]["inputs"]["images.image_1"] == ["40", 0]
+    assert g["8"]["inputs"]["prompt"] == "stormy sky" + c.CROP_HINT
+    assert (g["24"]["inputs"]["width"], g["24"]["inputs"]["height"]) == (432, 392)
+    assert g["41"]["inputs"] == {"mask": ["36", 0], "x": 512, "y": 72, "width": 432, "height": 392}
+    comp = g["37"]["inputs"]
+    assert comp["destination"] == ["30", 0] and comp["source"] == ["24", 0] and comp["mask"] == ["41", 0]
+    assert (comp["x"], comp["y"]) == (512, 72)
+    for nid, node in g.items():                                  # every link resolves
+        for v in node["inputs"].values():
+            if isinstance(v, list) and len(v) == 2 and isinstance(v[0], str):
+                assert v[0] in g, (nid, v)
+
+
+def test_maskbox_reads_the_red_paint_like_the_graph(tmp_path, monkeypatch, capsys):
+    cv2 = pytest.importorskip("cv2")
+    np = pytest.importorskip("numpy")
+    pytest.importorskip("av")
+    t = load("h3vid_tool_mask", "h3vid_tool.py")
+    monkeypatch.setattr(t, "inside", lambda p: p)                 # the tool only reads under /w in its container
+    img = np.zeros((300, 400, 3), np.uint8)
+    img[50:120, 200:351] = (0, 0, 255)                            # BGR red = painted (grey value 76: not > 127)
+    img[200:260, 10:40] = (255, 255, 255)                         # white counts too (red channel 255)
+    cv2.imwrite(str(tmp_path / "m.png"), img)
+    t.cmd_maskbox(str(tmp_path / "m.png"))
+    assert capsys.readouterr().out.split() == ["400", "300", "10", "50", "350", "259"]
+    cv2.imwrite(str(tmp_path / "e.png"), np.zeros((30, 40, 3), np.uint8))
+    t.cmd_maskbox(str(tmp_path / "e.png"))
+    assert capsys.readouterr().out.split() == ["40", "30"]          # nothing painted

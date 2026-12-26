@@ -1,0 +1,217 @@
+  core/middleware.py: patched
+  src/tool_execution.py: patched
+  src/chatgpt_subscription.py: patched
+  src/chat_helpers.py: patched
+  src/turn_contract.py: patched
+  src/turn_contract.py: patched
+  src/agent_runtime/remote_resources.py: patched
+  src/agent_runtime/remote_resources.py: patched
+  routes/chat_helpers.py: patched
+  static/js/chat.js: patched
+  static/js/chat.js: patched
+  static/js/chat.js: patched
+  routes/chat_routes.py: patched (1 places)
+  routes/chat_routes.py: patched (2 places)
+  src/titan_instructions.py: written
+  src/request_models.py: patched
+  routes/memory/memory_routes.py: patched
+  routes/memory/memory_routes.py: patched
+  routes/memory/memory_routes.py: patched
+  routes/memory/memory_routes.py: patched
+  routes/memory/memory_routes.py: patched
+  routes/memory/memory_routes.py: patched
+  src/chat_processor.py: patched
+  static/js/memory.js: patched
+  static/js/memory.js: patched
+  static/js/memory.js: patched
+  static/js/memory.js: patched
+  static/js/memory.js: patched
+  static/js/memory.js: patched
+  static/css/04-memory.css: patched
+  src/tool_execution.py: patched
+  src/tool_capabilities.py: patched
+  src/tool_policy.py: patched
+  src/tool_policy.py: patched
+  src/builtin_mcp.py: patched
+  src/outbound_fetch.py: patched
+  src/outbound_fetch.py: patched
+  src/agent_tools/web_tools.py: patched
+  src/tool_schemas.py: patched
+  routes/memory/memory_routes.py: patched
+  routes/memory/memory_routes.py: patched
+  src/chat_processor.py: patched
+  src/chat_processor.py: patched
+  src/tool_capabilities.py: patched
+  src/agent_runtime/authority.py: patched
+  src/tool_capabilities.py: patched
+  src/tool_execution.py: patched
+  src/tool_execution.py: patched
+  src/background_tool_jobs.py: patched
+  src/background_tool_jobs.py: patched
+  src/background_tool_jobs.py: patched
+  src/background_tool_jobs.py: patched
+  static/js/chatRenderer.js: patched
+  static/js/chatRenderer.js: patched
+  src/tool_capabilities.py: patched
+  src/tool_execution.py: patched
+  src/document_processor.py: patched
+  src/document_processor.py: patched
+  src/chatgpt_subscription.py: patched
+  src/chat_helpers.py: patched
+  src/model_profiles.py: patched
+  src/llm_core.py: patched
+  routes/email/email_helpers.py: patched
+  routes/email/email_helpers.py: patched
+  routes/email/email_helpers.py: patched
+  routes/email/email_helpers.py: patched
+  routes/email/email_routes.py: patched
+  routes/email/email_routes.py: patched
+  routes/email/email_routes.py: patched
+  routes/email/email_routes.py: patched
+  routes/email/email_routes.py: patched
+  routes/email/email_routes.py: patched
+  routes/email/email_routes.py: patched
+  static/js/settings/oauthReturn.js: patched
+  static/js/settings/oauthReturn.js: patched
+  tests/test_email_microsoft_oauth.py: written
+  static/js/theme.js: patched
+  static/js/theme.js: patched
+  static/js/theme.js: patched
+  static/js/theme.js: patched (7 places)
+  static/js/theme.js: patched (5 places)
+  static/js/theme.js: patched
+  static/js/theme.js: patched
+  static/js/chatRenderer.js: patched
+  static/js/chatRenderer.js: patched
+  static/js/chatRenderer.js: patched
+  static/js/chat.js: patched
+  src/titan_show.py: written
+  tests/test_titan_show.py: written
+  static/js/chat.js: patched
+  static/titan-artifact.html: written
+  core/middleware.py: patched
+  core/middleware.py: patched
+  src/titan_status.py: written
+  tests/test_titan_status.py: written
+  src/agent_runtime/identity.py: patched
+  src/tool_capabilities.py: patched
+  routes/email/email_routes.py: patched
+  tests/test_titan_gmail_starttls.py: written
+  src/titan_timing.py: written
+  tests/test_titan_timing_live.py: written
+  tests/test_titan_timing.py: written
+  routes/chat_routes.py: patched
+  routes/chat_routes.py: patched
+  static/js/chatRenderer.js: patched
+  static/js/chatRenderer.js: patched
+  src/agent_runtime/completion.py: patched
+  static/js/chatRenderer.js: patched
+  src/titan_thinking.py: written
+  tests/test_titan_thinking.py: written
+  routes/chat_routes.py: patched
+  routes/chat_routes.py: patched
+  src/titan_messages.py: written
+  tests/test_titan_messages.py: written
+  src/titan_vision.py: written
+  tests/test_titan_vision.py: written
+  src/llm_core.py: patched
+  src/llm_core.py: patched (2 places)
+  src/document_processor.py: patched
+  src/document_processor.py: patched
+  src/chat_handler.py: patched
+  tests/test_titan_external_notice.py: written
+  routes/titan_workspace_routes.py: written
+  tests/test_titan_workspace_routes.py: written
+  app.py: patched
+  scripts/generate_env_reference.py: patched
+  src/titan_harness/__init__.py: written
+  src/titan_harness/turn.py: written
+  tests/test_titan_harness_authority.py: written
+  src/titan_harness/thin.py: written
+  src/titan_harness/oai_agents.py: written
+  src/titan_harness/pyd_ai.py: written
+  tests/test_titan_harness.py: written
+  src/settings.py: patched
+  requirements.txt: patched
+  services/memory/skill_extractor.py: patched
+  services/memory/skill_extractor.py: patched
+  tests/test_titan_skill_extract_limits.py: written
+odysseus-patches: all applied
+FAIL patch    4  (odysseus-patches.py:255)  src/llm_core.py: expected the anchor once, found it 0 times - upstream changed, the patch needs updating
+FAIL patch    6  (odysseus-patches.py:273)  src/agent_loop.py: per-turn context block moved upstream - patch 6 needs updating
+FAIL patch    7  (odysseus-patches.py:303)  src/agent_loop.py: expected the anchor once, found it 0 times - upstream changed, the patch needs updating
+FAIL patch    8  (odysseus-patches.py:336)  src/agent_runtime/authority.py: expected the anchor once, found it 0 times - upstream changed, the patch needs updating
+FAIL patch    8  (odysseus-patches.py:363)  src/agent_runtime/remote_resources.py: expected the anchor once, found it 0 times - upstream changed, the patch needs updating
+FAIL patch    9  (odysseus-patches.py:369)  routes/chat_helpers.py: expected the anchor once, found it 0 times - upstream changed, the patch needs updating
+FAIL patch    9  (odysseus-patches.py:392)  routes/chat_helpers.py: expected the anchor once, found it 0 times - upstream changed, the patch needs updating
+FAIL patch   12  (odysseus-patches.py:432)  src/agent_loop.py: expected the anchor 2 times, found it 0 times - upstream changed, the patch needs updating
+FAIL patch   13  (odysseus-patches.py:773)  routes/chat_helpers.py: expected the anchor once, found it 0 times - upstream changed, the patch needs updating
+FAIL patch   15  (odysseus-patches.py:833)  src/agent_loop.py: expected the anchor once, found it 0 times - upstream changed, the patch needs updating
+FAIL patch   17  (odysseus-patches.py:897)  src/agent_loop.py: expected the anchor once, found it 0 times - upstream changed, the patch needs updating
+FAIL patch   17  (odysseus-patches.py:914)  src/agent_loop.py: expected the anchor 2 times, found it 0 times - upstream changed, the patch needs updating
+FAIL patch   17  (odysseus-patches.py:918)  src/agent_loop.py: expected the anchor once, found it 0 times - upstream changed, the patch needs updating
+FAIL patch   18  (odysseus-patches.py:923)  src/agent_loop.py: expected the anchor once, found it 0 times - upstream changed, the patch needs updating
+FAIL patch   18  (odysseus-patches.py:970)  src/agent_loop.py: expected the anchor once, found it 0 times - upstream changed, the patch needs updating
+FAIL patch   18  (odysseus-patches.py:979)  src/agent_loop.py: expected the anchor once, found it 0 times - upstream changed, the patch needs updating
+FAIL patch   18  (odysseus-patches.py:984)  src/agent_loop.py: expected the anchor once, found it 0 times - upstream changed, the patch needs updating
+FAIL patch   19  (odysseus-patches.py:990)  src/agent_loop.py: expected the anchor once, found it 0 times - upstream changed, the patch needs updating
+FAIL patch   21  (odysseus-patches.py:1069)  src/agent_evidence.py: expected the anchor once, found it 0 times - upstream changed, the patch needs updating
+FAIL patch   21  (odysseus-patches.py:1092)  src/agent_evidence.py: expected the anchor once, found it 0 times - upstream changed, the patch needs updating
+FAIL patch   21  (odysseus-patches.py:1101)  src/agent_runtime/effect_adapters.py: expected the anchor once, found it 0 times - upstream changed, the patch needs updating
+FAIL patch   22  (odysseus-patches.py:1115)  src/agent_runtime/effect_adapters.py: expected the anchor once, found it 0 times - upstream changed, the patch needs updating
+FAIL patch   23  (odysseus-patches.py:1120)  src/agent_evidence.py: expected the anchor once, found it 0 times - upstream changed, the patch needs updating
+FAIL patch   23  (odysseus-patches.py:1141)  src/agent_evidence.py: expected the anchor once, found it 0 times - upstream changed, the patch needs updating
+FAIL patch   23  (odysseus-patches.py:1146)  src/agent_evidence.py: expected the anchor once, found it 0 times - upstream changed, the patch needs updating
+FAIL patch   25  (odysseus-patches.py:1173)  src/agent_runtime/effect_adapters.py: expected the anchor once, found it 0 times - upstream changed, the patch needs updating
+FAIL patch   27  (odysseus-patches.py:1336)  src/agent_runtime/effect_adapters.py: expected the anchor once, found it 0 times - upstream changed, the patch needs updating
+FAIL patch   28  (odysseus-patches.py:1409)  src/agent_loop.py: expected the anchor once, found it 0 times - upstream changed, the patch needs updating
+FAIL patch   29  (odysseus-patches.py:1425)  src/agent_loop.py: expected the anchor once, found it 0 times - upstream changed, the patch needs updating
+FAIL patch   29  (odysseus-patches.py:1429)  src/agent_loop.py: expected the anchor once, found it 0 times - upstream changed, the patch needs updating
+FAIL patch   29  (odysseus-patches.py:1433)  src/agent_loop.py: expected the anchor once, found it 0 times - upstream changed, the patch needs updating
+FAIL patch   30  (odysseus-patches.py:1459)  routes/email/email_routes.py: expected the anchor once, found it 0 times - upstream changed, the patch needs updating
+FAIL patch   30  (odysseus-patches.py:1495)  static/js/settings.js: expected the anchor once, found it 0 times - upstream changed, the patch needs updating
+FAIL patch   30  (odysseus-patches.py:1499)  static/js/settings.js: expected the anchor once, found it 0 times - upstream changed, the patch needs updating
+FAIL patch   30  (odysseus-patches.py:1503)  static/js/settings.js: expected the anchor once, found it 0 times - upstream changed, the patch needs updating
+FAIL patch   30  (odysseus-patches.py:1507)  static/js/settings.js: expected the anchor once, found it 0 times - upstream changed, the patch needs updating
+FAIL patch   30  (odysseus-patches.py:1511)  static/js/settings.js: expected the anchor once, found it 0 times - upstream changed, the patch needs updating
+FAIL patch   30  (odysseus-patches.py:1515)  static/js/settings.js: expected the anchor once, found it 0 times - upstream changed, the patch needs updating
+FAIL patch   30  (odysseus-patches.py:1519)  static/js/settings.js: expected the anchor once, found it 0 times - upstream changed, the patch needs updating
+FAIL patch   30  (odysseus-patches.py:1523)  static/js/settings.js: expected the anchor once, found it 0 times - upstream changed, the patch needs updating
+FAIL patch   30  (odysseus-patches.py:1527)  static/js/settings.js: expected the anchor once, found it 0 times - upstream changed, the patch needs updating
+FAIL patch   30  (odysseus-patches.py:1531)  static/js/settings.js: expected the anchor once, found it 0 times - upstream changed, the patch needs updating
+FAIL patch   30  (odysseus-patches.py:1535)  static/js/settings.js: expected the anchor once, found it 0 times - upstream changed, the patch needs updating
+FAIL patch   30  (odysseus-patches.py:1539)  static/js/settings.js: expected the anchor once, found it 0 times - upstream changed, the patch needs updating
+FAIL patch   30  (odysseus-patches.py:1543)  static/js/settings.js: expected the anchor once, found it 0 times - upstream changed, the patch needs updating
+FAIL patch   30  (odysseus-patches.py:1547)  static/js/settings.js: expected the anchor once, found it 0 times - upstream changed, the patch needs updating
+FAIL patch   31  (odysseus-patches.py:1619)  static/js/theme.js: expected the anchor 9 times, found it 2 times - upstream changed, the patch needs updating
+FAIL patch   31  (odysseus-patches.py:1630)  static/js/theme.js: expected the anchor once, found it 0 times - upstream changed, the patch needs updating
+FAIL patch   31  (odysseus-patches.py:1631)  static/js/theme.js: expected the anchor once, found it 0 times - upstream changed, the patch needs updating
+FAIL patch   31  (odysseus-patches.py:1632)  static/js/theme.js: expected the anchor once, found it 0 times - upstream changed, the patch needs updating
+FAIL patch   31  (odysseus-patches.py:1633)  static/js/theme.js: expected the anchor once, found it 0 times - upstream changed, the patch needs updating
+FAIL patch   33  (odysseus-patches.py:1652)  src/agent_loop.py: expected the anchor once, found it 0 times - upstream changed, the patch needs updating
+FAIL patch   33  (odysseus-patches.py:1656)  src/agent_loop.py: expected the anchor once, found it 0 times - upstream changed, the patch needs updating
+FAIL patch   34  (odysseus-patches.py:1669)  src/agent_loop.py: expected the anchor once, found it 0 times - upstream changed, the patch needs updating
+FAIL patch   35  (odysseus-patches.py:1694)  static/js/codeRunner.js: expected the anchor once, found it 0 times - upstream changed, the patch needs updating
+FAIL patch   35  (odysseus-patches.py:1698)  static/js/document.js: expected the anchor once, found it 0 times - upstream changed, the patch needs updating
+FAIL patch   35  (odysseus-patches.py:1702)  static/js/document.js: expected the anchor once, found it 0 times - upstream changed, the patch needs updating
+FAIL patch   35  (odysseus-patches.py:1706)  static/js/document.js: expected the anchor once, found it 0 times - upstream changed, the patch needs updating
+FAIL patch   35  (odysseus-patches.py:1710)  static/js/document.js: expected the anchor once, found it 0 times - upstream changed, the patch needs updating
+FAIL patch   35  (odysseus-patches.py:1714)  static/js/document.js: expected the anchor once, found it 0 times - upstream changed, the patch needs updating
+FAIL patch   35  (odysseus-patches.py:1718)  static/js/document.js: expected the anchor once, found it 0 times - upstream changed, the patch needs updating
+FAIL patch   35  (odysseus-patches.py:1722)  static/js/document.js: expected the anchor once, found it 0 times - upstream changed, the patch needs updating
+FAIL patch   32  (odysseus-patches.py:1735)  routes/chat_routes.py: expected the anchor once, found it 0 times - upstream changed, the patch needs updating
+FAIL patch   36  (odysseus-patches.py:1740)  src/agent_loop.py: expected the anchor once, found it 0 times - upstream changed, the patch needs updating
+FAIL patch   37  (odysseus-patches.py:1745)  src/agent_evidence.py: expected the anchor once, found it 0 times - upstream changed, the patch needs updating
+FAIL patch   38  (odysseus-patches.py:1759)  src/agent_runtime/effect_adapters.py: expected the anchor once, found it 0 times - upstream changed, the patch needs updating
+FAIL patch   38  (odysseus-patches.py:1763)  src/agent_evidence.py: expected the anchor once, found it 0 times - upstream changed, the patch needs updating
+FAIL patch   38  (odysseus-patches.py:1767)  src/agent_evidence.py: expected the anchor once, found it 0 times - upstream changed, the patch needs updating
+FAIL patch   40  (odysseus-patches.py:1791)  routes/chat_routes.py: expected the anchor once, found it 0 times - upstream changed, the patch needs updating
+FAIL patch   41  (odysseus-patches.py:1834)  routes/chat_routes.py: expected the anchor once, found it 0 times - upstream changed, the patch needs updating
+FAIL patch   41  (odysseus-patches.py:1842)  src/llm_core.py: expected the anchor once, found it 0 times - upstream changed, the patch needs updating
+FAIL patch   42  (odysseus-patches.py:1854)  src/llm_core.py: expected the anchor 3 times, found it 2 times - upstream changed, the patch needs updating
+FAIL patch   43  (odysseus-patches.py:1866)  src/llm_core.py: expected the anchor once, found it 0 times - upstream changed, the patch needs updating
+FAIL patch   46  (odysseus-patches.py:1878)  src/agent_runtime/effect_adapters.py: expected the anchor once, found it 0 times - upstream changed, the patch needs updating
+FAIL patch   48  (odysseus-patches.py:1896)  src/agent_loop.py: expected the anchor once, found it 0 times - upstream changed, the patch needs updating
+FAIL patch   49  (odysseus-patches.py:1914)  CalledProcessError: Command '['/usr/local/bin/python3', 'scripts/generate_env_reference.py']' returned non-zero exit status 1.
+FAIL patch   50  (odysseus-patches.py:1935)  routes/chat_routes.py: expected the anchor once, found it 0 times - upstream changed, the patch needs updating
+== 77 failing statements in 35 patches

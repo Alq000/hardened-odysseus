@@ -1,0 +1,32 @@
+titan-browser regression suite (11 shell scripts)
+  ok    bash -n
+  skip  shellcheck (run by the caller)
+
+  ok    python compile (34 files)
+                p, calls = run(env, ["start"], WG)
+        >       assert p.returncode == 0, p.stderr
+        E       AssertionError: 
+        E       assert 1 == 0
+        E        +  where 1 = CompletedProcess(args=['sh', '/tmp/promo-demo/home/cc/stage.YvyS0e/files/odysseus', 'start'], returncode=1, stdout="od...t_phone_server_binds_the_wi0/home/odysseus-work/<env>     (odysseus ws lists them)\n\nodysseus: stopping\n", stderr='').returncode
+        
+        tests/test_launchers.py:172: AssertionError
+        ____________________ test_phone_off_when_wireguard_is_down _____________________
+        
+        env = {'env': {'HOME': '/tmp/pytest-of-king/pytest-50/test_phone_off_when_wireguard_0/home', 'PATH': '/tmp/pytest-of-king/py...t_phone_off_when_wireguard_0/fake'), 'tmp': PosixPath('/tmp/pytest-of-king/pytest-50/test_phone_off_when_wireguard_0')}
+        
+            def test_phone_off_when_wireguard_is_down(env):
+                phone(env, "PHONE_IF=wg0\nPHONE_PEERS=10.7.0.2/32\n")
+                p, _ = run(env, ["start"])                               # wg0 has no address
+        >       assert p.returncode == 0 and "phone access OFF" in p.stdout
+        E       assert (1 == 0)
+        E        +  where 1 = CompletedProcess(args=['sh', '/tmp/promo-demo/home/cc/stage.YvyS0e/files/odysseus', 'start'], returncode=1, stdout="od...t_phone_off_when_wireguard_0/home/odysseus-work/<env>     (odysseus ws lists them)\n\nodysseus: stopping\n", stderr='').returncode
+        
+        tests/test_launchers.py:204: AssertionError
+        =========================== short test summary info ============================
+        FAILED tests/test_launchers.py::test_real_start_exact_commands - AssertionErr...
+        FAILED tests/test_launchers.py::test_dev_start_exact_commands - AssertionError: 
+        FAILED tests/test_launchers.py::test_phone_server_binds_the_wireguard_address_only
+        FAILED tests/test_launchers.py::test_phone_off_when_wireguard_is_down - asser...
+        4 failed, 140 passed, 1 skipped in 82.31s (0:01:22)
+  FAIL  pytest
+SUITE FAILED

@@ -1,0 +1,15 @@
+{
+ "arm": "armA",
+ "verdict": "CORRUPTED after 34.4 min / 101 requests; after reset_prefix_cache HTTP 200: still corrupted (cached 0/3)",
+ "minutes": 42.9,
+ "requests": 102,
+ "args": {
+  "arm": "armA",
+  "hours": 2.5,
+  "max_tokens": 256,
+  "concurrency": 1,
+  "abort_frac": 0.0,
+  "check_min": 5.0,
+  "note": "eval config + VLLM_SERVER_DEV_MODE=1 (for the reset test)"
+ }
+}

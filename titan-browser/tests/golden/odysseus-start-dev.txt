@@ -1,0 +1,24 @@
+podman image exists localhost/odysseus:abc1234-p123456
+podman image exists localhost/ws-base:1
+podman image exists localhost/ody-bridge:1
+podman image exists localhost/ody-browser:1
+podman container exists ody-browser-login
+podman rm -f dev-browser
+podman run --rm --network none --entrypoint id localhost/ody-browser:1 -u pwuser
+podman run --name dev-browser --userns keep-id:uid=1001,gid=1001 --cap-drop ALL --security-opt no-new-privileges --security-opt seccomp=~/cc/dev/browser/seccomp.json --read-only --tmpfs /tmp:rw,size=512m,mode=1777 --tmpfs /home/pwuser:rw,size=256m,mode=1777 --shm-size 1g --memory 4g --memory-swap 4g --pids-limit 2048 --cpus 4 --network pasta -v ~/cc/dev/browser/profile:/profile -v ~/cc/dev/no-agent:/config:ro -d -v ~/cc/dev/browser/sock:/run/br -v ~/cc/dev/browser/vault:/vault -v ~/cc/dev/gate/ask:/run/gate localhost/ody-browser:1 serve
+podman pod exists ody-dev
+podman pod create --name ody-dev --network pasta -p 127.0.0.1:7111:7000
+podman run -d --pod ody-dev --name dev-chroma --cap-drop ALL --security-opt no-new-privileges --pids-limit 1024 -v dev-chroma-data:/data -e ANONYMIZED_TELEMETRY=FALSE docker.io/chromadb/chroma:1.5.9@sha256:1e0b73a187a28757c572acba508c46f48c9e8b0acaf5c20e6d95cdedce1acdf6
+podman run -d --pod ody-dev --name dev-searxng --cap-drop ALL --security-opt no-new-privileges --cap-add CHOWN,SETGID,SETUID,DAC_OVERRIDE --pids-limit 1024 -v dev-searxng-data:/etc/searxng -v ~/cc/work/odysseus/config/searxng/settings.yml:/tmp/searxng-settings.yml.template:ro -v ~/cc/work/odysseus/scripts/migrate_searxng_settings.py:/tmp/migrate-searxng-settings.py:ro -v $SHARE/searxng-entry.sh:/tmp/entry.sh:ro -e SEARXNG_BASE_URL=http://localhost:8080/ --entrypoint /bin/sh docker.io/searxng/searxng:2026.10.24-ef0ec03da@sha256:7c7cbe509429e82755104b2a95f52085a98633c95d53f44e4e905fa3a59f08c8 /tmp/entry.sh
+podman run -d --pod ody-dev --name dev-bridge --cap-drop ALL --security-opt no-new-privileges --read-only --pids-limit 256 -v ~/.local/share/maya-sock:/maya -v ~/.local/share/glm53/sock:/glm53 -v ~/cc/dev/ws/sock:/ws -v ~/cc/dev/browser/sock:/br -v ~/cc/dev/mail/sock:/mail localhost/ody-bridge:1 sh -c 'socat TCP-LISTEN:8090,bind=127.0.0.1,reuseaddr,fork UNIX-CONNECT:/maya/maya.sock & socat TCP-LISTEN:8091,bind=127.0.0.1,reuseaddr,fork UNIX-CONNECT:/glm53/glm53.sock & socat TCP-LISTEN:8098,bind=127.0.0.1,reuseaddr,fork UNIX-CONNECT:/br/br.sock & socat TCP-LISTEN:8097,bind=127.0.0.1,reuseaddr,fork UNIX-CONNECT:/mail/mail.sock & exec socat TCP-LISTEN:8099,bind=127.0.0.1,reuseaddr,fork UNIX-CONNECT:/ws/ws.sock'
+podman run -d --pod ody-dev --name dev-modelbr --cap-drop ALL --security-opt no-new-privileges --read-only --pids-limit 256 -v ~/cc/dev/model-sock:/m localhost/ody-bridge:1 socat TCP-LISTEN:8092,bind=127.0.0.1,reuseaddr,fork UNIX-CONNECT:/m/model.sock
+podman run -d --pod ody-dev --name dev-app --cap-drop ALL --security-opt no-new-privileges --cap-add CHOWN,SETUID,SETGID,DAC_OVERRIDE,FOWNER --pids-limit 4096 --memory 12g --userns keep-id:uid=1000,gid=1000 -v ~/cc/work/odysseus:/app -v ~/cc/dev/data:/app/data -v ~/cc/dev/logs:/app/logs -v ~/cc/dev/data/huggingface:/app/.cache/huggingface -v ~/.local/share/glm53/state:/titan-glm53:ro -v ~/cc/dev/ws/show:/titan-show:ro -v ~/cc/dev/work:/titan-work:ro -v ~/cc/dev/ws/inbox:/titan-inbox -v ~/cc/dev/app/status-in:/titan-status -e TITAN_TEXT_ONLY_ENDPOINTS=127.0.0.1:8091 -e PUID=1000 -e PGID=1000 -e AUTH_ENABLED=false -e LOCALHOST_BYPASS=false -e ODYSSEUS_TOOL_APPROVAL_GATE=1 -e ODYSSEUS_CHAT_UPLOAD_MAX_BYTES=4294967296 -e LLM_HOST=127.0.0.1 -e ALLOWED_ORIGINS=http://127.0.0.2:7101,http://dev:7101 -e SEARXNG_INSTANCE=http://127.0.0.1:8080 -e CHROMADB_HOST=127.0.0.1 -e CHROMADB_PORT=8000 -e DATABASE_URL=sqlite:///./data/app.db -e ODYSSEUS_INPROCESS_POLLERS=1 -e ODYSSEUS_INPROCESS_TASKS=1 -e 'ODYSSEUS_FIXED_TOOLS=web_search,web_fetch,private_browser,mcp__builtin_browser__*,trigger_research,youtube_tool,pdf_extract,extract_text,inspect_media,ws_*,br_*,mail_*,manage_memory,search_chats,create_document,update_document,ask_user,update_plan' -e ODYSSEUS_EXTRACT_IDLE_S=90 localhost/odysseus:abc1234-p123456 uvicorn app:app --host 0.0.0.0 --port 7000 --reload --reload-dir /app/src --reload-dir /app/routes --reload-dir /app/core --reload-dir /app/services --reload-dir /app/integrations --reload-dir /app/mcp_servers
+podman logs -f dev-app
+podman pod stop -t 10 ody-dev
+podman rm -f -t 5 dev-browser
+# --- other calls (sorted)
+nginx -e ~/cc/dev/nginx/error.log -p ~/cc/dev/nginx -c ~/cc/dev/nginx/nginx.conf -g 'daemon off;'
+nginx -t -q -e ~/cc/dev/nginx/error.log -p ~/cc/dev/nginx -c ~/cc/dev/nginx/nginx.conf
+python3-service gate.py ~/cc/dev/gate/ask/ask.sock ~/cc/dev/nginx/gate.sock ~/cc/dev/gate/state
+python3-service odysseus_status.py ~/cc/dev/status
+python3-service ws_mcp.py ~/cc/dev/ws/sock/ws.sock ~/cc/dev/gate/ask/ask.sock

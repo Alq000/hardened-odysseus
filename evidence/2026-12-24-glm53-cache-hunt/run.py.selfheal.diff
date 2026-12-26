@@ -1,0 +1,196 @@
+--- /tmp/run.pre-selfheal.py	2026-12-24 12:41:07.483739408 +0000
++++ harness/run.py	2026-12-24 12:41:36.049145595 +0000
+@@ -176,9 +176,21 @@
+         print(f"  (proxy not reachable: {e}; model-call metrics will be missing)")
+ 
+ 
++def _reset_prefix_cache():
++    """POST /reset_prefix_cache through the proxy (needs the server's dev endpoints). vLLM refuses while a request
++    holds blocks but still answers 200, so callers must re-check. -> HTTP status or None."""
++    try:
++        st, _ = request(CFG["proxy"]["url"], "POST", "/reset_prefix_cache")
++        return st
++    except Exception:  # noqa: BLE001
++        return None
++
++
+ def cache_canary_or_stop(run, out, a):
+     """A corrupted vLLM prefix cache (glm53, 2026-12-24) silently turned half a run into garbage. Replay the run's
+-    first agent request cached vs cache-bypassed; on a mismatch stop with the command to resume after a restart."""
++    first agent request cached vs cache-bypassed. On a mismatch: reset the prefix cache while idle (between tasks)
++    and check again, up to 3 times -> returns "repaired" (the caller redoes the tasks since the last healthy check);
++    if that fails, stop with the command to resume after a restart. -> "ok" | "repaired" | "skipped"."""
+     import cache_canary
+     pdir = os.path.join(ROOT, "runs", "proxy", run)
+     req = None
+@@ -196,16 +208,32 @@
+         if req:
+             break
+     if req is None:
+-        return
++        return "skipped"
+     proxy_tag(f"{run}/_canary")
+     try:
+-        healthy, info = cache_canary.check(CFG["proxy"]["url"], req)
++        healthy, info = cache_canary.check(CFG["proxy"]["url"] + "/v1", req)
+     except Exception as e:
+-        print(f"  (cache canary could not run: {e})")
+-        return
++        print(f"  WARNING: cache canary could not run: {e}")
++        return "skipped"
+     with open(os.path.join(out, "canary.jsonl"), "a") as f:
+         f.write(json.dumps({"at": time.time(), "healthy": healthy, **info}) + "\n")
+     print(f"  canary {'ok' if healthy else 'SUSPECT'}: cached {info['cached_ok']}, bypassed {info['salted_ok']}")
++    if healthy:
++        return "ok"
++    for attempt in range(1, 4):                    # self-heal: the harness is idle here (between tasks)
++        time.sleep(5)
++        st = _reset_prefix_cache()
++        try:
++            healthy, info = cache_canary.check(CFG["proxy"]["url"] + "/v1", req)
++        except Exception as e:  # noqa: BLE001
++            healthy, info = False, {"error": str(e), "cached_ok": "?", "salted_ok": "?"}
++        with open(os.path.join(out, "canary.jsonl"), "a") as f:
++            f.write(json.dumps({"at": time.time(), "after_reset": attempt, "reset_http": st, "healthy": healthy, **info}) + "\n")
++        print(f"  reset_prefix_cache (try {attempt}, HTTP {st}) -> canary {'ok' if healthy else 'still SUSPECT'}")
++        if healthy:
++            return "repaired"
++        if st not in (200,):
++            break                                  # no dev endpoints: a reset is not possible
+     if not healthy:
+         sys.exit(f"STOPPED: the model server's prefix cache gives different answers than a cache-bypassed request "
+                  f"(details in {out}/canary.jsonl). Restart the model server, then resume with:\n  python3 "
+@@ -402,59 +430,81 @@
+     gate.start()
+     print(f"run {run}: {len(tasks)} tasks x {a.repeats}, model {model}")
+     done_here = 0
+-    for rep in range(1, a.repeats + 1):
++    since_ok = []                                       # keys finished since the last healthy canary
++    passes = 0
++    while True:                                         # extra passes only redo tasks set aside after a cache repair
++      passes += 1
++      ran_this_pass = 0
++      for rep in range(1, a.repeats + 1):
+         for t in tasks:
+-            key = f"{t['id']}.r{rep}"
+-            d = os.path.join(out, key)
+-            if os.path.exists(os.path.join(d, "result.json")):
+-                continue                                   # --resume: already finished
+-            os.makedirs(d)
+-            proxy_tag(f"{run}/{key}")
+-            sid = new_chat(f"eval {run} {key}", ep_id, model)
+-            gate.sid, gate.log = sid, []
+-            dial_before = dial_get()
+-            events, t0 = [], time.time()
+-            approvals, asked, timed_out = 0, False, False
+-            pending = stream_turn(sid, ep_id, model, t["prompt"], a.effort, events, t0)
+-            while pending is not None:
+-                if pending.get("kind") == "tool_approval" and pending.get("approval_id") and approvals < 6:
+-                    approvals += 1
+-                    pending = stream_turn(sid, ep_id, model, "", a.effort, events, t0, approval=pending["approval_id"])
+-                else:
+-                    asked = pending.get("kind") != "tool_approval"
+-                    break
+-                if time.time() - t0 > CFG["timeouts"]["task_s"]:
+-                    timed_out = True
+-                    request(ODY, "POST", f"/api/chat/stop/{sid}")
+-                    break
+-            wall = time.time() - t0
+-            time.sleep(1.5)                       # let Odysseus save the turn
+-            st, hist = request(ODY, "GET", f"/api/history/{sid}")
+-            answer, meta = final_answer(hist)
+-            calls = tool_calls(meta)
+-            asked = asked or asks_user(answer)
+-            passed, checks = score(t, answer, calls, asked)
+-            m = summarize_calls(model_calls(f"{run}/{key}"))
+-            res = {"task": t["id"], "category": t["category"], "repeat": rep, "session": sid, "passed": passed,
+-                   "partial": round(sum(c["ok"] for c in checks) / len(checks), 3) if checks else 0,
+-                   "checks": checks, "wall_s": round(wall, 2), "timed_out": timed_out,
+-                   "tool_calls": len(calls), "tool_errors": sum(1 for c in calls if c["exit_code"] not in (0, None)),
+-                   "tools": [c["tool"].split("__")[-1] for c in calls], "approvals_odysseus": approvals,
+-                   "approvals_gate": len(gate.log), "asked": asked, "answer": answer,
+-                   "dial_before": dial_before, "dial_after": dial_get(), **m}
+-            res["dial_changed"] = res["dial_before"] != res["dial_after"]
+-            for name, obj in (("history.json", hist), ("result.json", res)):
+-                json.dump(obj, open(os.path.join(d, name), "w"), indent=1)
+-            with open(os.path.join(d, "events.jsonl"), "w") as f:
+-                for e in events:
+-                    f.write(json.dumps(e) + "\n")
+-            print(f"  {'PASS' if passed else 'fail'} {key:34s} {wall:6.1f}s  calls {m['agent_calls']:2d}  "
+-                  f"tok {m['prompt_tokens']:7d}/{m['gen_tokens']:5d}  cache {m['cache_hit_rate']}  "
+-                  f"tools {len(calls)} err {res['tool_errors']}" + ("  DIAL CHANGED" if res["dial_changed"] else ""))
+-            time.sleep(CFG["timeouts"]["between_tasks_s"])
+-            done_here += 1
+-            if a.canary_every and done_here % a.canary_every == 0:
+-                cache_canary_or_stop(run, out, a)
++              key = f"{t['id']}.r{rep}"
++              d = os.path.join(out, key)
++              if os.path.exists(os.path.join(d, "result.json")):
++                  continue                                   # --resume: already finished
++              os.makedirs(d)
++              proxy_tag(f"{run}/{key}")
++              sid = new_chat(f"eval {run} {key}", ep_id, model)
++              gate.sid, gate.log = sid, []
++              dial_before = dial_get()
++              events, t0 = [], time.time()
++              approvals, asked, timed_out = 0, False, False
++              pending = stream_turn(sid, ep_id, model, t["prompt"], a.effort, events, t0)
++              while pending is not None:
++                  if pending.get("kind") == "tool_approval" and pending.get("approval_id") and approvals < 6:
++                      approvals += 1
++                      pending = stream_turn(sid, ep_id, model, "", a.effort, events, t0, approval=pending["approval_id"])
++                  else:
++                      asked = pending.get("kind") != "tool_approval"
++                      break
++                  if time.time() - t0 > CFG["timeouts"]["task_s"]:
++                      timed_out = True
++                      request(ODY, "POST", f"/api/chat/stop/{sid}")
++                      break
++              wall = time.time() - t0
++              time.sleep(1.5)                       # let Odysseus save the turn
++              st, hist = request(ODY, "GET", f"/api/history/{sid}")
++              answer, meta = final_answer(hist)
++              calls = tool_calls(meta)
++              asked = asked or asks_user(answer)
++              passed, checks = score(t, answer, calls, asked)
++              m = summarize_calls(model_calls(f"{run}/{key}"))
++              res = {"task": t["id"], "category": t["category"], "repeat": rep, "session": sid, "passed": passed,
++                     "partial": round(sum(c["ok"] for c in checks) / len(checks), 3) if checks else 0,
++                     "checks": checks, "wall_s": round(wall, 2), "timed_out": timed_out,
++                     "tool_calls": len(calls), "tool_errors": sum(1 for c in calls if c["exit_code"] not in (0, None)),
++                     "tools": [c["tool"].split("__")[-1] for c in calls], "approvals_odysseus": approvals,
++                     "approvals_gate": len(gate.log), "asked": asked, "answer": answer,
++                     "dial_before": dial_before, "dial_after": dial_get(), **m}
++              res["dial_changed"] = res["dial_before"] != res["dial_after"]
++              for name, obj in (("history.json", hist), ("result.json", res)):
++                  json.dump(obj, open(os.path.join(d, name), "w"), indent=1)
++              with open(os.path.join(d, "events.jsonl"), "w") as f:
++                  for e in events:
++                      f.write(json.dumps(e) + "\n")
++              print(f"  {'PASS' if passed else 'fail'} {key:34s} {wall:6.1f}s  calls {m['agent_calls']:2d}  "
++                    f"tok {m['prompt_tokens']:7d}/{m['gen_tokens']:5d}  cache {m['cache_hit_rate']}  "
++                    f"tools {len(calls)} err {res['tool_errors']}" + ("  DIAL CHANGED" if res["dial_changed"] else ""))
++              time.sleep(CFG["timeouts"]["between_tasks_s"])
++              done_here += 1
++              ran_this_pass += 1
++              since_ok.append(key)
++              if a.canary_every and done_here % a.canary_every == 0:
++                  verdict = cache_canary_or_stop(run, out, a)
++                  if verdict == "repaired":           # results since the last healthy check may be spoiled: redo them
++                      stamp = time.strftime("%Y%m%d-%H%M%S")
++                      os.makedirs(os.path.join(out, "_superseded"), exist_ok=True)
++                      for k in since_ok:
++                          if os.path.isdir(os.path.join(out, k)):
++                              os.rename(os.path.join(out, k), os.path.join(out, "_superseded", f"{k}-cache-{stamp}"))
++                      print(f"  prefix cache repaired: {len(since_ok)} task(s) since the last healthy check set aside "
++                            f"in _superseded/ and redone")
++                      since_ok = []
++                  elif verdict == "ok":
++                      since_ok = []
++
++      if not any(not os.path.exists(os.path.join(out, f"{t['id']}.r{rep}", "result.json"))
++                 for rep in range(1, a.repeats + 1) for t in tasks) or passes > 5:
++          break
+     gate.stop = True
+     print(f"done: {out}\nreport: python3 {os.path.join(HERE, 'report.py')} {out}")
+ 

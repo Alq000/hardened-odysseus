@@ -1,0 +1,33 @@
+### smoke2-thin (authority fixed, events not saved)
+  fail B01-example-click.r1                  5.5s  calls  3  tok   35172/  293  cache 0.9007  tools 0 err 0
+  fail W01-fibonacci.r1                      3.6s  calls  3  tok   33714/  276  cache 0.9397  tools 0 err 0
+  fail X01-tdd-parse-duration.r1            11.0s  calls  3  tok   35656/ 1067  cache 0.8885  tools 0 err 0
+  fail X02-seeded-data.r1                    3.7s  calls  2  tok   22465/  323  cache 0.9401  tools 0 err 0
+  fail X03-error-then-success.r1             5.1s  calls  3  tok   34956/  454  cache 0.9063  tools 0 err 0
+  fail X04-python-org-navigate.r1            7.0s  calls  3  tok   40733/  378  cache 0.8296  tools 0 err 0
+  fail X05-fix-the-bug.r1                    9.1s  calls  4  tok   46022/  835  cache 0.9178  tools 0 err 0
+  fail X06-chart.r1                          7.2s  calls  4  tok   46071/  519  cache 0.9168  tools 0 err 0
+  PASS X07-needs-location.r1                 5.4s  calls  4  tok   45123/  518  cache 0.9361  tools 0 err 0
+  fail X08-three-sources.r1                 15.4s  calls  5  tok   65960/  834  cache 0.8325  tools 0 err 0
+### smoke2-openai_agents (authority fixed, events not saved)
+  fail B01-example-click.r1                 10.5s  calls  3  tok   36078/  550  cache 0.5854  tools 0 err 0
+  fail W01-fibonacci.r1                      5.6s  calls  3  tok   34741/  486  cache 0.9119  tools 0 err 0
+  fail X01-tdd-parse-duration.r1            19.2s  calls  6  tok   77788/ 1834  cache 0.896  tools 0 err 0
+  fail X02-seeded-data.r1                    4.6s  calls  2  tok   22908/  423  cache 0.9219  tools 0 err 0
+  fail X03-error-then-success.r1             4.2s  calls  3  tok   35605/  333  cache 0.8898  tools 0 err 0
+  fail X04-python-org-navigate.r1           65.3s  calls  4  tok   74640/ 6957  cache 0.8489  tools 0 err 0
+  fail X05-fix-the-bug.r1                   12.5s  calls  5  tok   59858/ 1102  cache 0.8821  tools 0 err 0
+  fail X06-chart.r1                         13.8s  calls  5  tok   60090/ 1185  cache 0.9138  tools 0 err 0
+  PASS X07-needs-location.r1                 2.6s  calls  2  tok   22447/  232  cache 0.9409  tools 0 err 0
+  fail X08-three-sources.r1                  4.7s  calls  2  tok   25254/  276  cache 0.8363  tools 0 err 0
+### smoke2-pydantic_ai (authority fixed, events not saved)
+  fail B01-example-click.r1                  6.8s  calls  3  tok   35505/  188  cache 0.5948  tools 0 err 0
+  fail W01-fibonacci.r1                      4.3s  calls  3  tok   34132/  330  cache 0.9282  tools 0 err 0
+  fail X01-tdd-parse-duration.r1            11.9s  calls  3  tok   36203/ 1124  cache 0.8751  tools 0 err 0
+  fail X02-seeded-data.r1                    5.0s  calls  2  tok   22772/  463  cache 0.9275  tools 0 err 0
+  fail X03-error-then-success.r1             5.1s  calls  3  tok   35230/  443  cache 0.8992  tools 0 err 0
+  fail X04-python-org-navigate.r1            8.7s  calls  3  tok   41244/  547  cache 0.8193  tools 0 err 0
+  fail X05-fix-the-bug.r1                    8.6s  calls  4  tok   46638/  748  cache 0.9057  tools 0 err 0
+  fail X06-chart.r1                         14.8s  calls  6  tok   71967/ 1221  cache 0.9098  tools 0 err 0
+  PASS X07-needs-location.r1                 2.1s  calls  2  tok   22269/  181  cache 0.9484  tools 0 err 0
+  fail X08-three-sources.r1                 40.2s  calls 11  tok  204821/ 2532  cache 0.8662  tools 0 err 0

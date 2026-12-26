@@ -1,0 +1,9 @@
+### smoke-thin (before: 2 tasks)
+  PASS R02-http-418.r1                       4.7s  calls  1  tok   10943/  265  cache 0.0  tools 0 err 0
+  fail W01-fibonacci.r1                      7.8s  calls  4  tok   45638/  800  cache 0.9255  tools 0 err 0
+### smoke-openai_agents (before: 2 tasks)
+  PASS R02-http-418.r1                       8.1s  calls  1  tok   11132/  612  cache 0.0  tools 0 err 0
+  fail W01-fibonacci.r1                     16.1s  calls  6  tok   70115/ 1646  cache 0.9037  tools 0 err 0
+### smoke-pydantic_ai (before: 2 tasks)
+  PASS R02-http-418.r1                       5.0s  calls  1  tok   11043/  205  cache 0.0  tools 0 err 0
+  fail W01-fibonacci.r1                     21.4s  calls  7  tok   82632/ 2178  cache 0.8946  tools 0 err 0

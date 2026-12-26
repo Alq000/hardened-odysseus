@@ -23,12 +23,17 @@ Cache watch: every LLM_GATE_CACHE_CHECK_MIN minutes (0 = off), when no request h
              vLLM (level 1 drops the KV cache); if it is still bad, /state says cache_bad and every chat request
              gets a 503 that says so, instead of a silently wrong answer. Control: POST /cache-check runs one now.
 Env: LLM_GATE_IDLE_MIN (0 = off, default 0), LLM_GATE_LEVEL (1|2, default 1), LLM_GATE_STATE (file, optional),
-     LLM_GATE_CACHE_CHECK_MIN (0 = off, default 0).
+     LLM_GATE_CACHE_CHECK_MIN (0 = off, default 0), LLM_GATE_SLEEP_MIN_FREE_MIB (default 2048),
+     LLM_GATE_GPU_MEM_CMD (default: nvidia-smi used-memory query; "" = don't verify).
+Sleep is verified: vLLM started without --enable-sleep-mode answers /sleep with 200 and frees nothing (measured on
+glm53 as titan starts it; qwen4's launcher lacks the flag too). If GPU memory doesn't drop by at least SLEEP_MIN_FREE_MIB, the gate wakes it
+again, says so in /state (sleep_broken) and the log, and turns auto-sleep off instead of pretending to free the GPUs.
 """
 import asyncio
 import json
 import os
 import re
+import shlex
 import sys
 import time
 
@@ -37,6 +42,9 @@ UP_HOST, UP_PORT = (sys.argv[3] if len(sys.argv) > 3 else "127.0.0.1:8000").rspl
 UP_PORT = int(UP_PORT)
 LEVEL = 2 if os.environ.get("LLM_GATE_LEVEL") == "2" else 1
 STATE_FILE = os.environ.get("LLM_GATE_STATE", "")
+MIN_FREE_MIB = float(os.environ.get("LLM_GATE_SLEEP_MIN_FREE_MIB") or 2048)
+GPU_MEM_CMD = os.environ.get("LLM_GATE_GPU_MEM_CMD",
+                             "nvidia-smi --query-gpu=memory.used --format=csv,noheader,nounits")
 
 # method, exact path - query strings are allowed on these, nothing else.
 ALLOW = {
@@ -51,7 +59,8 @@ REQ_LINE = re.compile(rb"^([A-Z]{3,7}) (\S{1,8192}) HTTP/1\.[01]\r\n")
 S = {"asleep": False, "busy": 0, "last": time.monotonic(), "idle_min": float(os.environ.get("LLM_GATE_IDLE_MIN") or 0),
      "sleeps": 0, "wakes": 0, "last_wake_s": None, "denied": 0, "changing": False,
      "cache_min": float(os.environ.get("LLM_GATE_CACHE_CHECK_MIN") or 0), "cache_checks": 0, "cache_mismatches": 0,
-     "cache_repairs": [], "cache_bad": False, "last_check": None, "last_req": None, "checked_since_req": True}
+     "cache_repairs": [], "cache_bad": False, "last_check": None, "last_req": None, "checked_since_req": True,
+     "client_gone": 0, "sleep_broken": None}
 LOCK = asyncio.Lock()
 POLL_S = float(os.environ.get("LLM_GATE_CACHE_POLL_S") or 30)   # tests shorten it
 IDLE_BEFORE_CHECK_S = float(os.environ.get("LLM_GATE_CACHE_IDLE_S") or 60)
@@ -74,7 +83,8 @@ def public_state():
             "idle_s": round(time.monotonic() - S["last"]), "sleeps": S["sleeps"], "wakes": S["wakes"],
             "last_wake_s": S["last_wake_s"], "denied": S["denied"], "cache_check_min": S["cache_min"],
             "cache_checks": S["cache_checks"], "cache_mismatches": S["cache_mismatches"],
-            "cache_repairs": S["cache_repairs"][-5:], "cache_bad": S["cache_bad"], "last_check": S["last_check"]}
+            "cache_repairs": S["cache_repairs"][-5:], "cache_bad": S["cache_bad"], "last_check": S["last_check"],
+            "client_gone": S["client_gone"], "sleep_broken": S["sleep_broken"]}
 
 
 async def upstream(method, path, body=b"", timeout=900):
@@ -92,13 +102,41 @@ async def upstream(method, path, body=b"", timeout=900):
     return (int(m.group(1)) if m else 0), rest
 
 
+async def gpu_used_mib():
+    """Total GPU memory in use (MiB), or None when it can't be read (no nvidia-smi, odd output)."""
+    if not GPU_MEM_CMD:
+        return None
+    try:
+        p = await asyncio.create_subprocess_exec(*shlex.split(GPU_MEM_CMD), stdout=asyncio.subprocess.PIPE,
+                                                 stderr=asyncio.subprocess.DEVNULL)
+        out, _ = await asyncio.wait_for(p.communicate(), 10)
+        vals = [float(x) for x in out.decode().split()]
+        return sum(vals) if p.returncode == 0 and vals else None
+    except Exception:  # noqa: BLE001 - unverifiable, not fatal
+        return None
+
+
 async def do_sleep():
     async with LOCK:
         if S["asleep"]:
             return True
+        if S["sleep_broken"]:
+            return False
+        before = await gpu_used_mib()
         st, body = await upstream("POST", f"/sleep?level={LEVEL}")
         if st != 200:
             log("sleep failed", st, body[:200])
+            return False
+        after = await gpu_used_mib() if before is not None else None
+        if before is None or after is None:
+            log("sleep: GPU memory can't be read, not verified")
+        elif before - after < MIN_FREE_MIB:
+            S["sleep_broken"] = (f"sleep freed {before - after:.0f} MiB (need {MIN_FREE_MIB:.0f}): is the server "
+                                 f"started with --enable-sleep-mode? auto-sleep is off")
+            S["idle_min"] = 0
+            await upstream("POST", "/wake_up")
+            log(S["sleep_broken"])
+            save_state()
             return False
         S["asleep"], S["sleeps"] = True, S["sleeps"] + 1
         log(f"asleep (level {LEVEL})")
@@ -125,6 +163,10 @@ async def do_wake():
         return True
 
 
+PROBE_TOKENS = 48
+MIN_OVERLAP = 0.25   # word-set Jaccard between two probe answers that count as "the same answer"
+
+
 def _probe_body(salt=None):
     """The latest chat request cut to its leading system messages + first user message: that is the long shared
     prefix (system prompt, tool schemas) the prompt cache serves to every request, and it keeps the probe short."""
@@ -137,7 +179,7 @@ def _probe_body(salt=None):
     b["messages"] = head
     for k in ("stream", "stream_options", "logprobs", "top_logprobs", "n", "max_completion_tokens", "cache_salt"):
         b.pop(k, None)
-    b.update({"max_tokens": 16, "temperature": 0, "seed": 0})
+    b.update({"max_tokens": PROBE_TOKENS, "temperature": 0, "seed": 0})
     if salt:
         b["cache_salt"] = salt
     return json.dumps(b).encode()
@@ -149,18 +191,30 @@ async def _probe(salt=None):
         raise RuntimeError(f"probe HTTP {st}")
     m = json.loads(body)["choices"][0]["message"]
     calls = [c["function"]["name"] for c in m.get("tool_calls") or []]
-    return "|".join([(m.get("reasoning_content") or m.get("reasoning") or "").strip(), (m.get("content") or "").strip()]
-                    + calls)
+    text = " ".join([m.get("reasoning_content") or m.get("reasoning") or "", m.get("content") or ""])
+    return (frozenset(re.findall(r"[a-z0-9]+(?:[-.][a-z0-9]+)*", text.lower())), tuple(calls))
+
+
+def _same(a, b):
+    """Same answer = same tool calls and real word overlap. Even at temperature 0 a cached and a cache-bypassed
+    request differ in wording (other batch shapes, other float rounding; measured on qwen4 2xGPU 12-24: the two
+    sides systematically preferred different openings); a corrupted cache answered a different question
+    ("your message came through empty" instead of a tool call), which shares almost no words."""
+    if a[1] != b[1]:
+        return False
+    if not a[0] and not b[0]:
+        return True
+    return bool(a[0] and b[0]) and len(a[0] & b[0]) / len(a[0] | b[0]) >= MIN_OVERLAP
 
 
 async def _cache_ok():
     """True = healthy, False = corrupted (bypassed answers agree with each other, cached ones don't)."""
     S["cache_checks"] += 1
     c1, s1 = await _probe(), await _probe(os.urandom(8).hex())
-    if c1 == s1:
+    if _same(c1, s1):
         return True
     c2, s2 = await _probe(), await _probe(os.urandom(8).hex())
-    if s1 == s2 and c1 != s1 and c2 != s1:
+    if _same(s1, s2) and not any(_same(c, s) for c in (c1, c2) for s in (s1, s2)):
         return False
     return True                  # nondeterministic wobble, not the cache
 
@@ -177,12 +231,21 @@ async def cache_check():
         return "healthy"
     S["cache_mismatches"] += 1
     log("prompt cache gives different answers than a cache-bypassed request: repairing")
-    st, _ = await upstream("POST", "/reset_prefix_cache")
-    if st == 200 and await _cache_ok():
-        S["cache_repairs"].append({"at": S["last_check"], "fix": "reset_prefix_cache"})
-        log("repaired by reset_prefix_cache")
-        save_state()
-        return "repaired: reset_prefix_cache"
+    # vLLM refuses the reset while any request holds blocks but still answers 200 (measured 12-24): reset only when
+    # no chat request is running, and verify; a few tries before the heavier sleep/wake.
+    for _ in range(3):
+        for _ in range(240):
+            if S["busy"] == 0:
+                break
+            await asyncio.sleep(0.5)
+        st, _ = await upstream("POST", "/reset_prefix_cache")
+        if st == 200 and await _cache_ok():
+            S["cache_repairs"].append({"at": S["last_check"], "fix": "reset_prefix_cache"})
+            log("repaired by reset_prefix_cache")
+            save_state()
+            return "repaired: reset_prefix_cache"
+        if st != 200:
+            break
     if await do_sleep() and await do_wake() and await _cache_ok():
         S["cache_repairs"].append({"at": S["last_check"], "fix": "sleep+wake"})
         log("repaired by sleep + wake")
@@ -303,10 +366,34 @@ async def public_conn(reader, writer):
             reply(writer, 503, {"error": "the model server is not answering (starting?)"})
             await writer.drain()
             return
-        uw.write(head + body)
-        await uw.drain()
-        await pipe(ur, writer)            # the response (streams included); the client side is not read again
-        uw.close()
+        try:
+            uw.write(head + body)
+            await uw.drain()
+            # The response (streams included). Meanwhile watch the client: when it hangs up (e.g. Odysseus's 30-60 s
+            # timeouts on background calls), close the upstream connection so vLLM aborts the request instead of
+            # computing an answer nobody reads while every later request queues behind it (measured 12-24).
+            pump = asyncio.ensure_future(pipe(ur, writer))
+            watch = asyncio.ensure_future(reader.read(1))
+            try:
+                while True:
+                    done, _ = await asyncio.wait({pump, watch}, return_when=asyncio.FIRST_COMPLETED)
+                    if pump in done:
+                        break
+                    try:
+                        gone = watch.result() == b""
+                    except (ConnectionError, OSError):
+                        gone = True
+                    if gone:
+                        S["client_gone"] = S.get("client_gone", 0) + 1
+                        log(f"client hung up before the answer was complete: aborting {path} upstream")
+                        break
+                    watch = asyncio.ensure_future(reader.read(1))    # stray bytes from the client: keep watching
+            finally:
+                for t in (pump, watch):
+                    if not t.done():
+                        t.cancel()
+        finally:
+            uw.close()                    # closing the upstream connection is what makes vLLM abort the request
     finally:
         S["busy"] -= 1
         S["last"] = time.monotonic()

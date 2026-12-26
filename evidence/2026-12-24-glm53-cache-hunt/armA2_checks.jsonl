@@ -1,0 +1,6 @@
+{"at": 1798111062.4109652, "min": 5.0, "sent": 14, "healthy": true, "expect": "tool:br_open", "cached": ["tool:br_open"], "salted": ["tool:br_open"], "cached_ok": "1/1", "salted_ok": "1/1"}
+{"at": 1798111437.7518888, "min": 11.3, "sent": 28, "healthy": true, "expect": "tool:br_open", "cached": ["tool:br_open"], "salted": ["tool:br_open"], "cached_ok": "1/1", "salted_ok": "1/1"}
+{"at": 1798111813.221198, "min": 17.5, "sent": 46, "healthy": true, "expect": "tool:br_open", "cached": ["tool:br_open"], "salted": ["tool:br_open"], "cached_ok": "1/1", "salted_ok": "1/1"}
+{"at": 1798112178.354142, "min": 23.8, "sent": 66, "healthy": true, "expect": "tool:br_open", "cached": ["tool:br_open"], "salted": ["tool:br_open"], "cached_ok": "1/1", "salted_ok": "1/1"}
+{"at": 1798112751.79895, "min": 29.9, "sent": 93, "healthy": false, "expect": "tool:br_open", "cached": ["tool:ws_run_bash", "text:Hi! I'm ready to help. What would you", "text:Hi! I'm ready to help. What would you"], "salted": ["tool:br_open", "tool:br_open", "tool:br_open"], "cached_ok": "0/3", "salted_ok": "3/3"}
+{"at": 1798112891.5995388, "after_reset": true, "reset": "reset_prefix_cache (idle) HTTP 200", "healthy": true, "expect": "tool:br_open", "cached": ["tool:br_open", "tool:br_open", "tool:br_open"], "salted": ["tool:br_open", "tool:br_open", "tool:br_open"], "cached_ok": "3/3", "salted_ok": "3/3"}

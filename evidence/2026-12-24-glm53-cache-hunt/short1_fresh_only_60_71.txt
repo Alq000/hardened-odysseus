@@ -1,0 +1,13 @@
+reset skipped start healthy: True
+#60 sent (25.8 s)
+#61 sent (18.6 s)
+#62 sent (24.6 s)
+#63 sent (16.9 s)
+#64 sent (8.7 s)
+#65 sent (6.9 s)
+#66 sent (6.2 s)
+#67 sent (11.3 s)
+#68 sent (10.5 s)
+#69 sent (24.7 s)
+#70 sent (14.5 s)
+#71 sent (11.7 s) -> ok cached ['tool:br_open']

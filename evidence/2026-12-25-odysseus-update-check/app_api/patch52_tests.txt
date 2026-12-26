@@ -1,0 +1,23 @@
+$ (WITHOUT patch 52: copy of the current /work/odysseus tree) pytest tests/test_titan_app_api_paths.py
+FAILED tests/test_titan_app_api_paths.py::test_privileged_paths_never_reach_the_app[GET-/api/export]
+FAILED tests/test_titan_app_api_paths.py::test_privileged_paths_never_reach_the_app[POST-/api/import]
+FAILED tests/test_titan_app_api_paths.py::test_privileged_paths_never_reach_the_app[GET-/api/vault/config]
+FAILED tests/test_titan_app_api_paths.py::test_privileged_paths_never_reach_the_app[POST-/api/vault/unlock]
+FAILED tests/test_titan_app_api_paths.py::test_privileged_paths_never_reach_the_app[POST-/api/mcp/servers]
+FAILED tests/test_titan_app_api_paths.py::test_privileged_paths_never_reach_the_app[DELETE-/api/mcp/servers/x]
+FAILED tests/test_titan_app_api_paths.py::test_privileged_paths_never_reach_the_app[PATCH-/api/mcp/servers/x]
+FAILED tests/test_titan_app_api_paths.py::test_privileged_paths_never_reach_the_app[POST-/api/mcp/oauth/exchange/x]
+FAILED tests/test_titan_app_api_paths.py::test_privileged_paths_never_reach_the_app[POST-/api/x/../tokens]
+FAILED tests/test_titan_app_api_paths.py::test_privileged_paths_never_reach_the_app[GET-/api/x/../users]
+FAILED tests/test_titan_app_api_paths.py::test_privileged_paths_never_reach_the_app[DELETE-/api/x/../admin/wipe/chats]
+FAILED tests/test_titan_app_api_paths.py::test_privileged_paths_never_reach_the_app[GET-/api/x/../export]
+FAILED tests/test_titan_app_api_paths.py::test_privileged_paths_never_reach_the_app[POST-/api/./shell/exec]
+FAILED tests/test_titan_app_api_paths.py::test_privileged_paths_never_reach_the_app[GET-/API/Tokens]
+FAILED tests/test_titan_app_api_paths.py::test_privileged_paths_never_reach_the_app[GET-//api/tokens]
+FAILED tests/test_titan_app_api_paths.py::test_privileged_paths_never_reach_the_app[GET-/api/%2e%2e/api/tokens]
+FAILED tests/test_titan_app_api_paths.py::test_privileged_paths_never_reach_the_app[GET-/api/x/%2e%2e/tokens]
+FAILED tests/test_titan_app_api_paths.py::test_privileged_paths_never_reach_the_app[GET-/api\\tokens]
+18 failed, 3 passed, 1 warning in 0.69s
+
+$ (WITH patch 52: clean worktree + odysseus-patches.py) same
+21 passed, 1 warning in 0.69s

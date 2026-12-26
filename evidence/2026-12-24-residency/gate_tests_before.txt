@@ -1,0 +1,40 @@
+/usr/local/lib/python3.14/site-packages/pytest_asyncio/plugin.py:306: PytestDeprecationWarning: The configuration option "asyncio_default_fixture_loop_scope" is unset.
+The event loop scope for asynchronous fixtures will default to the fixture scope. Future versions of pytest-asyncio will default the loop scope for asynchronous fixtures to "function" scope. Set the default fixture loop scope explicitly in order to avoid unexpected behavior in the future. Valid fixture loop scopes are: "function", "class", "module", "package", "session". Set it to "fixture-scope" to keep the current behavior.
+
+  warnings.warn(PytestDeprecationWarning(_DEFAULT_FIXTURE_LOOP_SCOPE_UNSET))
+FF                                                                       [100%]
+=================================== FAILURES ===================================
+_____________ test_sleep_that_frees_nothing_is_not_trusted[gate0] ______________
+
+gate = ('/tmp/lgk5h9kqf_/glm53.sock', '/tmp/lgk5h9kqf_/ctl.sock')
+
+    @pytest.mark.parametrize("gate", [{"LLM_GATE_GPU_MEM_CMD": _mem_cmd(MEMDIR, ["21130 21485", "21126 21452"]),
+                                       "LLM_GATE_IDLE_MIN": "30"}], indirect=True)
+    def test_sleep_that_frees_nothing_is_not_trusted(gate):
+        # measured on glm53 without --enable-sleep-mode: /sleep says 200 in 0.01 s, VRAM 21130/21485 -> 21126/21452
+        pub, ctl = gate
+        r = req(ctl, b"POST /sleep HTTP/1.1\r\nContent-Length: 0\r\n\r\n")
+        st = json.loads(req(ctl, b"GET /state HTTP/1.1\r\n\r\n").split(b"\r\n\r\n", 1)[1])
+>       assert st["asleep"] is False and "enable-sleep-mode" in st["sleep_broken"] and st["idle_min"] == 0
+E       assert (True is False)
+
+tests/test_llm_gate.py:227: AssertionError
+_______________ test_sleep_that_frees_memory_is_accepted[gate0] ________________
+
+gate = ('/tmp/lg6svkpqhj/glm53.sock', '/tmp/lg6svkpqhj/ctl.sock')
+
+    @pytest.mark.parametrize("gate", [{"LLM_GATE_GPU_MEM_CMD": _mem_cmd(MEMDIR2, ["21130 21485", "1200 1180"])}],
+                             indirect=True)
+    def test_sleep_that_frees_memory_is_accepted(gate):
+        pub, ctl = gate
+        r = req(ctl, b"POST /sleep HTTP/1.1\r\nContent-Length: 0\r\n\r\n")
+        st = json.loads(req(ctl, b"GET /state HTTP/1.1\r\n\r\n").split(b"\r\n\r\n", 1)[1])
+>       assert st["asleep"] is True and st["sleep_broken"] is None
+                                        ^^^^^^^^^^^^^^^^^^
+E       KeyError: 'sleep_broken'
+
+tests/test_llm_gate.py:242: KeyError
+=========================== short test summary info ============================
+FAILED tests/test_llm_gate.py::test_sleep_that_frees_nothing_is_not_trusted[gate0]
+FAILED tests/test_llm_gate.py::test_sleep_that_frees_memory_is_accepted[gate0]
+2 failed, 23 deselected in 1.33s

@@ -40,7 +40,9 @@ class Turn:
         self.endpoint_url = kw["endpoint_url"]
         self.model = kw["model"]
         self.headers = dict(kw.get("headers") or {})
-        self.max_tokens = int(kw.get("max_tokens") or 4096)
+        # 0/None = no user override: send no max_tokens, so the server allows the rest of the context (a fixed
+        # 4096 cut glm53 off mid-thought: race 12-25, H02/X01 ended after 4096 thinking tokens with no answer)
+        self.max_tokens = int(kw.get("max_tokens") or 0) or None
         self.temperature = kw.get("temperature")
         self.max_rounds = int(kw.get("max_rounds") or 20)
         self.session_id, self.owner = kw.get("session_id"), kw.get("owner")
@@ -180,8 +182,10 @@ class Turn:
         yield {"text": guarded, "ok": tool_result_is_successful(result), "ask_user": None}
 
     def _result_events(self, block, result, ids):
-        out = str(result.get("output") or result.get("error") or result.get("response") or result.get("results")
-                  or result.get("content") or "")
+        out = result.get("output") or result.get("results") or result.get("content") or result.get("response")
+        if not out and "stdout" in result:       # bash/python shape: stdout + stderr
+            out = "\n".join(x for x in (result.get("stdout"), result.get("stderr")) if x)
+        out = str(out or result.get("error") or "")
         ev = {"tool": block.tool_type, "command": block.content, "output": out[:20000],
               "exit_code": result.get("exit_code"), **({"ask_user": result["ask_user"]} if "ask_user" in result else {})}
         for k in ("doc_id", "title", "version", "action", "ui_event"):
@@ -222,8 +226,15 @@ class Turn:
         return ""
 
     def metrics(self, **extra):
+        # round_texts: one empty slot per tool round, so a reloaded chat puts the saved answer AFTER the tool cards
+        # (the history renderer fills the next slot with the reply text; without it the answer lands in round 1).
+        last = max((int(e.get("round") or 0) for e in self.tool_events), default=0)
+        if last and "round_texts" not in extra:
+            extra["round_texts"] = [""] * last
         return sse({"type": "metrics", "data": {"response_time": round(time.monotonic() - self.t0, 2),
-                                                "agent_backend": extra.pop("backend", None), **extra}})
+                                                "agent_backend": extra.pop("backend", None),
+                                                "tool_events": [{k: v for k, v in e.items() if k != "screenshot"}   # saved with the reply
+                                                                for e in self.tool_events], **extra}})
 
 
 SYSTEM_PROMPT = """You are a capable assistant working for one user on their own computer. You can use tools.

@@ -1,0 +1,8 @@
+$ git clone --bare --filter=blob:none https://github.com/odysseus-dev/odysseus.git up.git   (2026-12-25)
+main (what 'odysseus update' follows): 9d0d3720f4ca181d87bef94da826d730acc6d483 Sun Oct 25 12:45:49 2026 +0000 fix(deps): require Pillow 13 with compatible FastEmbed (#6845)
+ours (/work/odysseus HEAD, = titan's base): 9d0d3720f4ca181d87bef94da826d730acc6d483
+dev  (default branch, newest):          082ce7eb3cae7a13cc0113944f457e82c1d1bff4 Wed Dec 23 18:32:14 2026 +0000 Merge commit from fork
+commits main..dev: 641   dev..main: 0
+dev commit dates: 2026-07-31 2026-12-23 
+files main..dev:  2453 files changed, 454376 insertions(+), 142847 deletions(-)
+latest tag: v1.0.4-dev.s1 2026-12-15

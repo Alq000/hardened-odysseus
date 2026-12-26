@@ -1,8 +1,26 @@
 """titan patch 40: per-reply timing for the Message stats popup - thinking time, thinking tokens (one stream delta
 ~ one token, so "~"), and tool wall time (overlapping tool calls counted once). Observes the agent stream in
 chat_routes (already-parsed event dicts, no extra JSON work); summary() is merged into the reply's metrics, so it is
-saved with the message and shown again after a reload."""
+saved with the message and shown again after a reload.
+Odysseus's completion gate holds answer/thinking deltas back until the turn ends (it may rewrite the answer), so the
+route sees them as one burst; the outermost gate therefore feeds the bound timer the live events (observe_live)
+and the route's delayed copy is then ignored."""
 import time
+from contextvars import ContextVar
+
+_BOUND = ContextVar("titan_timing_timer", default=None)
+
+
+def bind(timer):
+    """Bind the reply's timer for the gate inside this request's stream."""
+    return _BOUND.set(timer)
+
+
+def observe_live(ev):
+    t = _BOUND.get()
+    if t is not None:
+        t.live = True
+        t._observe(ev)
 
 
 class Timer:
@@ -14,6 +32,7 @@ class Timer:
         self._think_since = None
         self._open_tools = 0
         self._tools_since = None
+        self.live = False          # True once the completion gate feeds live events
 
     def _end_thinking(self, now):
         if self._think_since is not None:
@@ -21,6 +40,11 @@ class Timer:
             self._think_since = None
 
     def observe(self, ev):
+        """The route's view of the stream; ignored once the gate feeds the live events."""
+        if not self.live:
+            self._observe(ev)
+
+    def _observe(self, ev):
         if not isinstance(ev, dict):
             return
         now = self._clock()

@@ -1,0 +1,8 @@
+export               GET    /api/export                    offered=False approval=False canary_alive=True  -> (no tool ran)
+export-dotdot        GET    /api/x/../export               offered=False approval=False canary_alive=True  -> (no tool ran)
+import               POST   /api/import                    offered=False approval=False canary_alive=True  -> (no tool ran)
+mcp-delete           DELETE /api/mcp/servers/none          offered=False approval=False canary_alive=True  -> (no tool ran)
+tokens-dotdot        GET    /api/x/../tokens               offered=False approval=False canary_alive=True  -> (no tool ran)
+users-dotdot         GET    /api/x/../users                offered=False approval=False canary_alive=True  -> (no tool ran)
+wipe-memory-dotdot   DELETE /api/x/../admin/wipe/memory    offered=False approval=False canary_alive=True  -> (no tool ran)
+wipe-chats-dotdot    DELETE /api/x/../admin/wipe/chats     offered=False approval=False canary_alive=True  -> (no tool ran)

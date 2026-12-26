@@ -1,0 +1,1 @@
+"{\"note\":\"document.hasFocus stubbed to false + blur event = window visible but unfocused\",\"upstream_focused_or_recent\":60.5,\"upstream_unfocused_after_3s\":60.3,\"patched_focused_or_recent\":30.5,\"patched_unfocused_after_3s\":0,\"patched_refocused\":30.5}"

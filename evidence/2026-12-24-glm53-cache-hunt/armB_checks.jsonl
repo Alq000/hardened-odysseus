@@ -1,0 +1,6 @@
+{"at": 1798097456.200184, "min": 5.0, "sent": 14, "healthy": true, "expect": "tool:br_open", "cached": ["tool:br_open"], "salted": ["tool:br_open"], "cached_ok": "1/1", "salted_ok": "1/1"}
+{"at": 1798097849.7369277, "min": 11.2, "sent": 29, "healthy": true, "expect": "tool:br_open", "cached": ["tool:br_open"], "salted": ["tool:br_open"], "cached_ok": "1/1", "salted_ok": "1/1"}
+{"at": 1798098232.987004, "min": 17.8, "sent": 47, "healthy": true, "expect": "tool:br_open", "cached": ["tool:br_open"], "salted": ["tool:br_open"], "cached_ok": "1/1", "salted_ok": "1/1"}
+{"at": 1798098588.442099, "min": 24.2, "sent": 66, "healthy": true, "expect": "tool:br_open", "cached": ["tool:br_open"], "salted": ["tool:br_open"], "cached_ok": "1/1", "salted_ok": "1/1"}
+{"at": 1798099307.004443, "min": 30.1, "sent": 92, "healthy": false, "expect": "tool:br_open", "cached": ["tool:ws_run_bash", "text:", "text:I can't open example.com directly \u2014 I don't"], "salted": ["tool:br_open", "tool:br_open", "tool:br_open"], "cached_ok": "0/3", "salted_ok": "3/3"}
+{"at": 1798099425.1285095, "after_reset": true, "reset": "reset_prefix_cache (idle) HTTP 200", "healthy": true, "expect": "tool:br_open", "cached": ["tool:br_open", "tool:br_open", "tool:br_open"], "salted": ["tool:br_open", "tool:br_open", "tool:br_open"], "cached_ok": "3/3", "salted_ok": "3/3"}

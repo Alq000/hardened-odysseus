@@ -1,0 +1,2 @@
+old proxy: client hangs up at 0.5 s -> upstream [('answered', 4.0)]; waiting client -> upstream [('answered', 4.0)], reply b'HTTP/1.1 200 OK'
+fixed proxy: client hangs up at 0.5 s -> upstream [('upstream-closed-by-gate', 0.5)]; waiting client -> upstream [('answered', 4.0)], reply b'HTTP/1.1 200 OK'

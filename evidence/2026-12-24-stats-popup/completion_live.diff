@@ -1,0 +1,12 @@
+--- /tmp/completion.pre-live.py	2026-12-24 16:13:08.970778435 +0000
++++ src/agent_runtime/completion.py	2026-12-24 16:13:09.011431619 +0000
+@@ -249,6 +249,9 @@
+                         data = json.loads(chunk[6:]) if chunk.startswith('data: ') else None
+                     except (ValueError, TypeError):
+                         data = None
++                    if parent is None and isinstance(data, dict):   # titan patch 40: live timing for the stats popup
++                        from src.titan_timing import observe_live as _t40_live
++                        _t40_live(data)
+                     if not isinstance(data, dict):
+                         if chunk.startswith('event: error'):
+                             # The inner stream may still emit failed-terminal

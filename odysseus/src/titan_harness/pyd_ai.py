@@ -98,7 +98,7 @@ async def _run(turn, emit):
     client = AsyncOpenAI(base_url=turn.base_url(), api_key=os.environ.get("TITAN_LOCAL_API_KEY", "local"),
                          default_headers=turn.headers or None, timeout=1200, max_retries=0)
     provider = OpenAIProvider(openai_client=client)
-    settings = {"max_tokens": turn.max_tokens}
+    settings = {"max_tokens": turn.max_tokens} if turn.max_tokens else {}
     if turn.temperature is not None:
         settings["temperature"] = turn.temperature
     if turn.reasoning_effort:

@@ -37,5 +37,15 @@ def stream_for(args, kwargs):
     except ImportError as e:
         logger.warning("titan backend %s unavailable (%s): using Odysseus's loop", name, e)
         return None
+    from inspect import signature
+    from src.agent_loop import stream_agent_loop
+    from src.agent_runtime.authority import with_request_authority
     from src.titan_harness.turn import Turn
-    return stream(Turn.from_call(args, kwargs))
+
+    # The server request authority is bound by stream_agent_loop's @with_request_authority, which this path skips:
+    # bind it the same way (same signature, same grants), or execute_tool_block denies every tool.
+    async def alt(*a, **k):
+        async for chunk in stream(Turn.from_call(a, k)):
+            yield chunk
+    alt.__signature__ = signature(getattr(stream_agent_loop, "__wrapped__", stream_agent_loop))
+    return with_request_authority(alt)(*args, **kwargs)

@@ -422,6 +422,7 @@ start_server() {   # NAME SOCKFILE GPUS OUTDIR STATEDIR JITDIR: one ComfyUI, no 
   chmod 700 "$SOCKDIR"
   podman pod create --name "$name" --network none --shm-size 8g >/dev/null
   # PCI_BUS_ID order = the same GPU numbering as nvidia-smi; the first GPU listed becomes cuda:0 inside.
+  # shellcheck disable=SC2046  # the node pack names (one word each) are meant to split into arguments
   podman run -d --pod "$name" --name "$name-comfy" \
     --device nvidia.com/gpu=all -e CUDA_DEVICE_ORDER=PCI_BUS_ID -e "CUDA_VISIBLE_DEVICES=$gpus" \
     --cap-drop ALL --security-opt no-new-privileges --read-only \
@@ -512,7 +513,7 @@ preflight() {
 auto_alive() {
   local pid
   pid=$(cat "$APP/auto.pid" 2>/dev/null) || return 1
-  [ -n "$pid" ] && [ "$pid" != "$$" ] && tr '\0' ' ' 2>/dev/null < "/proc/$pid/cmdline" | grep -q 'h3img auto'
+  [ -n "$pid" ] && [ "$pid" != "$$" ] && grep -q 'h3img auto' <<<"$(tr '\0' ' ' 2>/dev/null < "/proc/$pid/cmdline")"
 }
 
 serve() {
@@ -574,7 +575,10 @@ back_to_glm() {
   kill "$LP" 2>/dev/null || true
   stop; rm -f "$DONEFLAG"
   if [ ! -f "$RESUME" ]; then say "no language model was running before, so none is started"; exit 0; fi
-  set -a; . "$RESUME"; set +a
+  set -a
+  # shellcheck source=/dev/null
+  . "$RESUME"
+  set +a
   rm -f "$RESUME"
   case "${H3IMG_RESUME_LLM:-glm53}" in glm53|qwen4) LLM=${H3IMG_RESUME_LLM:-glm53} ;; *) LLM=glm53 ;; esac
   GLM53=$HOME/.local/bin/$LLM
@@ -1063,7 +1067,7 @@ json.dump(j, open(sys.argv[4], "w"))' "$JOBJSON" "$job" "$td" "$d/$job.json"
 }
 
 smoke_cmd() {   # one small render through every graph type (both new model sets must be fetched)
-  local dir=$OUT/smoke-$(date +%m%d%H%M)
+  local dir; dir=$OUT/smoke-$(date +%m%d%H%M)
   auto_alive && die "stop 'h3img auto' first"
   preflight
   glm_up && die "$(running_llm) is running - stop it first"

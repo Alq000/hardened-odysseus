@@ -66,6 +66,7 @@ def test_dataframe_is_shown_as_a_table(ws):
 
 
 def test_matplotlib_figure_is_saved_and_returned_as_png(ws):
+    pytest.importorskip("matplotlib")    # the fake kernel runs this machine's Python; the real one has it (ws-base)
     m, tmp = ws
     text, failed, images = run(m, "import matplotlib.pyplot as plt\nplt.plot([1, 3, 2])\nplt.title('t')")
     assert not failed and len(images) == 1

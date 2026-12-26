@@ -1,0 +1,2 @@
+{"tool": "mcp__1019bff9__ws_write_file", "command": "{\"path\": \"fib.py\", \"content\": \"a, b = 1, 1\\nfor _ in range(20):\\n    print(a)\\n    a, b = b, a + b\\n\"}", "output": "wrote 65 characters to /work/fib.py", "exit_code": 0}
+{"tool": "mcp__1019bff9__ws_run_bash", "command": "{\"command\": \"cd /work && python3 fib.py\"}", "output": "[exit code 0]\n[changed files: /work/fib.py]\n1\n1\n2\n3\n5\n8\n13\n21\n34\n55\n89\n144\n233\n377\n610\n987\n1597\n2584\n4181\n6765\n", "exit_code": 0}

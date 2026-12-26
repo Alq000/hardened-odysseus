@@ -215,9 +215,20 @@
   // ---- frames + state
   let seq = 0, objUrl = null, running = false, live = false, lastSeq = null, okState = false;
   const visible = () => card.isConnected && !card.classList.contains('folded') && !document.hidden;
-  async function pull() {
+  // Rate-limited, single polling chain. pull() is also called on every DOM change (place/fold); the old code started
+  // a new self-rescheduling chain whenever no fetch was in flight, and with a fast 204 answer the chains piled up to
+  // ~250 requests/s (measured 12-24). Outside calls now only schedule the next fetch, never sooner than POLL_MS after
+  // the previous one.
+  const POLL_MS = 200;
+  let pullTimer = null, lastPull = 0;
+  function pull() {
+    if (running || pullTimer || !visible()) return;
+    pullTimer = setTimeout(pullNow, Math.max(0, lastPull + POLL_MS - Date.now()));
+  }
+  async function pullNow() {
+    pullTimer = null;
     if (running || !visible()) return;
-    running = true;
+    running = true; lastPull = Date.now();
     try {
       const r = await fetch('/__overlay/browser/frame?after=' + seq, { cache: 'no-store', credentials: 'omit' });
       if (r.status === 200) {
@@ -232,7 +243,7 @@
       }
     } catch (e) { /* browser not running */ }
     running = false;
-    if (visible()) setTimeout(pull, 200);
+    pull();
   }
   async function state() {
     try {
@@ -601,6 +612,12 @@
   const esc = (t) => String(t).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const human = (n) => n == null ? '' : n < 1024 ? `${n} B` : n < 1 << 20 ? `${(n / 1024).toFixed(1)} KB`
     : n < 1 << 30 ? `${(n / 1048576).toFixed(1)} MB` : `${(n / 1073741824).toFixed(2)} GB`;
+  // inline SVG icons: emoji need an emoji font, which many Linux desktops (and headless Chromium) don't have
+  const svg = (d) => `<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.3"
+    stroke-linejoin="round" style="vertical-align:-2px;opacity:.8;pointer-events:none">${d}</svg>`;
+  const ICON = { dir: svg('<path d="M1.5 3.5h4.5l1.5 1.5h7v8h-13z"/>'),
+                 file: svg('<path d="M3.5 1.5h6l3 3v10h-9z"/><path d="M9.5 1.5v3h3"/>'),
+                 up: svg('<path d="M8 13V3M4 7l4-4 4 4"/>') };
   const api = (sid, what, params) => `/api/titan/workspace/${encodeURIComponent(sid)}/${what}?` + new URLSearchParams(params);
 
   const panel = document.createElement('div');
@@ -625,13 +642,13 @@
     const parts = j.path.split('/').filter(Boolean);
     crumbs.innerHTML = parts.map((p, i) => `<a data-path="${esc('/' + parts.slice(0, i + 1).join('/'))}">${esc(p)}</a>`).join(' / ');
     const rows = [];
-    if (j.parent) rows.push(`<div class="tf-row"><span class="tf-name" data-dir="${esc(j.parent)}">⬑ ..</span></div>`);
+    if (j.parent) rows.push(`<div class="tf-row"><span class="tf-name" data-dir="${esc(j.parent)}">${ICON.up} ..</span></div>`);
     for (const e of j.entries) {
       const when = new Date(e.mtime * 1000).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' });
-      if (e.dir) rows.push(`<div class="tf-row"><span class="tf-name" data-dir="${esc(e.path)}">📁 ${esc(e.name)}</span>
+      if (e.dir) rows.push(`<div class="tf-row"><span class="tf-name" data-dir="${esc(e.path)}">${ICON.dir} ${esc(e.name)}</span>
         <span class="tf-meta">${esc(when)}</span></div>`);
       else rows.push(`<div class="tf-row"><span class="tf-name" ${e.opens ? `data-open="${esc(e.path)}"` : ''}
-        title="${e.opens ? 'Open' : 'This type downloads'}">📄 ${esc(e.name)}</span>
+        title="${e.opens ? 'Open' : 'This type downloads'}">${ICON.file} ${esc(e.name)}</span>
         <span class="tf-meta">${esc(human(e.size))} · ${esc(when)}</span>
         <a class="tf-dl" href="${esc(api(sid, 'file', { path: e.path, download: 1 }))}" download title="Download">↓</a></div>`);
     }

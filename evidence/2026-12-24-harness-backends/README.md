@@ -32,3 +32,20 @@ Patch applies to a clean tree and is idempotent (second run changes nothing).
 ## Not yet done
 - Dev image rebuild with the two pinned packages (needed for arms D/E live), then live smoke tests + the race itself
   (paused: the glm53 prefix-cache hunt has priority and the GPUs are busy with it).
+
+## Race report (report.py race mode) - self-test
+`python3 harness/report.py runs/A runs/B runs/C ...`: every arm vs the first, paired over tasks (mean over repeats per
+task), 95% bootstrap CI, "CI excludes 0" column, success per category, GPU conditions. `race.sh` calls it at the end.
+Self-test output: `race_report_selftest.md` (arms = the qwen4 baseline, the glm53 baseline, and the qwen4 baseline again;
+the self-pair gives 0 with CI [0, 0], as it must). The glm53 numbers there are NOT results: that run lost part of
+repeat 2 to the prefix-cache fault and its redo is paused during the cache hunt.
+
+## Arm "v3" (Odysseus's compact runtime) is switched by the script now
+`harness/toolmode.py compact|full|default` PATCHes the eval endpoint's `model_tool_modes` for the served model
+(`/api/model-endpoints/{id}/models`, upstream API) and checks the answer; `race.sh` sets compact for the v3 arm and
+default for every other arm and at the end. Tested on the dev Odysseus:
+```
+$ python3 harness/toolmode.py compact && python3 harness/toolmode.py default
+GLM-5.3-Flash: tool mode compact
+GLM-5.3-Flash: tool mode default
+```

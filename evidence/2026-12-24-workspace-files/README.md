@@ -35,7 +35,21 @@ The button only appears where Odysseus has patch 47 and the workspaces are mount
 - `patch_apply_clean_tree.txt`: applies to a clean tree; idempotent.
 
 ## Not yet verified
-- **The drawer in a browser.** The dev launcher isn't live (no `/titan-work` mount in dev), so in dev the button stays hidden. Plan: after the benchmark, apply patch 47 in dev and show the drawer with the API mocked in the headless browser. The real check comes on titan after promote.
+- **Real files from a real mount** (the dev launcher has no `/titan-work` mount); comes on titan after promote.
+
+## Browser check (12-24, patch 47 live in dev, API answers mocked in the browser)
+The dev API correctly answers `{"available": false}` (no mount), so the button stays hidden - as designed. To drive the
+real UI code, agent-browser intercepted `/api/titan/workspace/status` (`{"available": true}`) and `.../files`
+(a listing with 2 folders and 4 files) on a dev chat page:
+- the "Files" button appears on the message bar (`02-files-button.png`); clicking it opens the drawer with folders,
+  sizes, dates and download buttons (`01-files-drawer.png`; screenshots cropped to the drawer/button);
+- clicks (`click_behaviour.txt`): a file opens `/api/titan/workspace/<chat>/file?path=%2Fwork%2Freport.md` in a new tab
+  with `noopener`; a folder requests `.../files?path=%2Fwork%2Ffigures`; the download link carries `download=1`;
+  a type that doesn't open (`model.bin`, `opens: false`) has no open action, only download.
+- Fixed on the way: the folder/file icons were emoji, which showed as empty boxes without an emoji font (headless
+  Chromium, many Linux desktops). Now small inline SVG icons (`bar.js.svg-icons.diff`).
+- Found on the way: the browser preview card's polling storm (300-400 requests/s per tab) - see
+  `evidence/2026-12-24-preview-poll-storm`.
 - **File permissions on titan:** files written inside the workspace containers must be readable by the app's user. Unreadable ones answer 403, with no crash. To check after promote.
 
 ## Files changed

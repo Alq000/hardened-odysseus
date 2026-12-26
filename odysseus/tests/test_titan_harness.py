@@ -127,3 +127,12 @@ def test_backend_selection_defaults_to_odysseus(monkeypatch):
     assert H.selected() == "odysseus"
     monkeypatch.setattr("src.settings.get_setting", lambda k, d=None: "thin")
     assert H.selected() == "thin"
+
+
+@pytest.mark.parametrize("given,sent", [(0, None), (None, None), (1500, 1500)])
+def test_no_fixed_output_cap(llm, monkeypatch, backend, given, sent):
+    """No user override -> no max_tokens: the server allows the rest of the context (a fixed 4096 cut glm53 off)."""
+    FakeLLM.script = [{"content": "42"}]
+    t = make_turn(llm, monkeypatch, [], max_tokens=given)
+    collect(t, backend)
+    assert FakeLLM.seen and FakeLLM.seen[0].get("max_tokens") == sent

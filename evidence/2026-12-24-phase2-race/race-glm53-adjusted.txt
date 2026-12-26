@@ -1,0 +1,7 @@
+Adjusted glm53 race: 42 tasks x 2 (excluded: T04, X07 = dev-only memory-approval artifact hitting Odysseus's loop; H02, X01 = alt arms hit the harness's 4096-token output cap)
+thin         success pp  B-A       6.0  95% CI [0.0, 11.9] 
+thin         wall s      B-A     -13.5  95% CI [-32.4, 4.1] 
+thin         prompt tok  B-A   -7270.2  95% CI [-11230.7, -3549.9] *
+pydantic_ai  success pp  B-A       1.2  95% CI [-7.1, 10.7] 
+pydantic_ai  wall s      B-A      10.6  95% CI [-12.2, 32.5] 
+pydantic_ai  prompt tok  B-A   26420.5  95% CI [9059.0, 45167.5] *

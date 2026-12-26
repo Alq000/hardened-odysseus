@@ -1,0 +1,53 @@
+#!/usr/bin/env bash
+# titan-browser regression suite - one command:   bash tests/run        (exit 0 = everything passed)
+#   1. bash -n          every shell script (files/*, install, tests/run)
+#   2. shellcheck       the same scripts, warnings and up (SHELLCHECK=path, else shellcheck on PATH; required)
+#   3. python compile   every .py in files/ and tests/ (no bytecode written: the package may be read-only)
+#   4. pytest           tests/: launchers against fake podman/nginx (exact commands, podman rules, phone binding),
+#                       odysseus-patches.py on a clean upstream checkout, gate/proxy/ctl allow-deny, llm_gate,
+#                       ws_mcp, masked edit, status export
+# Env: ODY_UPSTREAM=<Odysseus git repo> (default /work/odysseus), SUITE_SKIP_SHELLCHECK=1 (cc promote
+#   runs the shellcheck step on titan itself and the rest in a no-network container).
+set -uo pipefail
+cd "$(dirname "$0")/.." || exit 2
+export PYTHONDONTWRITEBYTECODE=1 ODY_REQUIRE_UPSTREAM=1
+fail=0
+ok() { printf '  ok    %s\n' "$1"; }
+bad() { printf '  FAIL  %s\n' "$1"; fail=1; }
+
+mapfile -t SCRIPTS < <(for f in files/* install tests/run; do
+  [ -f "$f" ] && grep -qE '^#!.*(/|env )(ba)?sh\b' <<<"$(head -n1 "$f")" && printf '%s\n' "$f"; done)
+echo "titan-browser regression suite (${#SCRIPTS[@]} shell scripts)"
+
+n=0; for f in "${SCRIPTS[@]}"; do bash -n "$f" 2>&1 | sed 's/^/        /' || true; bash -n "$f" 2>/dev/null || n=$((n + 1)); done
+[ "$n" = 0 ] && ok "bash -n" || bad "bash -n: $n script(s) with syntax errors"
+
+if [ "${SUITE_SKIP_SHELLCHECK:-0}" = 1 ]; then
+  echo "  skip  shellcheck (run by the caller)"
+else
+  SC=${SHELLCHECK:-$(command -v shellcheck || true)}
+  if [ -z "$SC" ]; then bad "shellcheck: not installed (pacman -S shellcheck)"
+  elif "$SC" -S warning "${SCRIPTS[@]}" > /tmp/titan-suite-shellcheck.$$ 2>&1; then ok "shellcheck"
+  else bad "shellcheck"; sed 's/^/        /' /tmp/titan-suite-shellcheck.$$ | head -60; fi
+  rm -f /tmp/titan-suite-shellcheck.$$
+fi
+
+mapfile -t PY < <(find files tests -name '*.py' -not -path '*/__pycache__/*' | sort)
+if python3 -I -c 'import sys
+bad = []
+for f in sys.argv[1:]:
+    try:
+        compile(open(f, "rb").read(), f, "exec")
+    except SyntaxError as e:
+        bad.append(f"{f}:{e.lineno}: {e.msg}")
+print("\n".join("        " + b for b in bad)); sys.exit(1 if bad else 0)' "${PY[@]}"; then ok "python compile (${#PY[@]} files)"
+else bad "python compile"; fi
+
+if python3 -m pytest -q -p no:cacheprovider tests 2>&1 | tail -n 25 | sed 's/^/        /' | tee /tmp/titan-suite-pytest.$$ | tail -n 25; then :; fi
+if grep -qE '^ +[0-9]+ passed' /tmp/titan-suite-pytest.$$ && ! grep -qE '[0-9]+ (failed|error)' /tmp/titan-suite-pytest.$$; then
+  ok "pytest"
+else bad "pytest"; fi
+rm -f /tmp/titan-suite-pytest.$$
+
+if [ "$fail" = 0 ]; then echo "SUITE PASSED"; else echo "SUITE FAILED"; fi
+exit "$fail"

@@ -249,6 +249,9 @@ def with_completion_gate(func):
                         data = json.loads(chunk[6:]) if chunk.startswith('data: ') else None
                     except (ValueError, TypeError):
                         data = None
+                    if parent is None and isinstance(data, dict):   # titan patch 40: live timing for the stats popup
+                        from src.titan_timing import observe_live as _t40_live
+                        _t40_live(data)
                     if not isinstance(data, dict):
                         if chunk.startswith('event: error'):
                             # The inner stream may still emit failed-terminal

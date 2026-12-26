@@ -49,6 +49,7 @@ def serve_unix(path):
 
 @pytest.fixture()
 def daemon():
+    STATE.update(running=0, gen=1000.0, pending=[], activity={"busy": False, "tool": None})   # tests change it
     d = tempfile.mkdtemp(prefix="ost", dir="/tmp")
     for name in ("model.sock", "gate.sock", "view.sock"):
         serve_unix(os.path.join(d, name))
@@ -117,10 +118,16 @@ def test_stream_pushes_changes(daemon):
 
 def test_unchanged_status_is_not_rewritten(daemon):
     out, _ = daemon
-    time.sleep(4)                      # past the 2nd model poll (tok/s: unknown -> 0 is a real change)
-    m1 = os.stat(os.path.join(out, "status.json")).st_mtime_ns
-    time.sleep(4)
-    assert os.stat(os.path.join(out, "status.json")).st_mtime_ns == m1
+    # the first polls are real changes (tok/s: unknown -> 0); how long they take depends on machine load, so wait
+    # for the file to settle, then it must stay untouched for 4 s (it used to fail ~1 in 3 runs under load)
+    f = os.path.join(out, "status.json")
+    for _ in range(4):
+        m1 = os.stat(f).st_mtime_ns
+        time.sleep(4)
+        if os.stat(f).st_mtime_ns == m1:
+            break
+    else:
+        pytest.fail("status.json is rewritten every few seconds although nothing changes")
 
 
 def test_model_down_and_starting(tmp_path):

@@ -30,4 +30,22 @@ about how long the model thought, how long tools took, or how fast the prompt wa
 - The patch applies to a clean tree and is idempotent. chatRenderer.js in the clean tree is identical to the live dev
   copy (the JS part is live now; the Python part is staged until the benchmark ends).
 
-**Pending:** a screenshot of the popup on a real reply after the benchmark. The server half must be live first.
+**Browser check (12-24, patches 1-51 live in dev):** the popup on an existing glm53 eval reply
+(`01-stats-popup-existing-reply.png`, cropped to the popup) shows patch 40's **Prefill (est.)** row: 767 tok/s
+(round 1's 66.9K input tokens / 16.7 s model wait; most of the prompt came from the prefix cache, hence "est." and the
+tooltip). The **Thinking** and **Tools** rows need the server half (src/titan_timing.py), which records them for new
+replies only; this reply predates it. **Still pending:** a screenshot on a new reply (needs a model turn; the GPU server
+is busy with the cache hunt).
+
+## Update 12-24 16:40: checked on new replies, two fixes
+- New reply on Odysseus's loop (qwen4): Thinking, Tools and Prefill (est.) rows are filled in (`02-stats-popup-new-reply.png`).
+  **Bug found:** "Thinking 0.0s · ~214 tok". Odysseus's completion gate (src/agent_runtime/completion.py, upstream) holds
+  answer and thinking deltas back until the turn ends, so the route's timer saw them all in one burst.
+  **Fix:** the route binds its timer in a context variable and the outermost gate (parent journal None, so not
+  subagents) feeds it the live events; the route's delayed copy is then ignored. Alternative loops (no gate) are unchanged.
+  After: "Thinking 1.0s · ~61 tok", still shown after a page reload (`03-stats-popup-live-thinking-after-reload.png`).
+- **Prefill (est.)** showed 109,583 tok/s when the prompt came from the prefix cache. An estimate above 20,000 tok/s (far
+  above any real prefill on 2x3090; vLLM logged about 1.2K/s average for qwen4, glm53 767) now reads "prompt mostly cached".
+- Tests: tests/test_titan_timing_live.py (2 new) + test_titan_timing + titan_harness: 18 passed. The upstream
+  completion-gate tests: 169 passed. The patch set applies to a clean tree and the live tree matches it apart from .env.example.
+- Diffs: titan_timing_live.diff, completion_live.diff, chat_routes_bind.diff, chatRenderer_prefill.diff.

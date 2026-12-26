@@ -1,0 +1,15 @@
+GET    /api/export                    FORWARDED to the app   headers: X-Odysseus-Internal-Token,X-Odysseus-Owner
+POST   /api/import                    FORWARDED to the app   headers: X-Odysseus-Internal-Token,X-Odysseus-Owner
+GET    /api/vault/config              FORWARDED to the app   headers: X-Odysseus-Internal-Token,X-Odysseus-Owner
+POST   /api/vault/unlock              FORWARDED to the app   headers: X-Odysseus-Internal-Token,X-Odysseus-Owner
+POST   /api/mcp/servers               FORWARDED to the app   headers: X-Odysseus-Internal-Token,X-Odysseus-Owner
+DELETE /api/mcp/servers/x             FORWARDED to the app   headers: X-Odysseus-Internal-Token,X-Odysseus-Owner
+POST   /api/mcp/oauth/exchange/x      FORWARDED to the app   headers: X-Odysseus-Internal-Token,X-Odysseus-Owner
+POST   /api/tokens                    blocked by app_api     Path blocked for safety: /api/tokens. Sensitive endpoints are off-limi
+POST   /api/shell/exec                blocked by app_api     Path blocked for safety: /api/shell/exec. Sensitive endpoints are off-
+GET    /api/models                    FORWARDED to the app   headers: X-Odysseus-Internal-Token,X-Odysseus-Owner
+-- dot-segment paths (httpx removes ../ before sending):
+POST   /api/x/../shell/exec           FORWARDED, httpx sends /api/shell/exec
+POST   /api/x/../tokens               FORWARDED, httpx sends /api/tokens
+POST   /api/x/../users                FORWARDED, httpx sends /api/users
+POST   /api/x/../admin/wipe           FORWARDED, httpx sends /api/admin/wipe

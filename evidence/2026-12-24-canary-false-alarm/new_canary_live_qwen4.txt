@@ -1,0 +1,16 @@
+{
+ "expect": "text:**RFC 2606**, titled \"Reserved Top Level DNS Names,\"",
+ "cached": [
+  "text:RFC 2606, \"Reserved Top Level DNS Names,\" published",
+  "text:**RFC 2606** \u2014 \"Reserved Top Level DNS Names\"",
+  "text:The top-level domain **.example** is reserved by **RFC"
+ ],
+ "salted": [
+  "text:**RFC 2606**, titled \"Reserved Top Level DNS Names,\"",
+  "text:**RFC 2606**, published in **June 1999** (\"Reserved Top",
+  "text:**RFC 2606**, \"Reserved Top Level DNS Names,\" published"
+ ],
+ "cached_ok": "3/3",
+ "salted_ok": "3/3"
+}
+HEALTHY

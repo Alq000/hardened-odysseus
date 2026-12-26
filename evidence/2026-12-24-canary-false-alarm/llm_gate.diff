@@ -1,0 +1,59 @@
+--- /tmp/llm_gate.pre-overlap.py	2026-12-24 15:14:40.484428331 +0000
++++ titan-browser/files/llm_gate.py	2026-12-24 15:16:11.104730030 +0000
+@@ -127,7 +127,8 @@
+         return True
+ 
+ 
+-PROBE_WORDS = 6
++PROBE_TOKENS = 48
++MIN_OVERLAP = 0.25   # word-set Jaccard between two probe answers that count as "the same answer"
+ 
+ 
+ def _probe_body(salt=None):
+@@ -142,7 +143,7 @@
+     b["messages"] = head
+     for k in ("stream", "stream_options", "logprobs", "top_logprobs", "n", "max_completion_tokens", "cache_salt"):
+         b.pop(k, None)
+-    b.update({"max_tokens": 16, "temperature": 0, "seed": 0})
++    b.update({"max_tokens": PROBE_TOKENS, "temperature": 0, "seed": 0})
+     if salt:
+         b["cache_salt"] = salt
+     return json.dumps(b).encode()
+@@ -154,21 +155,30 @@
+         raise RuntimeError(f"probe HTTP {st}")
+     m = json.loads(body)["choices"][0]["message"]
+     calls = [c["function"]["name"] for c in m.get("tool_calls") or []]
+-    # Coarse signature: the first words + tool names. A corrupted cache changes the answer from the first words on;
+-    # a healthy cache hit on a hybrid (recurrent-state) model may differ numerically a few tokens later, which must
+-    # not count as corruption.
+-    words = " ".join([m.get("reasoning_content") or m.get("reasoning") or "", m.get("content") or ""]).split()
+-    return " ".join(words[:PROBE_WORDS]) + "|" + ",".join(calls)
++    text = " ".join([m.get("reasoning_content") or m.get("reasoning") or "", m.get("content") or ""])
++    return (frozenset(re.findall(r"[a-z0-9]+(?:[-.][a-z0-9]+)*", text.lower())), tuple(calls))
++
++
++def _same(a, b):
++    """Same answer = same tool calls and real word overlap. Even at temperature 0 a cached and a cache-bypassed
++    request differ in wording (other batch shapes, other float rounding; measured on qwen4 2xGPU 12-24: the two
++    sides systematically preferred different openings); a corrupted cache answered a different question
++    ("your message came through empty" instead of a tool call), which shares almost no words."""
++    if a[1] != b[1]:
++        return False
++    if not a[0] and not b[0]:
++        return True
++    return bool(a[0] and b[0]) and len(a[0] & b[0]) / len(a[0] | b[0]) >= MIN_OVERLAP
+ 
+ 
+ async def _cache_ok():
+     """True = healthy, False = corrupted (bypassed answers agree with each other, cached ones don't)."""
+     S["cache_checks"] += 1
+     c1, s1 = await _probe(), await _probe(os.urandom(8).hex())
+-    if c1 == s1:
++    if _same(c1, s1):
+         return True
+     c2, s2 = await _probe(), await _probe(os.urandom(8).hex())
+-    if s1 == s2 and c1 != s1 and c2 != s1:
++    if _same(s1, s2) and not any(_same(c, s) for c in (c1, c2) for s in (s1, s2)):
+         return False
+     return True                  # nondeterministic wobble, not the cache
+ 

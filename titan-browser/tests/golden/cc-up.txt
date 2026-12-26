@@ -1,0 +1,22 @@
+podman image exists localhost/cc:1
+podman image exists localhost/odysseus:abc1234-p123456
+podman network exists cc-net
+podman network exists cc-out
+podman network inspect cc-net --format '{{.Internal}}'
+podman inspect -f '{{.State.Running}}' cc-proxy
+podman container exists cc-proxy
+podman run -d --name cc-proxy --network cc-net:ip=10.89.77.2 --network cc-out --cap-drop ALL --security-opt no-new-privileges --read-only --pids-limit 256 --memory 256m --user 65534:65534 -v ~/.local/share/cc/cc_proxy.py:/cc_proxy.py:ro -v ~/cc/proxy:/cfg:ro --entrypoint python3 localhost/odysseus:abc1234-p123456 -I /cc_proxy.py 10.89.77.2 3128 /cfg/allow.txt
+podman image exists localhost/ody-bridge:1
+podman inspect -f '{{.State.Running}}' cc-llm
+podman container exists cc-llm
+podman run -d --name cc-llm --network cc-net:ip=10.89.77.3 --cap-drop ALL --security-opt no-new-privileges --read-only --pids-limit 256 --memory 128m -v ~/.local/share/glm53/sock:/glm53 -v ~/.local/share/maya-sock:/maya localhost/ody-bridge:1 sh -c 'socat TCP-LISTEN:8091,bind=10.89.77.3,reuseaddr,fork UNIX-CONNECT:/glm53/glm53.sock & exec socat TCP-LISTEN:8090,bind=10.89.77.3,reuseaddr,fork UNIX-CONNECT:/maya/maya.sock'
+podman inspect -f '{{.State.Running}}' cc-web
+podman container exists cc-web
+podman run -d --name cc-web --network cc-net:ip=10.89.77.20 --cap-drop ALL --security-opt no-new-privileges --read-only --pids-limit 256 --memory 128m -v ~/cc/dev/web:/web localhost/ody-bridge:1 socat TCP-LISTEN:7101,bind=10.89.77.20,reuseaddr,fork UNIX-CONNECT:/web/web.sock
+podman inspect -f '{{.State.Running}}' cc-main
+podman container exists cc-main
+podman run -d --name cc-main --hostname cc --network cc-net:ip=10.89.77.10 --dns none --add-host cc-proxy:10.89.77.2 --add-host cc-llm:10.89.77.3 --add-host dev:10.89.77.20 --add-host gpu:10.89.77.30 --userns keep-id:uid=1000,gid=1000 --user 1000:1000 --cap-drop ALL --security-opt no-new-privileges --pids-limit 4096 --memory 16g --cpus 16 --shm-size 1g -v ~/cc/home:/home/claude -v ~/cc/work:/work -v ~/cc/ctl:/run/cc -w /work -v ~/models:/models:ro -v ~/cc/models:/models-cc -e HOME=/home/claude -e CLAUDE_CONFIG_DIR=/home/claude/.claude -e TERM=xterm-256color -e LANG=C.UTF-8 -e HTTPS_PROXY=http://10.89.77.2:3128 -e https_proxy=http://10.89.77.2:3128 -e HTTP_PROXY=http://10.89.77.2:3128 -e http_proxy=http://10.89.77.2:3128 -e NO_PROXY=localhost,127.0.0.1,::1,dev,gpu,10.89.77.3,10.89.77.20,10.89.77.30 -e no_proxy=localhost,127.0.0.1,::1,dev,gpu,10.89.77.3,10.89.77.20,10.89.77.30 localhost/cc:1
+podman exec -it -e TERM=dumb cc-main bash
+# --- other calls (sorted)
+odysseus start
+python3-service cc_ctl.py ~/cc/ctl/ctl.sock $SHARE/cc ~/cc/dev ~/cc/run

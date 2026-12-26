@@ -1,0 +1,8 @@
+# inside the artifact frame (same mountArtifact):
+navigator.sendBeacon('/api/health?beacon_probe_rel=1','x')                  -> true (queued)
+navigator.sendBeacon('http://127.0.0.2:7101/api/health?beacon_probe_abs=1','x') -> true (queued)
+$ devctl logs app 200 | grep -c beacon_probe
+0
+# control, from outside the frame:
+$ curl -X POST "http://dev:7101/api/health?beacon_probe_ctl=1"; devctl logs app 300 | grep beacon_probe
+INFO:     <dev-net-ip>:42600 - "POST /api/health?beacon_probe_ctl=1 HTTP/1.1" 405 Method Not Allowed

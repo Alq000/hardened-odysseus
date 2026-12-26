@@ -1,0 +1,12 @@
+{"at": 1798106148.686603, "min": 5.0, "sent": 17, "healthy": true, "expect": "tool:br_open", "cached": ["tool:br_open"], "salted": ["tool:br_open"], "cached_ok": "1/1", "salted_ok": "1/1"}
+{"at": 1798106541.642206, "min": 12.2, "sent": 33, "healthy": true, "expect": "tool:br_open", "cached": ["tool:br_open"], "salted": ["tool:br_open"], "cached_ok": "1/1", "salted_ok": "1/1"}
+{"at": 1798106931.6339617, "min": 18.8, "sent": 51, "healthy": true, "expect": "tool:br_open", "cached": ["tool:br_open"], "salted": ["tool:br_open"], "cached_ok": "1/1", "salted_ok": "1/1"}
+{"at": 1798107319.5624013, "min": 25.3, "sent": 76, "healthy": true, "expect": "tool:br_open", "cached": ["tool:br_open"], "salted": ["tool:br_open"], "cached_ok": "1/1", "salted_ok": "1/1"}
+{"at": 1798107713.726841, "min": 31.7, "sent": 95, "healthy": true, "expect": "tool:br_open", "cached": ["tool:br_open"], "salted": ["tool:br_open"], "cached_ok": "1/1", "salted_ok": "1/1"}
+{"at": 1798108113.8035808, "min": 38.3, "sent": 113, "healthy": true, "expect": "tool:br_open", "cached": ["tool:br_open"], "salted": ["tool:br_open"], "cached_ok": "1/1", "salted_ok": "1/1"}
+{"at": 1798108525.8259945, "min": 45.0, "sent": 132, "healthy": true, "expect": "tool:br_open", "cached": ["tool:br_open"], "salted": ["tool:br_open"], "cached_ok": "1/1", "salted_ok": "1/1"}
+{"at": 1798108925.879502, "min": 51.9, "sent": 153, "healthy": true, "expect": "tool:br_open", "cached": ["tool:br_open"], "salted": ["tool:br_open"], "cached_ok": "1/1", "salted_ok": "1/1"}
+{"at": 1798109313.2594514, "min": 58.5, "sent": 177, "healthy": true, "expect": "tool:br_open", "cached": ["tool:br_open"], "salted": ["tool:br_open"], "cached_ok": "1/1", "salted_ok": "1/1"}
+{"at": 1798109699.8237493, "min": 65.0, "sent": 202, "healthy": true, "expect": "tool:br_open", "cached": ["tool:br_open"], "salted": ["tool:br_open"], "cached_ok": "1/1", "salted_ok": "1/1"}
+{"at": 1798110095.468549, "min": 71.4, "sent": 224, "healthy": true, "expect": "tool:br_open", "cached": ["tool:br_open"], "salted": ["tool:br_open"], "cached_ok": "1/1", "salted_ok": "1/1"}
+{"at": 1798110506.0089343, "min": 78.0, "sent": 244, "healthy": true, "expect": "tool:br_open", "cached": ["tool:br_open"], "salted": ["tool:br_open"], "cached_ok": "1/1", "salted_ok": "1/1"}

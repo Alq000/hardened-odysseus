@@ -1,0 +1,19 @@
+cc: regression suite: shellcheck here, everything else in a container without network (log: /tmp/promo-demo/home/cc/stage.qXHOZf.suite.log)
+  ok    bash -n
+  skip  shellcheck (run by the caller)
+  ok    python compile (34 files)
+        144 passed, 1 skipped in 81.95s (0:01:21)
+  ok    pytest
+SUITE PASSED
+cc: the full change is in /tmp/promo-demo/home/cc/stage.qXHOZf.diff - read it all (it opens now; q to close)
+diff -ruN '--exclude=.git' '--exclude=__pycache__' '--exclude=data' '--exclude=logs' '--exclude=.cache' '--exclude=node_modules' /tmp/promo-demo/home/cc/base/titan-browser/files/no-agent.txt /tmp/promo-demo/home/cc/stage.qXHOZf/files/no-agent.txt
+--- /tmp/promo-demo/home/cc/base/titan-browser/files/no-agent.txt	2026-12-05 19:35:16.000000000 +0000
++++ /tmp/promo-demo/home/cc/stage.qXHOZf/files/no-agent.txt	2026-12-25 02:19:01.000000000 +0000
+@@ -172,3 +172,4 @@
+ printfriendly.com     block
+ 
+ # ---- your own additions below (use 'block' to stop the agent opening a site at all)
++# demo change
+Install exactly this onto your REAL Odysseus? It stops your real Odysseus, installs, rebuilds the image.
+Stop glm53 / h3img first (the installer refuses while a model runs). Type yes: cc: not installed
+rc=0

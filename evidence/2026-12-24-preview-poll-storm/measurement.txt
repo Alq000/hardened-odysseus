@@ -1,0 +1,11 @@
+# headless Chromium, dev Odysseus chat with the agent-browser preview card, page reloaded for each version;
+# frame requests counted with the Resource Timing API (buffer raised to 100000)
+old bar.js:   {"after_10s_per_s":401,"after_45s_per_s":297.6}
+fixed bar.js: {"after_10s_per_s":5,"after_45s_per_s":5}
+# without a reload (same page, older chains kept running): 255 -> 328 -> 416 requests/s over ~3 minutes
+# stack of the frame fetches in the old version (2 s sample):
+#  pull (bar.js:305) <- place (bar.js:295) <- MutationObserver callback (bar.js:372): 85
+#  pull (bar.js:305) [setTimeout chains]: 482
+# the endpoint answers in ~1.5 ms with 204 when there is no new frame:
+$ curl -s -o /dev/null -w "%{http_code} %{time_total}s\n" "http://dev:7101/__overlay/browser/frame?after=13856"
+204 0.001470s

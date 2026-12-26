@@ -1,0 +1,46 @@
+19 upstream test files that mention app_api + test_execution_filesystem_boundary.py + test_titan_app_api_paths.py
+== WITHOUT patch 52
+        assert "private_browser" not in failed.offered
+        failed = await _clean_route_contract(monkeypatch, message, history=failed_history)
+        failed_history = [{"role": "assistant", "metadata": {"tool_events": [{
+25 failed, 2310 passed, 2 warnings in 49.83s
+FAILED tests/test_agent_loop.py::test_web_search_followup_keeps_prior_browser_subject_anchor
+FAILED tests/test_chat_route_tool_policy.py::test_clean_preview_only_offers_browser_for_explicit_or_typed_warm_turns
+FAILED tests/test_execution_filesystem_boundary.py::test_probe_and_acquire_agree_on_what_this_host_enforces
+FAILED tests/test_titan_app_api_paths.py::test_privileged_paths_never_reach_the_app[DELETE-/api/mcp/servers/x]
+FAILED tests/test_titan_app_api_paths.py::test_privileged_paths_never_reach_the_app[DELETE-/api/x/../admin/wipe/chats]
+FAILED tests/test_titan_app_api_paths.py::test_privileged_paths_never_reach_the_app[GET-//api/tokens]
+FAILED tests/test_titan_app_api_paths.py::test_privileged_paths_never_reach_the_app[GET-/API/Tokens]
+FAILED tests/test_titan_app_api_paths.py::test_privileged_paths_never_reach_the_app[GET-/api/%2e%2e/api/tokens]
+FAILED tests/test_titan_app_api_paths.py::test_privileged_paths_never_reach_the_app[GET-/api/export]
+FAILED tests/test_titan_app_api_paths.py::test_privileged_paths_never_reach_the_app[GET-/api/vault/config]
+FAILED tests/test_titan_app_api_paths.py::test_privileged_paths_never_reach_the_app[GET-/api/x/%2e%2e/tokens]
+FAILED tests/test_titan_app_api_paths.py::test_privileged_paths_never_reach_the_app[GET-/api/x/../export]
+FAILED tests/test_titan_app_api_paths.py::test_privileged_paths_never_reach_the_app[GET-/api/x/../users]
+FAILED tests/test_titan_app_api_paths.py::test_privileged_paths_never_reach_the_app[GET-/api\\tokens]
+FAILED tests/test_titan_app_api_paths.py::test_privileged_paths_never_reach_the_app[PATCH-/api/mcp/servers/x]
+FAILED tests/test_titan_app_api_paths.py::test_privileged_paths_never_reach_the_app[POST-/api/./shell/exec]
+FAILED tests/test_titan_app_api_paths.py::test_privileged_paths_never_reach_the_app[POST-/api/import]
+FAILED tests/test_titan_app_api_paths.py::test_privileged_paths_never_reach_the_app[POST-/api/mcp/oauth/exchange/x]
+FAILED tests/test_titan_app_api_paths.py::test_privileged_paths_never_reach_the_app[POST-/api/mcp/servers]
+FAILED tests/test_titan_app_api_paths.py::test_privileged_paths_never_reach_the_app[POST-/api/vault/unlock]
+FAILED tests/test_titan_app_api_paths.py::test_privileged_paths_never_reach_the_app[POST-/api/x/../tokens]
+FAILED tests/test_tool_policy.py::test_agent_loop_retries_web_after_retry_preamble
+FAILED tests/test_tool_policy.py::test_contextual_browser_discovery_cannot_drop_prior_subject
+FAILED tests/test_tool_policy.py::test_contextual_web_followup_matrix_restores_missing_subject_anchor
+FAILED tests/test_tool_policy.py::test_contextual_web_followup_trusts_topical_model_query
+
+== WITH patch 52
+        assert "private_browser" not in failed.offered
+        failed = await _clean_route_contract(monkeypatch, message, history=failed_history)
+        failed_history = [{"role": "assistant", "metadata": {"tool_events": [{
+7 failed, 2328 passed, 2 warnings in 43.16s
+FAILED tests/test_agent_loop.py::test_web_search_followup_keeps_prior_browser_subject_anchor
+FAILED tests/test_chat_route_tool_policy.py::test_clean_preview_only_offers_browser_for_explicit_or_typed_warm_turns
+FAILED tests/test_execution_filesystem_boundary.py::test_probe_and_acquire_agree_on_what_this_host_enforces
+FAILED tests/test_tool_policy.py::test_agent_loop_retries_web_after_retry_preamble
+FAILED tests/test_tool_policy.py::test_contextual_browser_discovery_cannot_drop_prior_subject
+FAILED tests/test_tool_policy.py::test_contextual_web_followup_matrix_restores_missing_subject_anchor
+FAILED tests/test_tool_policy.py::test_contextual_web_followup_trusts_topical_model_query
+
+The 7 failures are the same with and without patch 52 (pre-existing on the patched tree): no regression.

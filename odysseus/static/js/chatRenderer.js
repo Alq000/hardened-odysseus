@@ -122,7 +122,8 @@ export function titanStatRows(m) {
     if (inTok && wait && wait >= 0.05) { prefill = inTok / wait; est = true; }
   }
   if (prefill !== null && prefill > 0) {
-    const v = `${Math.round(prefill).toLocaleString()} tok/s`;
+    // An estimate far above any real prefill speed only means the prompt came from the prefix cache.
+    const v = est && prefill > 20000 ? 'prompt mostly cached' : `${Math.round(prefill).toLocaleString()} tok/s`;
     out.push(est ? row('<span title="Round 1 input tokens / wait before its first token. A cached prompt prefix counts as read, so this can exceed the real prefill speed.">Prefill (est.)</span>', v) : row('Prefill', v));
   }
   return out.join('');

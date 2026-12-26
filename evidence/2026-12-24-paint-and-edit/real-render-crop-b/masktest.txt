@@ -1,0 +1,7 @@
+reusing /work/evidence/2026-12-24-paint-and-edit/real-render/01-original.png
+crop box (496, 48, 480, 448)
+masked edit: /work/.gpu-home/comfy/out/qmaskedit-f71dce7e_00001_.png exec 25.4s wall 26.1s
+outside mask (> 36px away): pixels changed 0 of 894527, max diff 0
+inside mask: mean diff 36.6, pixels changed >16: 34.6%
+feather band: max diff 100
+RESULT: PASS

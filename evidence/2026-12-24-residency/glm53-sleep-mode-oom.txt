@@ -1,0 +1,5 @@
+22:(APIServer pid=8440) INFO 12-24 21:36:58 [model.py:610] Enabling cumem allocator because sleep mode requires it.
+324:CUDA Error: out of memory at /workspace/csrc/cumem_allocator.cpp:163
+336:CUDA Error: out of memory at /workspace/csrc/cumem_allocator.cpp:163
+370:(Worker_TP1 pid=8540) ERROR 12-24 21:39:14 [multiproc_executor.py:944] torch.OutOfMemoryError: CUDA out of memory. Tried to allocate 184.00 MiB. GPU 1 has a total capacity of 23.58 GiB of which 169.19 MiB is free. Including non-PyTorch memory, this process has 22.96 GiB memory in use. Of the all
+402:(Worker_TP0 pid=8528) ERROR 12-24 21:39:14 [multiproc_executor.py:944] torch.OutOfMemoryError: CUDA out of memory. Tried to allocate 186.00 MiB. GPU 0 has a total capacity of 23.58 GiB of which 95.75 MiB is free. Including non-PyTorch memory, this process has 23.38 GiB memory in use. Of the allo

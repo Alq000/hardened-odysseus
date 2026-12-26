@@ -1,0 +1,4 @@
+odysseus       answers>=30 deltas:  70  delivered in <0.2 s (not streamed):  49 (70%)  median deltas/s 6000
+thin           answers>=30 deltas:  89  delivered in <0.2 s (not streamed):   0 (0%)  median deltas/s 116
+pydantic_ai    answers>=30 deltas:  88  delivered in <0.2 s (not streamed):   0 (0%)  median deltas/s 116
+openai_agents  answers>=30 deltas:  88  delivered in <0.2 s (not streamed):   0 (0%)  median deltas/s 116

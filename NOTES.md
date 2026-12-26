@@ -17,7 +17,7 @@ chat (visible even when the node is collapsed); a "Browser" pill in .chat-input-
 #chat-history when the chat has no br_* call; poll frames only while attached+unfolded+visible; img without the
 native 1.1 scale; a bit taller max-height.
 Testing:
-- agent-browser: use http://10.89.77.20:7101 (http://dev:7101 gives ERR_SSL_PROTOCOL_ERROR in it). `shot` failed too.
+- agent-browser: use /work/tools/ab (wrapper: --host-resolver-rules MAP 127.0.0.2 -> 10.89.77.20) with origin http://127.0.0.2:7101 . NOT http://dev:7101 (.dev is HSTS-preloaded -> forced HTTPS) and NOT http://10.89.77.20:7101 (host check -> 403 on all static files, app never boots). `shot` fails for the same reasons.
 - dev app CANNOT reach the sandbox (10.89.77.10:8000 timed out), so the stub model must run in the GPU workbench
   (gpu:8000 = 127.0.0.1:8092/v1 for Odysseus). Stub: evidence/.../tools/stub_model.py (scripted br_open -> br_scroll
   -> answer). Also register MCP server 'browser' = http://127.0.0.1:8098/mcp in dev (none registered yet).

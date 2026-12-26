@@ -1,0 +1,8 @@
+budget=None: completion_tokens=2137 reasoning_words=597 answer='boxed{(-22,-10),\\ (-9,-10),\\ (-9,-3),\\ (-4,0),\\ (-1,-3),\\ (-1,2),\\ (3,0),\\ (3,5),\\ (6,2),\\ (11,5),\\ (11,12),\\ (24,12)}$$' 18.3s
+budget=0: completion_tokens=963 reasoning_words=0 answer='\\,(-9,-3),\\,(-4,0),\\,(-1,-3),\\,(-1,2),\\,(3,0),\\,(3,5),\\,(6,2),\\,(11,5),\\,(11,12),\\,(23,12)\\}$$\n\nTwelve solutions in all.' 8.7s
+budget=128: completion_tokens=912 reasoning_words=71 answer='(11,5),\\ (6,2),\\ (3,5),\\ (3,0),\\ (-1,2),\\ (-2,-3),\\ (-4,0),\\ (-9,-3),\\ (-10,-10),\\ (-22,-12)$$\n\nTwelve solutions in all.' 8.1s
+budget=512: completion_tokens=1245 reasoning_words=269 answer='6,0),\\ (-1,2),\\ (3,5),\\ (11,12),$$\n$$(-9,-10),\\ (-1,-3),\\ (3,0),\\ (6,2),\\ (11,5),\\ (24,12)\\}$$\n\nTwelve solutions in all.' 11.0s
+budget=None shown 12 right 12 wrong 0 (answer text truncated in log: right counts are lower bounds)
+budget=0 shown 10 right 9 wrong 1 (answer text truncated in log: right counts are lower bounds)
+budget=128 shown 10 right 7 wrong 3 (answer text truncated in log: right counts are lower bounds)
+budget=512 shown 9 right 9 wrong 0 (answer text truncated in log: right counts are lower bounds)
