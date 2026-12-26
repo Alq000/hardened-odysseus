@@ -5,7 +5,7 @@ podman image exists localhost/ody-browser:1
 podman container exists ody-browser-login
 podman rm -f ody-browser
 podman run --rm --network none --entrypoint id localhost/ody-browser:1 -u pwuser
-podman run --name ody-browser --userns keep-id:uid=1001,gid=1001 --cap-drop ALL --security-opt no-new-privileges --security-opt seccomp=~/.local/share/odysseus-browser/seccomp.json --read-only --tmpfs /tmp:rw,size=512m,mode=1777 --tmpfs /home/pwuser:rw,size=256m,mode=1777 --shm-size 1g --memory 4g --memory-swap 4g --pids-limit 2048 --cpus 4 --network pasta -v ~/.local/share/odysseus-browser/profile:/profile -v ~/odysseus-browser:/config:ro -d -v ~/.local/share/odysseus-browser/sock:/run/br -v ~/.local/share/odysseus-browser/vault:/vault -v ~/.local/share/odysseus-gate/ask:/run/gate localhost/ody-browser:1 serve
+podman run --name ody-browser --userns keep-id:uid=1001,gid=1001 --cap-drop ALL --security-opt no-new-privileges --security-opt seccomp=~/.local/share/odysseus-browser/seccomp.json --read-only --tmpfs /tmp:rw,size=512m,mode=1777 --tmpfs /home/pwuser:rw,size=256m,mode=1777 --shm-size 1g --memory 4g --memory-swap 4g --pids-limit 2048 --cpus 4 --network none -v ~/.local/share/odysseus-browser/proxy:/run/br-proxy -e BR_PROXY_SOCK=/run/br-proxy/proxy.sock -v ~/.local/share/odysseus-browser/profile:/profile -v ~/odysseus-browser:/config:ro -d -v ~/.local/share/odysseus-browser/sock:/run/br -v ~/.local/share/odysseus-browser/vault:/vault -v ~/.local/share/odysseus-gate/ask:/run/gate localhost/ody-browser:1 serve
 podman pod exists odysseus
 podman pod create --name odysseus --network pasta -p 127.0.0.1:7011:7000
 podman run -d --pod odysseus --name ody-chroma --cap-drop ALL --security-opt no-new-privileges --pids-limit 1024 -v ody-chroma-data:/data -e ANONYMIZED_TELEMETRY=FALSE docker.io/chromadb/chroma:1.5.9@sha256:1e0b73a187a28757c572acba508c46f48c9e8b0acaf5c20e6d95cdedce1acdf6
@@ -18,6 +18,7 @@ podman rm -f -t 5 ody-browser
 # --- other calls (sorted)
 nginx -e ~/.local/share/odysseus-nginx/error.log -p ~/.local/share/odysseus-nginx -c ~/.local/share/odysseus-nginx/nginx.conf -g 'daemon off;'
 nginx -t -q -e ~/.local/share/odysseus-nginx/error.log -p ~/.local/share/odysseus-nginx -c ~/.local/share/odysseus-nginx/nginx.conf
+python3-service br_proxy.py unix ~/.local/share/odysseus-browser/proxy/proxy.sock
 python3-service gate.py ~/.local/share/odysseus-gate/ask/ask.sock ~/.local/share/odysseus-nginx/gate.sock ~/.local/share/odysseus-gate/state
 python3-service odysseus_status.py $TMP/run/odysseus
 python3-service ws_mcp.py ~/.local/share/odysseus-ws/sock/ws.sock ~/.local/share/odysseus-gate/ask/ask.sock

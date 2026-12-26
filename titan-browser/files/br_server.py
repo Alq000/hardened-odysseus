@@ -555,6 +555,15 @@ class Browser:
                 ok = False
             res[name] = "ok" if ok == want else ("REACHED - NOT BLOCKED" if ok else "FAILED")
         await page.close()
+        # the container itself has no network: only the proxy's socket file leads out (launcher: --network none)
+        reached = []
+        for host, port in (("1.1.1.1", 443), ("192.168.1.1", 80)):
+            try:
+                await asyncio.wait_for(asyncio.open_connection(host, port), 5)
+                reached.append(f"{host}:{port}")
+            except (OSError, asyncio.TimeoutError):
+                pass
+        res["container_offline"] = "ok" if not reached else "REACHED DIRECTLY: " + ", ".join(reached)
         return res
 
 

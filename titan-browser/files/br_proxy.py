@@ -1,9 +1,14 @@
-"""br_proxy.py - the agent browser's only way out: a small HTTP/CONNECT proxy inside the browser container.
+"""br_proxy.py - the agent browser's only way out: a small HTTP/CONNECT proxy.
 
-Chromium is started with --proxy-server pointing here (and <-loopback> so even localhost goes through it).
-Every request is resolved HERE, and only to public internet addresses on ports 80/443; the connection is
-then made to the exact address that was checked, so DNS tricks (rebinding) cannot reach titan, your LAN,
-localhost, link-local, CGNAT or any other non-public range.
+Chromium is started with --proxy-server pointing at 127.0.0.1:3128 in its container (and <-loopback> so even
+localhost goes through it). Every request is resolved by the proxy, and only to public internet addresses on ports
+80/443; the connection is then made to the exact address that was checked, so DNS tricks (rebinding) cannot reach
+titan, your LAN, localhost, link-local, CGNAT or any other non-public range.
+
+Where it runs: the launcher starts it on titan, as you, on a socket file (`br_proxy.py unix SOCK`), and the browser
+container has NO network: with BR_PROXY_SOCK set, serve() inside the container only forwards 127.0.0.1:3128 to that
+socket. So even code running inside the container (a renderer exploit plus a sandbox escape, or a Chromium
+proxy-bypass bug) has no path out except this filter. Without BR_PROXY_SOCK it filters in-process (old layout).
 """
 import asyncio
 import ipaddress
@@ -14,7 +19,7 @@ ALLOWED_PORTS = {80, 443}
 MAX_HEAD = 64 * 1024
 
 
-LIST = "/config/no-agent.txt"
+LIST = os.environ.get("BR_PROXY_LIST", "/config/no-agent.txt")
 _rules = {"mtime": None, "rules": {}}
 
 
@@ -162,6 +167,44 @@ async def handle(cr, cw, log):
     await asyncio.gather(pipe(cr, uw), pipe(ur, cw))
 
 
+async def forward(cr, cw, sock_path):
+    """inside the network-less container: one connection from Chromium -> the filtering proxy's socket file"""
+    try:
+        ur, uw = await asyncio.open_unix_connection(sock_path)
+    except OSError:
+        try:
+            await asyncio.wait_for(cr.read(MAX_HEAD), 2)                  # take the request, then say why
+        except (asyncio.TimeoutError, ConnectionError):
+            pass
+        return await reply(cw, 502, "Bad Gateway: the browser proxy is not running")
+    await asyncio.gather(pipe(cr, uw), pipe(ur, cw))
+
+
 async def serve(port, log=print):
+    sock = os.environ.get("BR_PROXY_SOCK")
+    if sock:
+        return await asyncio.start_server(lambda r, w: forward(r, w, sock), "127.0.0.1", port)
     server = await asyncio.start_server(lambda r, w: handle(r, w, log), "127.0.0.1", port, limit=MAX_HEAD + 1024)
     return server
+
+
+async def serve_unix(path, log=print):
+    if os.path.lexists(path):
+        os.unlink(path)
+    old = os.umask(0o077)
+    try:
+        return await asyncio.start_unix_server(lambda r, w: handle(r, w, log), path, limit=MAX_HEAD + 1024)
+    finally:
+        os.umask(old)
+
+
+if __name__ == "__main__":
+    import sys
+    if len(sys.argv) != 3 or sys.argv[1] != "unix":
+        sys.exit("usage: br_proxy.py unix SOCKET_PATH")
+
+    async def main():
+        server = await serve_unix(sys.argv[2], log=lambda m: print("br_proxy:", m, file=sys.stderr, flush=True))
+        async with server:
+            await server.serve_forever()
+    asyncio.run(main())

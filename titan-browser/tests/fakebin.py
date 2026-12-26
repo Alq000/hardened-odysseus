@@ -47,7 +47,10 @@ if tool == "python3":
     script = next((a for a in argv if not a.startswith("-")), None)
     if script and script.endswith(".py") and any(os.path.dirname(os.path.abspath(script)) == os.path.abspath(p)
                                                  for p in share):
-        record("python3-service", [os.path.basename(script)] + argv[argv.index(script) + 1:])
+        rest = argv[argv.index(script) + 1:]
+        record("python3-service", [os.path.basename(script)] + rest)
+        if os.path.basename(script) == "br_proxy.py" and rest[:1] == ["unix"]:
+            make_socket(rest[1])                              # the browser's proxy comes up: its socket
         sys.exit(0)
     os.execv(E["FAKE_REAL_PY"], [E["FAKE_REAL_PY"]] + argv)
 

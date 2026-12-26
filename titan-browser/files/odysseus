@@ -46,7 +46,7 @@ NGX="$HOME/.local/share/odysseus-nginx"
 WSD="$HOME/.local/share/odysseus-ws"; WSS="$WSD/sock"
 MS="$HOME/.local/share/maya-sock"
 GS="$HOME/.local/share/glm53/sock"
-BRD="$HOME/.local/share/odysseus-browser"; BRS="$BRD/sock"; BRP="$BRD/profile"; BRV="$BRD/vault"
+BRD="$HOME/.local/share/odysseus-browser"; BRS="$BRD/sock"; BRP="$BRD/profile"; BRV="$BRD/vault"; BRX="$BRD/proxy"
 BR_IMG=localhost/ody-browser:1
 NOAG="$HOME/odysseus-browser"          # no-agent.txt lives here: YOUR list of sites (read-only for the agent)
 MLS="$HOME/.local/share/odysseus-mail/sock"; MAILCONF="$HOME/.config/odysseus/agent-mail.conf"
@@ -75,7 +75,7 @@ if [ "${ODY_DEV:-0}" = 1 ]; then
   [ -d "$CCD/work/odysseus" ] || die "no dev source at $CCD/work/odysseus (run 'cc init')"
   APP="$D/app"; SRC="$CCD/work/odysseus"; DATA="$D/data"; LOGS="$D/logs"
   NGX="$D/nginx"; WSD="$D/ws"; WSS="$WSD/sock"; WORKROOT="$D/work"
-  BRD="$D/browser"; BRS="$BRD/sock"; BRP="$BRD/profile"; BRV="$BRD/vault"; NOAG="$D/no-agent"
+  BRD="$D/browser"; BRS="$BRD/sock"; BRP="$BRD/profile"; BRV="$BRD/vault"; BRX="$BRD/proxy"; NOAG="$D/no-agent"
   MLS="$D/mail/sock"; MAILCONF=/nonexistent; OAUTHCONF="$D/mail-oauth.env"
   GATED="$D/gate"; GASK="$GATED/ask"; GUI_SOCK="$NGX/gate.sock"
   PORT=7101; APP_PORT=7111; BIND=127.0.0.2
@@ -170,10 +170,20 @@ phone_server() {   # phone_server <wireguard ip> "<allow ...; allow ...;>" - ngi
 PHONE
 }
 
+br_proxy_up() {   # the browser's only way out: br_proxy on titan (as you) on a socket file; the container has no network
+  [ -S "$BRX/proxy.sock" ] && pgrep -f "$SHARE/br_proxy.py unix $BRX/proxy.sock" >/dev/null && return 0
+  pkill -f "$SHARE/br_proxy.py unix $BRX/proxy.sock" 2>/dev/null || true
+  mkdir -p "$BRX"; chmod 700 "$BRX"; rm -f "$BRX/proxy.sock"
+  BR_PROXY_LIST="$NOAG/no-agent.txt" setsid python3 -I "$SHARE/br_proxy.py" unix "$BRX/proxy.sock" \
+    >>"$BRD/proxy.log" 2>&1 < /dev/null &
+  i=0; until [ -S "$BRX/proxy.sock" ]; do i=$((i + 1)); [ $i -gt 50 ] && die "the browser proxy did not start ($BRD/proxy.log)"; sleep 0.1; done
+}
+br_proxy_down() { pkill -f "$SHARE/br_proxy.py unix $BRX/proxy.sock" 2>/dev/null || true; rm -f "$BRX/proxy.sock"; }
 br_run() {   # br_run <name> <extra podman args...> -- <br_server args...>
   name=$1; shift
   [ -f "$SECCOMP_DEFAULT" ] || die "missing $SECCOMP_DEFAULT (containers-common)"
   br_seccomp
+  br_proxy_up
   U=$(br_uid)
   RT=""; [ "${ODY_BROWSER_RUNTIME:-}" = krun ] && RT="--runtime krun"
   extra=""
@@ -181,7 +191,8 @@ br_run() {   # br_run <name> <extra podman args...> -- <br_server args...>
   # shellcheck disable=SC2086
   podman run $RT --name "$name" --userns "keep-id:uid=$U,gid=$U" $HARD --security-opt "seccomp=$BRD/seccomp.json" \
     --read-only --tmpfs "/tmp:rw,size=512m,mode=1777" --tmpfs "/home/pwuser:rw,size=256m,mode=1777" \
-    --shm-size 1g --memory 4g --memory-swap 4g --pids-limit 2048 --cpus 4 --network pasta \
+    --shm-size 1g --memory 4g --memory-swap 4g --pids-limit 2048 --cpus 4 --network none \
+    -v "$BRX:/run/br-proxy" -e BR_PROXY_SOCK=/run/br-proxy/proxy.sock \
     -v "$BRP:/profile" -v "$NOAG:/config:ro" $extra "$BR_IMG" "$@"
 }
 br_start() { br_launch; br_wait; }
@@ -199,7 +210,7 @@ br_wait() {
     sleep 1
   done
 }
-br_stop() { podman rm -f -t 5 "$BRN" >/dev/null 2>&1 || true; rm -f "$BRS/br.sock" "$BRS/view.sock"; }
+br_stop() { podman rm -f -t 5 "$BRN" >/dev/null 2>&1 || true; rm -f "$BRS/br.sock" "$BRS/view.sock"; br_proxy_down; }
 
 case "${1:-}" in
   build)
@@ -529,7 +540,8 @@ r = json.load(sys.stdin)
 names = {"chromium_sandbox": "Chromium sandbox on", "ublock_lite": "uBlock Origin Lite loaded",
          "normal_browser_id": "no automation flag, normal browser ID",
          "public_site": "public site (example.com) loads", "blocked_localhost": "localhost blocked",
-         "blocked_titan_lan": "LAN (192.168.1.1) blocked", "blocked_metadata_ip": "link-local (169.254...) blocked"}
+         "blocked_titan_lan": "LAN (192.168.1.1) blocked", "blocked_metadata_ip": "link-local (169.254...) blocked",
+         "container_offline": "browser container has no direct network (only the proxy)"}
 bad = 0
 for k, label in names.items():
     v = r.get(k); good = v is True or v == "ok"
