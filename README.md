@@ -21,7 +21,7 @@ goes through sandboxes and an approval gate, and every change is tested and meas
   HTML runs in a sandboxed iframe with no same-origin and no network; the model servers' admin endpoints are
   reachable only by the launcher; the web front end answers only to its own host names; phone access only over
   WireGuard.
-- **59 small, anchored patches** to a pinned upstream commit: each finds an exact anchor, carries a marker, is
+- **60 small, anchored patches** to a pinned upstream commit: each finds an exact anchor, carries a marker, is
   idempotent and fails loudly if upstream moved.
 - **A regression suite gates every install** (shellcheck, launcher golden files against fake podman/nginx, podman
   rule checks, a scripted fake model server, ~150 tests): `cc promote` refuses to install if it fails.
@@ -108,7 +108,8 @@ the context Odysseus's chat route prepares (preset prompt, pinned standing instr
 hint, research directive) · 57. they honour plan mode (read-only tools, no MCP tools, plan directive), an approved plan
 the document open in the editor and the uploaded-files manifest · 58. teacher takeover takes the user's request from
 the last real user message, not patch 6's per-turn context message · 59. when dispatch rejects the exact action the
-user approved, the alternative loops end the turn (as Odysseus's loop does) instead of letting the model improvise.
+user approved, the alternative loops end the turn (as Odysseus's loop does) instead of letting the model improvise
+· 60. setting `titan_default_effort`: the reasoning effort for chats that haven't picked one (empty = model default).
 
 ## Change log (work done in the dev sandbox)
 
@@ -248,7 +249,8 @@ has been done).
   Reports now show both rows. Thin stays the choice for tokens, speed and streaming. Patch 59 makes the alternative
   loops end the turn on a rejected approved action, like upstream. (`dev-env-failures`)
 - **Effort high vs max on GLM-5.3-Flash:** same success, 41 vs 112 s per task, −77% generated tokens; two scorer
-  fixes on the way ("1,229" and "Please upload ..." count). (`effort-high-vs-max`)
+  fixes on the way ("1,229" and "Please upload ..." count). Patch 60 adds a `titan_default_effort` setting so "high"
+  can become the default without clicking (inert until set). (`effort-high-vs-max`)
 
 ## Known problems
 - **The preview can't tell chats apart.** The browser's preview socket reports the tab shown last, not which

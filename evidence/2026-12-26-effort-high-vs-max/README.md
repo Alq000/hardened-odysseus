@@ -43,6 +43,18 @@ No failure pattern that points at "less thinking" as the cause.
 - **answer quality** at high vs max on the everyday-questions set (answerfit, judged), which the eval set doesn't
   measure well. The recommendation waits for that.
 
+## Ready to switch: patch 60 (staged, changes nothing until set)
+Today you can already pick "Effort: High" per chat (titan shows GLM's levels low/high/max on the message bar). For
+a default without clicking: setting **`titan_default_effort`** (`patch60.diff`, `titan_effort.py`). Empty (default)
+= no change. When set (e.g. "high"), a chat that hasn't picked an effort gets it; the chat's own choice always wins
+(picking "default" explicitly keeps the model's default), and upstream's `validate_reasoning_effort` still drops
+levels a model doesn't have, so other models get no effort at all.
+- Checked: the high arm's requests really carried `reasoning_effort: "high"` (proxy logs: 351/351 sampled; max
+  arm: none).
+- Tests (`tests_patch60.txt`): new test can't even import before; after, 110 titan tests pass; the 7 upstream test
+  files that touch reasoning_effort: 141 passed, same as clean upstream; patch set idempotent.
+- Turning it on (after promote, if answerfit agrees): Settings API `{"titan_default_effort": "high"}`.
+
 ## Preliminary recommendation
 If answerfit holds: run glm53 at effort high by default (agent turns), keep max available for research/hard tasks.
 That's ~70 s saved per agent task at the measured ~18.6 tok/s.

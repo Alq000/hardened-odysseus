@@ -117,6 +117,7 @@ DEFAULT_SETTINGS = {
     "titan_agent_backend": "odysseus",  # titan patch 50: odysseus | thin | openai_agents | pydantic_ai
     "titan_adaptive_thinking": False,  # titan patch 53: adaptive thinking tier (patch 41; or env TITAN_ADAPTIVE_THINKING=1)
     "titan_trailing_notes": False,  # titan patch 54: harness notes in place (patch 42; or env TITAN_TRAILING_NOTES=1)
+    "titan_default_effort": "",  # titan patch 60: effort for chats without their own choice ("" = model default)
     # Soft input-token budget for the agent loop. The DEFAULT value (6000) is the
     # "auto" sentinel: it means "scale the budget to the model's context window"
     # (#1230) — so long-context models aren't capped at 6000. Set ANY OTHER value

@@ -2083,4 +2083,38 @@ if not _p59.exists() or _p59.read_text(encoding="utf-8") != _c59:
     print("  tests/test_titan_harness_approved.py: written")
 else:
     print("  tests/test_titan_harness_approved.py: already patched")
+# ---- titan patch 60: setting titan_default_effort = the reasoning effort for chats that haven't picked one (empty = the
+#      model's own default; GLM-5.3 at "high" matched "max" on success at -64% time, evidence/2026-12-26-effort-high-vs-max)
+edit("src/settings.py",
+     '    "titan_trailing_notes": False,  # titan patch 54: harness notes in place (patch 42; or env TITAN_TRAILING_NOTES=1)\n',
+     '    "titan_trailing_notes": False,  # titan patch 54: harness notes in place (patch 42; or env TITAN_TRAILING_NOTES=1)\n'
+     '    "titan_default_effort": "",  # titan patch 60: effort for chats without their own choice ("" = model default)\n',
+     "titan patch 60: effort for chats without their own choice")
+edit("routes/chat_routes.py",
+     '        elif session_mode.startswith("effort:"):\n'
+     '            reasoning_effort = session_mode[7:].strip()\n'
+     '        from src.chatgpt_subscription import validate_reasoning_effort\n',
+     '        elif session_mode.startswith("effort:"):\n'
+     '            reasoning_effort = session_mode[7:].strip()\n'
+     '        from src.titan_effort import default_effort as _titan_default_effort\n'
+     '        reasoning_effort = _titan_default_effort(reasoning_effort)  # titan patch 60\n'
+     '        from src.chatgpt_subscription import validate_reasoning_effort\n',
+     "titan patch 60\n        from src.chatgpt")
+edit("routes/chat_routes.py",
+     '            if reasoning_effort is None and session_mode.startswith("effort:"):\n'
+     '                reasoning_effort = session_mode[7:].strip()\n'
+     '            from src.chatgpt_subscription import validate_reasoning_effort\n',
+     '            if reasoning_effort is None and session_mode.startswith("effort:"):\n'
+     '                reasoning_effort = session_mode[7:].strip()\n'
+     '            from src.titan_effort import default_effort as _titan_default_effort\n'
+     '            reasoning_effort = _titan_default_effort(reasoning_effort)  # titan patch 60\n'
+     '            from src.chatgpt_subscription import validate_reasoning_effort\n',
+     "titan patch 60\n            from src.chatgpt")
+for _rel60, _code60 in (("src/titan_effort.py", '"""titan patch 60: a default reasoning effort for chats that haven\'t picked one (setting titan_default_effort).\nEmpty (the default) = no change: the model\'s own default applies (GLM-5.3\'s chat template: max). An explicit choice\nin the chat (the per-chat Effort control, or a request field) always wins, and the result still goes through\nvalidate_reasoning_effort, so a model without that level gets no effort at all."""\n\n\ndef default_effort(current):\n    if current:\n        return current\n    try:\n        from src.settings import get_setting\n        value = str(get_setting("titan_default_effort", "") or "").strip().lower()\n    except Exception:\n        return None\n    return value or None\n'), ("tests/test_titan_default_effort.py", '"""titan patch 60: setting titan_default_effort fills in the reasoning effort for chats without their own choice."""\nimport pathlib\nfrom src import titan_effort as E\nfrom src.chatgpt_subscription import validate_reasoning_effort\n\nROOT = pathlib.Path(__file__).resolve().parents[1]\n\n\ndef test_unset_setting_changes_nothing(monkeypatch):\n    monkeypatch.setattr("src.settings.get_setting", lambda k, d=None: d)\n    assert E.default_effort(None) is None and E.default_effort("max") == "max"\n\n\ndef test_setting_fills_in_only_when_the_chat_has_no_choice(monkeypatch):\n    monkeypatch.setattr("src.settings.get_setting", lambda k, d=None: " High " if k == "titan_default_effort" else d)\n    assert E.default_effort(None) == "high"\n    assert E.default_effort("") == "high"\n    assert E.default_effort("max") == "max"            # the chat\'s own choice wins\n    assert E.default_effort("default") == "default"    # picking "default" explicitly keeps the model\'s default\n\n\ndef test_validation_still_applies():\n    assert validate_reasoning_effort("GLM-5.3-Flash", "high") == "high"\n    assert validate_reasoning_effort("GLM-5.3-Flash", "bogus") is None\n    assert validate_reasoning_effort("GLM-5.3-Flash", "default") is None\n    assert validate_reasoning_effort("some-local-model", "high") is None   # no levels -> no effort sent\n\n\ndef test_both_chat_routes_use_it_before_validation():\n    src = (ROOT / "routes" / "chat_routes.py").read_text(encoding="utf-8")\n    call = "reasoning_effort = _titan_default_effort(reasoning_effort)  # titan patch 60"\n    assert src.count(call) == 2\n    for i in [j for j in range(len(src)) if src.startswith(call, j)]:\n        assert src.find("validate_reasoning_effort(sess.model, reasoning_effort)", i) - i < 300\n')):
+    _f60 = SRC / _rel60
+    if not _f60.exists() or _f60.read_text(encoding="utf-8") != _code60:
+        _f60.write_text(_code60, encoding="utf-8")
+        print(f"  {_rel60}: written")
+    else:
+        print(f"  {_rel60}: already patched")
 print("odysseus-patches: all applied")

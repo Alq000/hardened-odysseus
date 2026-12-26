@@ -2291,6 +2291,8 @@ def setup_chat_routes(
             reasoning_effort = str(req_effort).strip().lower()
         elif session_mode.startswith("effort:"):
             reasoning_effort = session_mode[7:].strip()
+        from src.titan_effort import default_effort as _titan_default_effort
+        reasoning_effort = _titan_default_effort(reasoning_effort)  # titan patch 60
         from src.chatgpt_subscription import validate_reasoning_effort
         reasoning_effort = validate_reasoning_effort(sess.model, reasoning_effort)
         owner = effective_user(request)
@@ -2789,6 +2791,8 @@ def setup_chat_routes(
                 thinking_mode = None if 'glm-5' in str(sess.model).lower() else "off"  # titan patch: keep GLM thinking
             if reasoning_effort is None and session_mode.startswith("effort:"):
                 reasoning_effort = session_mode[7:].strip()
+            from src.titan_effort import default_effort as _titan_default_effort
+            reasoning_effort = _titan_default_effort(reasoning_effort)  # titan patch 60
             from src.chatgpt_subscription import validate_reasoning_effort
             reasoning_effort = validate_reasoning_effort(sess.model, reasoning_effort)
             if getattr(sess, "temperature_override", None) is not None:

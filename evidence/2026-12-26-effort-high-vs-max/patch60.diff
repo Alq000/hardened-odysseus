@@ -1,0 +1,148 @@
+diff --git a/routes/chat_routes.py b/routes/chat_routes.py
+index 5a42d335..5faf3050 100644
+--- a/routes/chat_routes.py
++++ b/routes/chat_routes.py
+@@ -852,6 +852,15 @@ def _external_execution_bridge(
+ 
+ async def _stream_agent_with_execution_bridge(bridge, *args, **kwargs):
+     with bind_turn_contract(kwargs.get("turn_contract")):
++        try:   # titan patch 50: alternative agent backend (setting titan_agent_backend; default = Odysseus's loop)
++            from src.titan_harness import stream_for as _t50_stream_for
++            _t50_alt = _t50_stream_for(args, kwargs) if bridge is None else None
++        except Exception:  # noqa: BLE001
++            _t50_alt = None
++        if _t50_alt is not None:
++            async for chunk in _t50_alt:
++                yield chunk
++            return
+         if bridge is None:
+             async for chunk in stream_agent_loop(*args, **kwargs):
+                 yield chunk
+@@ -2275,13 +2284,15 @@ def setup_chat_routes(
+             thinking_mode = session_mode
+         from src.model_profiles import supports_user_thinking_toggle
+         if not supports_user_thinking_toggle(sess.model):
+-            thinking_mode = "off"
++            thinking_mode = None if 'glm-5' in str(sess.model).lower() else "off"  # titan patch: keep GLM thinking
+         reasoning_effort = None
+         req_effort = getattr(chat_request, "reasoning_effort", None)
+         if req_effort:
+             reasoning_effort = str(req_effort).strip().lower()
+         elif session_mode.startswith("effort:"):
+             reasoning_effort = session_mode[7:].strip()
++        from src.titan_effort import default_effort as _titan_default_effort
++        reasoning_effort = _titan_default_effort(reasoning_effort)  # titan patch 60
+         from src.chatgpt_subscription import validate_reasoning_effort
+         reasoning_effort = validate_reasoning_effort(sess.model, reasoning_effort)
+         owner = effective_user(request)
+@@ -2777,9 +2788,11 @@ def setup_chat_routes(
+                 thinking_mode = session_mode
+             from src.model_profiles import supports_user_thinking_toggle
+             if not supports_user_thinking_toggle(sess.model):
+-                thinking_mode = "off"
++                thinking_mode = None if 'glm-5' in str(sess.model).lower() else "off"  # titan patch: keep GLM thinking
+             if reasoning_effort is None and session_mode.startswith("effort:"):
+                 reasoning_effort = session_mode[7:].strip()
++            from src.titan_effort import default_effort as _titan_default_effort
++            reasoning_effort = _titan_default_effort(reasoning_effort)  # titan patch 60
+             from src.chatgpt_subscription import validate_reasoning_effort
+             reasoning_effort = validate_reasoning_effort(sess.model, reasoning_effort)
+             if getattr(sess, "temperature_override", None) is not None:
+@@ -2923,7 +2936,13 @@ def setup_chat_routes(
+             # reasoning can put the complete answer in reasoning_content).
+             from src.model_profiles import supports_user_thinking_toggle
+             if not supports_user_thinking_toggle(sess.model):
+-                thinking_mode = "off"
++                thinking_mode = None if 'glm-5' in str(sess.model).lower() else "off"  # titan patch: keep GLM thinking
++            try:   # titan patch 41: adaptive thinking tier (inert unless TITAN_ADAPTIVE_THINKING=1)
++                from src import titan_thinking as _t41
++                _t41_decision = _t41.decide(session, message, history=getattr(sess, "history", None),
++                                            has_attachments=bool(_has_atts), thinking_mode=thinking_mode)
++            except Exception:  # noqa: BLE001
++                _t41_decision = None
+             # Both picker entries point at the same fine-tuned model. Clean
+             # harness ownership follows that model, not the endpoint alias;
+             # every other model continues through the legacy RAG path.
+@@ -4609,6 +4628,9 @@ def setup_chat_routes(
+                     if _turn_contract is not None:
+                         _forced_tools = set(_turn_contract.offered)
+ 
++                    from src import titan_timing as _t40   # titan patch 40: thinking/tool time for the stats popup
++                    _t40_timer = _t40.Timer()
++                    _t40.bind(_t40_timer)
+                     async for chunk in _stream_agent_with_execution_bridge(
+                         _external_execution_bridge(client_runtime_context),
+                         sess.endpoint_url,
+@@ -4661,6 +4683,7 @@ def setup_chat_routes(
+                         if chunk.startswith("data: ") and not chunk.startswith("data: [DONE]"):
+                             try:
+                                 data = _render_state.consume(json.loads(chunk[6:]))
++                                _t40_timer.observe(data)   # titan patch 40
+                                 chunk = "data: " + json.dumps(data) + "\n\n"
+                                 if "delta" in data and data.get("type") != "final_response":
+                                     # Reasoning tokens arrive flagged thinking:true.
+@@ -4794,6 +4817,12 @@ def setup_chat_routes(
+                                     yield chunk
+                                 elif data.get("type") == "metrics":
+                                     last_metrics = _render_state.metadata(data.get("data"))
++                                    last_metrics.update(_t40_timer.summary())   # titan patch 40
++                                    try:
++                                        from src import titan_thinking as _t41m
++                                        last_metrics.update(_t41m.metrics())   # titan patch 41
++                                    except Exception:  # noqa: BLE001
++                                        pass
+                                     if thinking_mode == "off":
+                                         last_metrics.pop("thinking", None)
+                                     _reported_model = last_metrics.get("model")
+@@ -4960,11 +4989,36 @@ def setup_chat_routes(
+         async def _safe_stream() -> AsyncGenerator[str, None]:
+             """Wrapper that guarantees _active_streams cleanup even if stream_with_save
+             raises before reaching a mode-specific finally block."""
++            try:   # titan patch 41: this request's thinking tier, read where the model request is built
++                from src import titan_thinking as _t41s
++                _t41s.CURRENT.set(_t41_decision)
++            except Exception:  # noqa: BLE001
++                pass
++            # titan patch 32: per-chat state for titan's status export (no-op unless /titan-status is mounted)
++            try:
++                from src import titan_status as _t32
++                _t32.start(session)
++            except Exception:  # noqa: BLE001
++                _t32 = None
++            _t32_cancelled = False
+             try:
+                 async for chunk in stream_with_save():
++                    if _t32 is not None:
++                        try:
++                            _t32.observe(session, chunk)
++                        except Exception:  # noqa: BLE001
++                            pass
+                     yield chunk
++            except (asyncio.CancelledError, GeneratorExit):
++                _t32_cancelled = True
++                raise
+             finally:
+                 _active_streams.pop(session, None)
++                if _t32 is not None:
++                    try:
++                        _t32.end(session, cancelled=_t32_cancelled)
++                    except Exception:  # noqa: BLE001
++                        pass
+ 
+         # Compare panes and explicitly unattended native clients are
+         # short-lived, single-shot generations with nobody to resume them.
+diff --git a/src/settings.py b/src/settings.py
+index 202af015..0d965168 100644
+--- a/src/settings.py
++++ b/src/settings.py
+@@ -114,6 +114,10 @@ DEFAULT_SETTINGS = {
+     "research_run_timeout_seconds": 1800,
+     "agent_max_tool_calls": 0,
+     "agent_max_rounds": 20,  # per-message agent step cap (clamped 1..200)
++    "titan_agent_backend": "odysseus",  # titan patch 50: odysseus | thin | openai_agents | pydantic_ai
++    "titan_adaptive_thinking": False,  # titan patch 53: adaptive thinking tier (patch 41; or env TITAN_ADAPTIVE_THINKING=1)
++    "titan_trailing_notes": False,  # titan patch 54: harness notes in place (patch 42; or env TITAN_TRAILING_NOTES=1)
++    "titan_default_effort": "",  # titan patch 60: effort for chats without their own choice ("" = model default)
+     # Soft input-token budget for the agent loop. The DEFAULT value (6000) is the
+     # "auto" sentinel: it means "scale the budget to the model's context window"
+     # (#1230) — so long-context models aren't capped at 6000. Set ANY OTHER value

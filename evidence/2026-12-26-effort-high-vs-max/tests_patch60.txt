@@ -1,0 +1,13 @@
+### BEFORE patch 60: clean tree + patch set up to 59, new test copied in
+odysseus-patches: all applied
+E   ImportError: cannot import name 'titan_effort' from 'src' (unknown location)
+!!!!!!!!!!!!!!!!!!!! Interrupted: 1 error during collection !!!!!!!!!!!!!!!!!!!!
+1 warning, 1 error in 0.40s
+
+### AFTER: clean tree + full patch set (applied twice)
+$ python3 -m pytest -q tests/test_titan_*.py
+110 passed, 1 warning in 9.68s
+
+### upstream tests that mention reasoning_effort (7 files): patched tree vs clean upstream
+141 passed, 1 warning in 2.41s
+clean upstream: 141 passed (same files)
