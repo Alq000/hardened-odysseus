@@ -1,0 +1,100 @@
+--- /tmp/h62/thin.py	2026-12-26 07:20:17.414040349 +0000
++++ /tmp/h67/thin.py	2026-12-26 12:49:23.757515339 +0000
+@@ -8,12 +8,36 @@
+ 
+ from src.titan_harness.turn import sse
+ 
++# titan patch 67/68: names of tools that change files / run things (built-in and titan's workspace tools)
++WRITE_TOOLS = ("ws_write_file", "ws_edit_file", "write_file", "edit_file", "apply_patch")
++RUN_TOOLS = ("ws_run_bash", "ws_run_python", "bash", "python")
++NUDGE = ("[Automated harness note, not from the user] You changed files but have not run or tested them since the "
++         "last change. Run a quick test of what you built now and fix what fails; then give your answer.")
+ 
+ 
++def _short(name):
++    return str(name or "").split("__")[-1]
+ 
+-async def _complete(turn, messages, tools, emit):
++
++def _options():
++    """titan patch 67/68 settings: (per-round thinking budget or 0 = off, test nudge on?)"""
++    try:
++        from src.settings import get_setting
++        budget = int(get_setting("titan_round_thinking_budget", 0) or 0)
++        nudge = str(get_setting("titan_test_nudge", False)).strip().lower() in ("1", "true", "on")
++    except Exception:  # noqa: BLE001
++        return 0, False
++    return max(0, budget), nudge
++
++
++
++
++async def _complete(turn, messages, tools, emit, thinking_budget=None):
+     """One streamed model call. Calls emit(chunk) for UI chunks; returns (text, tool_calls, usage)."""
+     body = {"model": turn.model, "messages": messages, "stream": True, "stream_options": {"include_usage": True}}
++    if thinking_budget is not None:
++        # titan patch 67: vLLM's per-request thinking budget (sampler only: the prompt and its cache stay the same)
++        body["thinking_token_budget"] = thinking_budget
+     if turn.max_tokens:
+         body["max_tokens"] = turn.max_tokens
+     if tools:
+@@ -95,20 +119,36 @@
+         else:
+             yield item
+     tokens_in = tokens_out = calls_n = last_in = 0
++    round_budget, nudge_on = _options()
++    routine = False          # titan patch 67: the previous round's tools all worked -> a routine follow-up step
++    dirty = nudged = False   # titan patch 68: files changed since the last run/test; the nudge was sent
++    budgets = []
+     for rnd in range(1, turn.max_rounds + 1):
+         if rnd > 1:
+             yield sse({"type": "agent_step", "round": rnd})
+-        text, calls, usage = await _complete(turn, messages, tools, emit)
++        budget = round_budget if (round_budget and routine) else None
++        budgets.append(budget)
++        text, calls, usage = await _complete(turn, messages, tools, emit, thinking_budget=budget)
+         tokens_in += usage.get("prompt_tokens") or 0
+         tokens_out += usage.get("completion_tokens") or 0
+         last_in = usage.get("prompt_tokens") or last_in
+         if not calls:
++            if nudge_on and dirty and not nudged and rnd < turn.max_rounds:
++                # titan patch 68: it wants to finish without having tested its latest changes -> one nudge
++                nudged = True
++                messages.append({"role": "assistant", "content": text or ""})
++                messages.append({"role": "user", "content": NUDGE})
++                yield sse({"type": "agent_step", "round": rnd, "note": "testing before finishing"})
++                routine = False
++                continue
+             yield turn.metrics(backend="thin", rounds=rnd, tool_calls=calls_n, input_tokens=tokens_in,
+-                               output_tokens=tokens_out, last_input_tokens=last_in)
++                               output_tokens=tokens_out, last_input_tokens=last_in, test_nudged=nudged,
++                               round_thinking_budgets=budgets if round_budget else None)
+             return
+         messages.append({"role": "assistant", "content": text or None, "tool_calls": [
+             {"id": c["id"] or f"call_{rnd}_{i}", "type": "function", "function": {"name": c["name"], "arguments": c["args"] or "{}"}}
+             for i, c in enumerate(calls)]})
++        all_ok = True
+         for i, c in enumerate(calls):
+             cid = c["id"] or f"call_{rnd}_{i}"
+             calls_n += 1
+@@ -119,6 +159,12 @@
+                 else:
+                     yield item
+             messages.append({"role": "tool", "tool_call_id": cid, "content": outcome["text"]})
++            all_ok = all_ok and bool(outcome.get("ok", True))
++            name = _short(c["name"])
++            if name in WRITE_TOOLS and outcome.get("ok", True):
++                dirty = True
++            elif name in RUN_TOOLS:
++                dirty = False
+             if outcome.get("ask_user"):
+                 q = str(outcome["ask_user"].get("question") or "").strip()
+                 if q:
+@@ -128,6 +174,7 @@
+                 yield turn.metrics(backend="thin", rounds=rnd, tool_calls=calls_n, awaiting_user=True,
+                                    input_tokens=tokens_in, output_tokens=tokens_out, last_input_tokens=last_in)
+                 return
++        routine = all_ok        # a failed or surprising step gets full thinking next round
+     # out of rounds: one last call without tools
+     messages.append({"role": "user", "content": "You have used all tool rounds for this turn. Answer now from what "
+                                                 "you have; say plainly what is still missing."})
