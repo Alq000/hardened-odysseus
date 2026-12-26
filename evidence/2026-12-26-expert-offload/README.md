@@ -119,3 +119,30 @@ Inputs: the code above, plus the full read of MoE-CORE, FreeToken and WiSP (evid
   - base2 as a drift check.
 
   Afterwards it restores the standard eval server.
+
+## Findings 2026-12-26 (later): memory channels, MTP, upstream docs
+- **titan's memory: 3 of 8 channels populated.** Kernel EDAC (mc0) lists dual-rank 32 GB ranks only on channels
+  3, 4 and 5, i.e. 3 × 64 GB RDIMM. EPYC 7443 has 8 channels: ~77 GB/s theoretical with 3, ~205 GB/s with 8.
+  - The user reports that the board disabled the DIMM in slot D, now removed.
+  - The glm53 docs say decode speed is set by CPU memory bandwidth (cold experts are computed on the CPU). The
+    author's validation machine (Threadripper PRO, 8-channel DDR4-3200, pools of 2 × 12 cores) decodes agent turns
+    at **37.7 tok/s** (docs/agents.md), vs ~18.6 on titan (pools of 2 × 8 cores).
+  - To be confirmed: `membw.py` (queued, runs with the server stopped).
+- **MTP is possible.** `mtp.safetensors` (2.86 GB, layer 45, 3,508 tensors, 3/5-bit EXL3) is in the model folder.
+  It isn't in the index by design (exl3.py:4789-4791).
+  - The build supports native GLM-5.3 MTP: method `mtp` → `glm5_next_mtp` (speculative.py:980-984) and the
+    sidecar ledger EXL3_MTP_TENSOR_BITS (exl3.py:4794-4810).
+  - `make_mtp_view.py` builds /models-cc/glm53-mtp-view: symlinks to the read-only files, an index with the
+    sidecar's tensors added, and a ledger built with the trellis-shape rule (checked against the main ledger:
+    5-bit ↔ last dimension 80).
+  - The upstream model card says "No speculative decoding" without a reason. Expectation: on a bandwidth-bound
+    box, verifying 2 tokens reads more distinct experts per step, so the gain may be modest. Measured below.
+  - The build also supports a DFlash2 drafter (exl3.py:4866-4877), but there are no drafter weights here.
+- **Upstream docs found** in a local copy of the glm53 image's source repo: docs/performance.md, hardware.md, memory.md, agents.md.
+  "Freed KV memory is not automatically given to the expert cache; a larger plan needs a new plan file". That is
+  what scale_plan.py does.
+
+## Queue additions (variants.sh)
+membw (server stopped), mtp1 (+ a smaller-KV fallback if it doesn't fit), mtp2, ngram3 (prompt lookup, no
+weights). The bench gains a code re-emit prompt (agent-like, where speculation helps most); prose and code are
+reported separately.
