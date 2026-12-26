@@ -792,10 +792,13 @@ class ToolRunSecurityContext:
     # Driven by a bearer API token, not a person at a browser. Privileged
     # tools are refused outright and no approval can lift that.
     delegated_credential: bool = False
+    # titan patch 70: URLs seen this run + whether private data entered it (src/titan_egress.py)
+    titan_egress: Any = field(default_factory=lambda: __import__("src.titan_egress", fromlist=["x"]).EgressState())
 
     def observe_messages(self, messages: Iterable[dict]) -> None:
         """Apply server-owned chat scope and promote untrusted prompt context."""
         message_list = list(messages or ())
+        self.titan_egress.observe_messages(message_list)  # titan patch 70
         if self.delegated_credential:
             # A delegated run has no human to grant chat-session scope, so a
             # grant sitting in this chat's history (left by the owner's own
@@ -839,12 +842,18 @@ class ToolRunSecurityContext:
             )
         if not TOOL_APPROVAL_GATE_ENABLED:
             return ToolGateDecision(True)
+        _titan_secret = self.titan_egress.secret_reason(tool_name, content)  # titan patch 70: never bypassed
+        if _titan_secret:
+            return ToolGateDecision(False, _titan_secret)
         if self.approval_gate_bypassed:
             return ToolGateDecision(True)
         if isinstance(tool_name, str) and tool_name in self.unattended_tools:
             return ToolGateDecision(True)
         if not self.external_untrusted_context_seen:
             return ToolGateDecision(True)
+        _titan_ok, _titan_why = (None, None) if self.delegated_credential else self.titan_egress.decide(tool_name, content)  # titan patch 70: provenance (API-token runs keep the strict policy)
+        if _titan_ok is not None:
+            return ToolGateDecision(_titan_ok, None if _titan_ok else f"external untrusted context blocks network_egress: {_titan_why}")
 
         # Skills and other server-owned descriptors are control-plane metadata
         # rather than external result content; web/document/tool-result taint
@@ -891,6 +900,10 @@ class ToolRunSecurityContext:
         result: Any,
         content: Any = None,
     ) -> None:
+        try:  # titan patch 70: remember URLs in results and private reads, even for results that don't arm the gate
+            self.titan_egress.observe_tool_result(tool_name, result, capabilities_for_action(tool_name, content))
+        except Exception:  # noqa: BLE001
+            pass
         if not tool_result_should_arm_gate(tool_name, result, content):
             return
         self.external_untrusted_context_seen = True

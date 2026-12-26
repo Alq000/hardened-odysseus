@@ -118,6 +118,7 @@ DEFAULT_SETTINGS = {
     "titan_adaptive_thinking": False,  # titan patch 53: adaptive thinking tier (patch 41; or env TITAN_ADAPTIVE_THINKING=1)
     "titan_trailing_notes": False,  # titan patch 54: harness notes in place (patch 42; or env TITAN_TRAILING_NOTES=1)
     "titan_parallel_reads": False,  # titan patch 69: thin loop runs one reply's read-only calls at the same time
+    "titan_web_autonomy": True,  # titan patch 70: web_fetch/br_open follow seen links + plain public URLs without asking
     "titan_round_thinking_budget": 0,  # titan patch 67: thinking budget for routine thin-loop rounds (0 = off)
     "titan_test_nudge": False,  # titan patch 68: thin loop asks once to test untested file changes
     "titan_default_effort": "",  # titan patch 60: effort for chats without their own choice ("" = model default)

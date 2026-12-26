@@ -400,6 +400,7 @@
 
   function setMode(m) {
     mode = m;
+    document.getElementById('password').autocomplete = (m === 'setup' || m === 'signup') ? 'new-password' : 'current-password';  // titan patch 71
     errEl.style.display = 'none';
     if (m === 'setup') {
       setupNote.textContent = 'First-time setup — create your admin account';

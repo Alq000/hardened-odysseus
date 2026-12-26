@@ -56,6 +56,8 @@ def _batches(turn, calls):
             try:
                 caps = capabilities_for_action(name, args)
                 stable = caps.known and not (caps.effects & POST_EXTERNAL_BLOCKED_EFFECTS)
+                from src.titan_egress import is_egress_tool  # titan patch 70: br_open's decision depends on earlier results
+                stable = stable and not is_egress_tool(name)
             except Exception:  # noqa: BLE001
                 stable = False
         if safe and out and out[-1]["parallel"] and stable:

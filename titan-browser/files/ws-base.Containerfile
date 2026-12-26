@@ -1,5 +1,6 @@
 # ws-base: the shared base of every chat's workspace. Each chat's container adds only its own layer on top.
-FROM docker.io/library/python:3.14-slim
+# pinned 2026-12-26 (podman image inspect on titan); bump deliberately
+FROM docker.io/library/python:3.14-slim@sha256:080b4f1282edb604b21e61dfca35d1d215ed6cd1c17de27ccfc34e6fadc4ee49
 RUN apt-get update \
  && apt-get install -y --no-install-recommends git curl ca-certificates build-essential procps less nano jq \
       unzip xz-utils file \

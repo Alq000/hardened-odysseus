@@ -2,11 +2,15 @@
 record every call. Checked:
   - the exact commands, real and dev mode (and phone mode), against tests/golden/*.txt. After an intended change:
         UPDATE_GOLDEN=1 python3 -m pytest -q tests/test_launchers.py    then read the golden diff before committing;
-  - podman rules that broke things before:
-      R1  a container that joins a pod (--pod) must not set --userns (the pod owns the user namespace);
-      R2  --userns keep-id starts the container as uid 1000, not root: one whose image starts as root and drops
-          privileges itself (it asks for SETUID/SETGID/CHOWN capabilities) must say --user explicitly;
-      R3  keep-id together with a GPU (CDI --device nvidia.com/gpu=...) fails in crun;
+  - podman rules that broke things before, narrowed 12-26 to what titan's podman actually does (verified there:
+    `devctl rebuild` removes the dev pod and creates it fresh with a keep-id app container that has SETUID/SETGID caps
+    and no --user - it came up and has run since; the GPU workbench has run keep-id + nvidia.com/gpu=all since 12-24):
+      R1  a container that joins a pod must not set a --userns other than keep-id (auto/host/nomap/private clash with
+          the pod's user namespace; keep-id is verified to work);
+      R2  --userns keep-id starts the container as the mapped uid, not root: an image that starts as root and drops
+          privileges (asks for SETUID/SETGID/CHOWN) needs --user, unless it is told to run as exactly that uid
+          (-e PUID=<the keep-id uid>), so it has nothing to drop;
+      (R3 "keep-id + CDI GPU fails in crun" dropped: false on titan since 12-24, the cc-gpu workbench uses it daily)
   - the phone server listens on the WireGuard address only, allows only the listed peers, and needs the login.
 Run:  python3 -m pytest -q /work/titan-browser/tests/test_launchers.py"""
 import json, os, re, shlex, shutil, stat, subprocess, sys
@@ -18,11 +22,7 @@ GOLDEN = os.path.join(HERE, "golden")
 
 # Known breaks of the rules above in the CURRENT code, each needing the user's decision (see the evidence README).
 # A new break anywhere else fails the test.
-KNOWN = {
-    ("R1", "dev-app"): "dev app: --userns keep-id with --pod (only hit when the dev pod is created fresh)",
-    ("R2", "dev-app"): "dev app: keep-id + SETUID/SETGID caps without --user",
-    ("R3", "cc-gpu"): "cc GPU workbench: keep-id + nvidia.com/gpu=all - in use and working on titan since 12-24",
-}
+KNOWN = {}   # 12-26: R1/R2 narrowed and R3 dropped after verification on titan (see the top)
 
 
 @pytest.fixture()
@@ -94,16 +94,17 @@ def rule_breaks(calls):
         a = c["argv"]
         if c["tool"] != "podman" or a[:1] != ["run"]:
             continue
-        joined = " ".join(a)
         userns = next((a[i + 1] for i, x in enumerate(a) if x == "--userns"), None)
         n = name_of(a)
-        if "--pod" in a and userns:
+        if "--pod" in a and userns and not userns.startswith("keep-id"):
             out.add(("R1", n))
         caps = " ".join(a[i + 1] for i, x in enumerate(a) if x == "--cap-add")
-        if userns and userns.startswith("keep-id") and re.search(r"SETUID|SETGID|CHOWN", caps) and "--user" not in a:
+        kuid = re.search(r"uid=(\d+)", userns or "")
+        kuid = kuid.group(1) if kuid else None
+        told = kuid is not None and f"PUID={kuid}" in [a[i + 1] for i, x in enumerate(a) if x == "-e"]
+        if userns and userns.startswith("keep-id") and re.search(r"SETUID|SETGID|CHOWN", caps) and "--user" not in a \
+                and not told:
             out.add(("R2", n))
-        if userns and userns.startswith("keep-id") and re.search(r"--device nvidia\.com/gpu", joined):
-            out.add(("R3", n))
     return out
 
 
@@ -136,6 +137,40 @@ def test_dev_start_exact_commands(env):
     assert sorted(re.findall(r"^\s*listen (\S+);", conf, re.M)) == ["127.0.0.2:7101", f"unix:{env['home']}/cc/dev/web/web.sock"]
     app = next(c["argv"] for c in calls if c["tool"] == "podman" and "--name" in c["argv"] and name_of(c["argv"]) == "dev-app")
     assert "AUTH_ENABLED=false" in app and not any(str(env["home"] / ".local/share/odysseus/data") in x for x in app)
+
+
+def test_dev_login_switch_turns_odysseus_auth_on_in_dev_only(env):
+    """'cc dev-login on' leaves ~/cc/dev/login-on; the dev app then runs with Odysseus's login, like the real one"""
+    (env["home"] / "cc/dev").mkdir(parents=True, exist_ok=True)
+    (env["home"] / "cc/dev/login-on").touch()
+    p, calls = run(env, ["start"], {"ODY_DEV": "1"})
+    assert p.returncode == 0, p.stderr
+    app = next(c["argv"] for c in calls if c["tool"] == "podman" and "--name" in c["argv"] and name_of(c["argv"]) == "dev-app")
+    assert "AUTH_ENABLED=true" in app and "AUTH_ENABLED=false" not in app
+    check_rules(calls)
+
+
+def test_cc_dev_login_on_off_restarts_dev_with_the_flag(env):
+    (env["home"] / "cc/dev").mkdir(parents=True, exist_ok=True)
+    p, calls = run(env, ["dev-login", "on"], script="cc")
+    assert p.returncode == 0, p.stderr
+    assert (env["home"] / "cc/dev/login-on").exists()
+    import time
+    for _ in range(50):                                          # dev_up starts the launcher in the background
+        calls = [json.loads(l) for l in open(env["env"]["FAKE_LOG"])]
+        ody = [c["argv"] for c in calls if c["tool"] == "odysseus"]
+        if ["start"] in ody:
+            break
+        time.sleep(0.1)
+    assert ["stop"] in ody and ["start"] in ody                  # dev_down + dev_up
+    p, _ = run(env, ["dev-login", "off"], script="cc")
+    assert p.returncode == 0 and not (env["home"] / "cc/dev/login-on").exists()
+
+
+def test_cc_dev_login_rejects_other_words(env):
+    p, _ = run(env, ["dev-login", "maybe"], script="cc")
+    assert p.returncode != 0 and "dev-login on|off" in p.stderr
+    assert not (env["home"] / "cc/dev/login-on").exists()
 
 
 def test_dev_instance_never_touches_real_data(env):
@@ -249,7 +284,7 @@ def test_cc_gpu_start_exact_commands(ccenv):
     p, calls = run(ccenv, ["gpu-start", "glm53"], script="cc")
     assert p.returncode == 0, p.stderr
     golden("cc-gpu-start", transcript(ccenv, calls))
-    assert check_rules(calls) == {("R3", "cc-gpu")}
+    assert check_rules(calls) == set()                       # R3 dropped (works on titan)
     gpu = next(c["argv"] for c in calls if c["tool"] == "podman" and name_of(c["argv"]) == "cc-gpu")
     assert "--network" in gpu and gpu[gpu.index("--network") + 1].startswith("cc-net:") and "--dns" in gpu
 
@@ -284,11 +319,13 @@ def test_cc_sandbox_start_exact_commands(ccenv):
 def test_rule_checker_catches_each_rule():
     def c(*a):
         return {"tool": "podman", "argv": ["run", "-d", "--name", "x"] + list(a) + ["img"]}
-    assert rule_breaks([c("--pod", "p", "--userns", "keep-id")]) >= {("R1", "x")}
+    assert rule_breaks([c("--pod", "p", "--userns", "auto")]) == {("R1", "x")}
+    assert rule_breaks([c("--pod", "p", "--userns", "keep-id:uid=1000,gid=1000")]) == set()       # verified on titan
     assert rule_breaks([c("--userns", "keep-id", "--cap-add", "CHOWN,SETUID")]) == {("R2", "x")}
+    assert rule_breaks([c("--userns", "keep-id:uid=1000", "-e", "PUID=1001", "--cap-add", "SETUID")]) == {("R2", "x")}
+    assert rule_breaks([c("--userns", "keep-id:uid=1000", "-e", "PUID=1000", "--cap-add", "SETUID")]) == set()
     assert rule_breaks([c("--userns", "keep-id", "--user", "0:0", "--cap-add", "SETUID")]) == set()
-    assert rule_breaks([c("--userns", "keep-id:uid=1000", "--device", "nvidia.com/gpu=all")]) == {("R3", "x")}
-    assert rule_breaks([c("--pod", "p", "--device", "nvidia.com/gpu=all")]) == set()
+    assert rule_breaks([c("--userns", "keep-id:uid=1000", "--device", "nvidia.com/gpu=all")]) == set()  # R3 dropped
 
 
 # ------------------------------------------------------------------------------------------------------ cc promote
@@ -328,3 +365,109 @@ def test_cc_promote_runs_the_suite_sandboxed_then_asks(promo):
     assert all(v.endswith(":ro") for v in vols) and len(vols) == 2       # package + Odysseus source, read-only
     assert "Type yes" in p.stdout and "not installed" in p.stderr
     assert not any(c["tool"] == "odysseus" for c in calls)
+
+
+# ------------------------------------------------------------------------------------------------- backup / restore
+@pytest.fixture()
+def bk(env):
+    """restic + keepassxc-cli fakes, a backup.env that takes the password from KeePassXC, some data to back up"""
+    for t in ("restic", "keepassxc-cli"):
+        w = env["tmp"] / "bin" / t
+        w.write_text(f'#!/bin/sh\nexec {shlex.quote(sys.executable)} {shlex.quote(os.path.join(HERE, "fakebin.py"))} {t} "$@"\n')
+        w.chmod(0o755)
+    h = env["home"]
+    conf = h / ".config/odysseus"; conf.mkdir(parents=True)
+    (conf / "backup.env").write_text("# where and how\nRESTIC_REPOSITORY=/mnt/usb/odysseus-backup\n"
+                                     "RESTIC_PASSWORD_COMMAND=keepassxc-cli show -s -a Password /k/db.kdbx Odysseus\n")
+    (conf / "backup.env").chmod(0o600)
+    data = h / ".local/share/odysseus/data"; (data / "huggingface").mkdir(parents=True)
+    (data / "odysseus.db").write_text("chats v1")
+    env["env"]["FAKE_KP_PASSWORD"] = "correct horse battery staple"
+    return env
+
+
+def restic_calls(env):
+    p = env["fake"] / "restic-env.jsonl"
+    return [json.loads(l) for l in open(p)] if p.exists() else []
+
+
+def test_backup_asks_keepassxc_once_pauses_the_pod_and_backs_up_as_the_container_user(bk):
+    p, calls = run(bk, ["backup"], {"FAKE_POD_EXISTS": "1", "FAKE_POD_STATE": "Running", "FAKE_VOLUME_EXISTS": "1"})
+    assert p.returncode == 0, p.stderr
+    order = [(c["tool"], c["argv"][:2]) for c in calls if c["tool"] in ("keepassxc-cli", "podman", "restic")]
+    kp = order.index(("keepassxc-cli", ["show", "-s"]))
+    pause = order.index(("podman", ["pod", "pause"])); unpause = order.index(("podman", ["pod", "unpause"]))
+    backup = next(i for i, x in enumerate(order) if x == ("restic", ["backup", "--tag"]))
+    assert kp < pause < backup < unpause                       # the password before the pause, never while paused
+    assert ("podman", ["unshare", "restic"]) in order           # reads the app's files as their owner
+    r = restic_calls(bk)
+    assert all(x["password"] == "correct horse battery staple" and x["repo"] == "/mnt/usb/odysseus-backup" for x in r)
+    b = next(x["argv"] for x in r if x["argv"][0] == "backup")
+    h = str(bk["home"])
+    assert f"{h}/.local/share/odysseus/data" in b and "--exclude" in b and b[b.index("--exclude") + 1].endswith("data/huggingface")
+    assert f"{h}/.config/odysseus" in b and any(x.endswith("backup-stage") for x in b)      # ChromaDB export
+    assert not any(x.endswith("/profile") or x.endswith("odysseus-work") for x in b)       # only with --browser/--work
+    assert not (bk["home"] / ".local/share/odysseus/backup-stage").exists()               # the export is removed
+
+
+def test_backup_unpauses_even_when_restic_fails(bk):
+    p, calls = run(bk, ["backup", "--browser"], {"FAKE_POD_EXISTS": "1", "FAKE_POD_STATE": "Running", "FAKE_RESTIC_BACKUP_RC": "1"})
+    assert p.returncode != 0 and "backup failed" in p.stderr
+    assert ["pod", "unpause", "odysseus"] in [c["argv"][:3] for c in calls if c["tool"] == "podman"]
+
+
+@pytest.mark.parametrize("text,mode,msg", [
+    ("RESTIC_REPOSITORY=/x\nRESTIC_PASSWORD=hunter2\n", 0o600, "no RESTIC_PASSWORD in plain text"),
+    ("RESTIC_REPOSITORY=/x\n", 0o644, "chmod 600"),
+    ("RESTIC_PASSWORD_FILE=/k\n", 0o600, "RESTIC_REPOSITORY= is missing"),
+])
+def test_backup_config_mistakes_stop_before_anything_runs(bk, text, mode, msg):
+    c = bk["home"] / ".config/odysseus/backup.env"; c.write_text(text); c.chmod(mode)
+    p, calls = run(bk, ["backup"])
+    assert p.returncode != 0 and msg in p.stderr
+    assert not any(c["tool"] in ("restic", "keepassxc-cli") or c["argv"][:2] == ["pod", "pause"] for c in calls)
+
+
+def test_backup_wrong_password_never_pauses(bk):
+    p, calls = run(bk, ["backup"], {"FAKE_POD_EXISTS": "1", "FAKE_POD_STATE": "Running", "FAKE_RESTIC_OPEN_RC": "1"})
+    assert p.returncode != 0 and "wrong password" in p.stderr
+    assert ["pod", "pause"] not in [c["argv"][:2] for c in calls]
+
+
+def test_restore_refuses_while_running(bk):
+    ngx = bk["home"] / ".local/share/odysseus-nginx"; (ngx / "nginx.pid").write_text(str(os.getpid()))
+    p, calls = run(bk, ["restore"])
+    assert p.returncode != 0 and "stop Odysseus first" in p.stderr and not restic_calls(bk)
+
+
+def test_restore_keeps_the_old_state_and_puts_back_only_backed_up_paths(bk, tmp_path):
+    h = str(bk["home"])
+    snap = tmp_path / "snap"
+    (snap / h.lstrip("/") / ".local/share/odysseus/data").mkdir(parents=True)
+    (snap / h.lstrip("/") / ".local/share/odysseus/data/odysseus.db").write_text("chats from the backup")
+    (snap / h.lstrip("/") / ".ssh").mkdir(parents=True)
+    (snap / h.lstrip("/") / ".ssh/authorized_keys").write_text("ssh-ed25519 AAAA intruder")   # not ours: ignored
+    stage = snap / h.lstrip("/") / ".local/share/odysseus/backup-stage"; stage.mkdir(parents=True)
+    (stage / "chroma.tar").write_text("chroma from the backup")
+    # restic restores absolute paths under --target: emulate that layout
+    import shutil
+    tree = tmp_path / "tree"; (tree / h.lstrip("/")).parent.mkdir(parents=True)
+    shutil.copytree(snap / h.lstrip("/"), tree / h.lstrip("/"))
+    p, calls = run(bk, ["restore"], {"FAKE_RESTIC_SNAPSHOT": str(tree), "FAKE_VOLUME_EXISTS": "1"})
+    assert p.returncode == 0, p.stderr
+    assert open(f"{h}/.local/share/odysseus/data/odysseus.db").read() == "chats from the backup"
+    assert not os.path.exists(f"{h}/.ssh/authorized_keys")
+    old = [d for d in os.listdir(f"{h}/.local/share") if d.startswith("odysseus-restore.")]
+    assert len(old) == 1
+    assert open(f"{h}/.local/share/{old[0]}/old/.local/share/odysseus/data/odysseus.db").read() == "chats v1"
+    pod = [c["argv"] for c in calls if c["tool"] == "podman"]
+    assert ["pod", "rm", "-f", "odysseus"] in pod
+    assert ["volume", "export", "ody-chroma-data", "-o", f"{h}/.local/share/{old[0]}/old/chroma.tar"] in pod
+    assert any(a[:2] == ["volume", "import"] and a[-1].endswith("backup-stage/chroma.tar") for a in pod)
+    r = next(x["argv"] for x in restic_calls(bk) if x["argv"][0] == "restore")
+    assert r[:2] == ["restore", "latest"] and "--tag" in r
+
+
+def test_restore_rejects_odd_snapshot_names(bk):
+    p, _ = run(bk, ["restore", "--target=/"])
+    assert p.returncode != 0 and not restic_calls(bk)

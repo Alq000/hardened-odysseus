@@ -1,0 +1,8 @@
+$ python3 -m pytest -q tests/test_launchers.py
+34 passed in 17.83s
+
+$ devctl logs rebuild 5   (tail; the dev pod is removed and created fresh by this path: dev_down; odysseus recreate; dev_up)
+Successfully tagged localhost/odysseus-dev:latest
+db84feb66fb109d98b51d498a309c1a78b6441bc4b3b5b95a9d7af3bbf46b3d4
+[1mcc:[0m starting the dev Odysseus (log: ~/cc/dev/launcher.log)
+[1mcc:[0m dev image rebuilt, dev Odysseus restarted

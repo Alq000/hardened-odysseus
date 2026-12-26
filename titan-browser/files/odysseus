@@ -13,6 +13,14 @@
 #   odysseus browser login [URL]   open the agent's browser as a window on your desktop to sign its accounts in
 #   odysseus browser check         test the agent's browser (sandbox, uBlock Origin Lite, public-internet-only)
 #   odysseus browser reset         delete the agent browser's profile (all its logins and cookies)
+#   odysseus backup [--browser] [--work]   encrypted, incremental backup with restic: chats, settings, memories,
+#                  mail accounts, ~/.config/odysseus, gate choices, the browser's vault, ChromaDB (--browser: also the
+#                  agent browser's logins/cookies, --work: also the chats' environments). Settings in
+#                  ~/.config/odysseus/backup.env (chmod 600): RESTIC_REPOSITORY=<folder, e.g. on a USB disk> and the
+#                  password from KeePassXC: RESTIC_PASSWORD_COMMAND=keepassxc-cli show -s -a Password <db.kdbx> <entry>
+#   odysseus backup init | list | check    create the repository / list the backups / verify them (reads 5% of the data)
+#   odysseus restore [SNAPSHOT]    put a backup back (default: the latest); Odysseus must be stopped; what was there
+#                  before is kept in ~/.local/share/odysseus-restore.<time>/old
 #
 # Pieces:
 #   pod "odysseus" (network for web search; only 127.0.0.1:7011 published):
@@ -83,6 +91,7 @@ if [ "${ODY_DEV:-0}" = 1 ]; then
   IMG=$(cat "$D/image" 2>/dev/null || cat "$HOME/.local/share/odysseus/image" 2>/dev/null || echo localhost/odysseus:9d0d372)
   BARJS="$CCD/work/titan-browser/files/bar.js"
   ORIGINS="http://127.0.0.2:7101,http://dev:7101"; AUTH=false
+  [ -f "$D/login-on" ] && AUTH=true   # 'cc dev-login on': same login as your real Odysseus (empty dev account db)
   mkdir -p "$D/web" "$D/h3img" "$D/pictures" "$WSD/jobs" "$WSD/state" "$D/model-sock"
   case "${1:-}" in start|stop|recreate|ws) ;; *) die "the dev instance only knows start, stop, recreate, ws (use 'cc')" ;; esac
 fi
@@ -484,6 +493,80 @@ NGINX
   rebuild)
     patch_src
     build_img ;;
+
+  backup|restore)   # restic: encrypted + authenticated (a changed or forged backup is refused), incremental, dedup
+    command -v restic >/dev/null || die "needs restic: sudo pacman -S restic"
+    BKCONF="$HOME/.config/odysseus/backup.env"
+    [ -f "$BKCONF" ] || die "no $BKCONF: put RESTIC_REPOSITORY=... and RESTIC_PASSWORD_COMMAND=... in it (chmod 600, see the top of this script)"
+    [ "$(stat -c %a "$BKCONF")" = 600 ] || die "$BKCONF must be chmod 600"
+    grep -vE '^[[:space:]]*(#|$)' "$BKCONF" | grep -vqE '^(RESTIC_REPOSITORY|RESTIC_PASSWORD_COMMAND|RESTIC_PASSWORD_FILE)=.+$' \
+      && die "$BKCONF: only RESTIC_REPOSITORY= / RESTIC_PASSWORD_COMMAND= / RESTIC_PASSWORD_FILE= lines (no RESTIC_PASSWORD in plain text)"
+    RESTIC_REPOSITORY=$(sed -n 's/^RESTIC_REPOSITORY=//p' "$BKCONF" | tail -1)
+    RESTIC_PASSWORD_COMMAND=$(sed -n 's/^RESTIC_PASSWORD_COMMAND=//p' "$BKCONF" | tail -1)
+    RESTIC_PASSWORD_FILE=$(sed -n 's/^RESTIC_PASSWORD_FILE=//p' "$BKCONF" | tail -1)
+    [ -n "$RESTIC_REPOSITORY" ] || die "$BKCONF: RESTIC_REPOSITORY= is missing"
+    export RESTIC_REPOSITORY
+    unset RESTIC_PASSWORD
+    if [ -n "$RESTIC_PASSWORD_FILE" ]; then export RESTIC_PASSWORD_FILE; fi
+    if [ -n "$RESTIC_PASSWORD_COMMAND" ] && [ "${2:-}" != init ]; then
+      # ask KeePassXC once, up front (not while Odysseus is paused); the password stays in this process's memory
+      RESTIC_PASSWORD=$(sh -c "$RESTIC_PASSWORD_COMMAND") || die "the password command failed"
+      [ -n "$RESTIC_PASSWORD" ] || die "the password command printed nothing"
+      export RESTIC_PASSWORD
+    elif [ -n "$RESTIC_PASSWORD_COMMAND" ]; then export RESTIC_PASSWORD_COMMAND; fi
+    # what a backup holds, relative to $HOME (restore puts back exactly these, nothing else)
+    BK_PATHS=""; for p in "$DATA" "$HOME/.config/odysseus" "$NOAG" "$GATED/state" "$BRV"; do BK_PATHS="$BK_PATHS ${p#"$HOME"/}"; done
+    BK_OPT="${BRP#"$HOME"/} ${WORKROOT#"$HOME"/}"
+    STAGE="$APP/backup-stage"
+    case "$1:${2:-}" in
+      backup:init) restic init ;;
+      backup:list) restic snapshots --tag odysseus ;;
+      backup:check) restic check --read-data-subset=5% ;;
+      backup:*)
+        shift; extra=""
+        for a in "$@"; do case $a in --browser) extra="$extra ${BRP#"$HOME"/}" ;; --work) extra="$extra ${WORKROOT#"$HOME"/}" ;;
+                                     *) die "odysseus backup [--browser] [--work] | init | list | check" ;; esac; done
+        restic cat config >/dev/null || die "can't open the repository $RESTIC_REPOSITORY (wrong password? not created yet: odysseus backup init)"
+        rm -rf "$STAGE"; mkdir -m 700 "$STAGE"
+        paused=0
+        trap '[ $paused = 1 ] && podman pod unpause "$POD" >/dev/null 2>&1; rm -rf "$STAGE"' EXIT INT TERM
+        if podman pod exists "$POD" && [ "$(podman pod inspect --format '{{.State}}' "$POD" 2>/dev/null)" = Running ]; then
+          podman pod pause "$POD" >/dev/null && paused=1   # a consistent copy: nothing writes while restic reads
+        fi
+        podman volume exists "$CN-chroma-data" && podman volume export "$CN-chroma-data" -o "$STAGE/chroma.tar"
+        list=""; for p in $BK_PATHS $extra; do [ -e "$HOME/$p" ] && list="$list $HOME/$p"; done
+        # podman unshare: the app's files belong to its container user; restic reads (and later restores) them as such
+        # shellcheck disable=SC2086
+        podman unshare restic backup --tag odysseus --exclude "$DATA/huggingface" $list "$STAGE" \
+          || die "backup failed (repository unchanged or partial snapshot; run again)"
+        if [ $paused = 1 ]; then podman pod unpause "$POD" >/dev/null; paused=0; fi
+        echo "odysseus: backup done - list: odysseus backup list, verify: odysseus backup check" ;;
+      restore:*)
+        snap=${2:-latest}
+        case $snap in latest|[0-9a-f][0-9a-f][0-9a-f][0-9a-f]*) ;; *) die "odysseus restore [SNAPSHOT-ID]" ;; esac
+        if [ -e "$NGX/nginx.pid" ] && kill -0 "$(cat "$NGX/nginx.pid")" 2>/dev/null; then die "stop Odysseus first: odysseus stop"; fi
+        X="$HOME/.local/share/odysseus-restore.$(date +%Y%m%d-%H%M%S)"
+        mkdir -m 700 "$X" "$X/new" "$X/old"
+        podman unshare restic restore "$snap" --tag odysseus --target "$X/new" || die "restore failed; nothing was changed ($X)"
+        moved=""
+        for p in $BK_PATHS $BK_OPT; do
+          [ -e "$X/new$HOME/$p" ] || continue
+          if [ -e "$HOME/$p" ]; then
+            podman unshare mkdir -p "$(dirname "$X/old/$p")"; podman unshare mv "$HOME/$p" "$X/old/$p"
+          fi
+          podman unshare mkdir -p "$(dirname "$HOME/$p")"; podman unshare mv "$X/new$HOME/$p" "$HOME/$p"; moved="$moved $p"
+        done
+        CH="$X/new$STAGE/chroma.tar"
+        if [ -f "$CH" ]; then
+          podman pod rm -f "$POD" >/dev/null 2>&1 || true   # its containers hold the volume; the next start recreates them
+          if podman volume exists "$CN-chroma-data"; then
+            podman volume export "$CN-chroma-data" -o "$X/old/chroma.tar" && podman volume rm "$CN-chroma-data" >/dev/null
+          fi
+          podman volume create "$CN-chroma-data" >/dev/null && podman volume import "$CN-chroma-data" "$CH"; moved="$moved chromadb"
+        fi
+        echo "odysseus: restored:$moved"
+        echo "odysseus: what was there before is in $X/old (delete it when all is well); now: odysseus start" ;;
+    esac ;;
 
   stop)
     podman pod stop -t 10 "$POD" >/dev/null 2>&1 || true

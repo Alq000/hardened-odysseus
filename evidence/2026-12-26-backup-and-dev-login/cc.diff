@@ -1,0 +1,21 @@
+--- /tmp/cc.bak	2026-12-26 15:08:39.585150369 +0000
++++ files/cc	2026-12-26 15:08:39.616322068 +0000
+@@ -18,6 +18,8 @@
+ #   cc allow HOST | cc disallow HOST | cc hosts      the sandbox's internet allow list (e.g. cc allow pypi.org)
+ #   cc hftoken         give Claude Code a (separate, read-only) Hugging Face token for gated models
+ #   cc log             the proxy's allow/deny log
++#   cc dev-login on|off   the dev Odysseus with a login, like your real one (on: open http://127.0.0.2:7101 once and
++#                      let Claude Code create the account, or do it yourself), off = no login (default). Restarts dev.
+ #   cc stop            stop the sandbox and the dev Odysseus (everything is kept)
+ #   cc recreate        remove the sandbox containers so the next `cc` makes them fresh (~/cc is kept)
+ #
+@@ -444,6 +446,9 @@
+   recreate) podman rm -f cc-main cc-proxy cc-llm cc-web cc-gpu cc-gpusock >/dev/null 2>&1 || true; say "removed; next 'cc' creates them fresh" ;;
+   # called by cc_ctl.py (Claude Code's devctl) - fixed actions on the dev instance only
+   dev-restart) dev_down; dev_up; say "dev Odysseus restarted" ;;
++  dev-login) case "${2:-}" in   # the dev instance with Odysseus's login on (as on your real one) or off
++               on) touch "$DEVD/login-on" ;; off) rm -f "$DEVD/login-on" ;; *) die "cc dev-login on|off" ;; esac
++             dev_down; dev_up; say "dev Odysseus restarted, login ${2}" ;;
+   dev-rebuild) say "building localhost/odysseus-dev from $WORK/odysseus"
+                podman build --build-arg INSTALL_OPTIONAL=true -t localhost/odysseus-dev:latest "$WORK/odysseus"
+                echo localhost/odysseus-dev:latest > "$DEVD/image"

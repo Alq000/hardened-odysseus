@@ -58,6 +58,16 @@ record()
 
 if tool == "podman":
     a = argv
+    if a[:1] == ["unshare"]:                                  # run the command for real (its fakes record themselves)
+        os.execvp(a[1], a[1:])
+    if a[:2] == ["pod", "inspect"]:
+        print(E.get("FAKE_POD_STATE", "Exited")); sys.exit(0)
+    if a[:2] == ["volume", "exists"]:
+        sys.exit(0 if E.get("FAKE_VOLUME_EXISTS") == "1" else 1)
+    if a[:2] == ["volume", "export"] and "-o" in a:
+        with open(a[a.index("-o") + 1], "w") as f:
+            f.write("chroma volume tar")
+        sys.exit(0)
     if a[:2] == ["image", "exists"] or a[:2] == ["network", "exists"]:
         sys.exit(0)
     if a[:2] == ["network", "inspect"]:
@@ -100,6 +110,22 @@ if tool == "ip":                                              # ip -4 -o addr sh
     if addr and dev == E.get("FAKE_WG_IF", "wg0"):
         print(f"5: {dev}    inet {addr} scope global {dev}\\       valid_lft forever preferred_lft forever")
     sys.exit(0)
+
+if tool == "restic":                                          # backups (odysseus backup/restore)
+    with open(os.path.join(E["FAKE_DIR"], "restic-env.jsonl"), "a") as f:
+        f.write(json.dumps({"argv": argv, "password": E.get("RESTIC_PASSWORD"), "repo": E.get("RESTIC_REPOSITORY")}) + "\n")
+    if argv[:2] == ["cat", "config"]:
+        sys.exit(int(E.get("FAKE_RESTIC_OPEN_RC", "0")))
+    if argv[:1] == ["backup"]:
+        sys.exit(int(E.get("FAKE_RESTIC_BACKUP_RC", "0")))
+    if argv[:1] == ["restore"]:                               # the snapshot = a prepared folder tree, absolute paths
+        import shutil
+        target = argv[argv.index("--target") + 1]
+        shutil.copytree(E["FAKE_RESTIC_SNAPSHOT"], target, dirs_exist_ok=True, symlinks=True)
+    sys.exit(0)
+
+if tool == "keepassxc-cli":
+    print(E.get("FAKE_KP_PASSWORD", "")); sys.exit(0)
 
 if tool in ("shellcheck", "less"):
     if tool == "less":

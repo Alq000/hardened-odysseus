@@ -1,0 +1,85 @@
+--- /tmp/test_launchers.prerules.py	2026-12-26 15:22:10.611897924 +0000
++++ tests/test_launchers.py	2026-12-26 15:22:15.278751634 +0000
+@@ -2,11 +2,15 @@
+ record every call. Checked:
+   - the exact commands, real and dev mode (and phone mode), against tests/golden/*.txt. After an intended change:
+         UPDATE_GOLDEN=1 python3 -m pytest -q tests/test_launchers.py    then read the golden diff before committing;
+-  - podman rules that broke things before:
+-      R1  a container that joins a pod (--pod) must not set --userns (the pod owns the user namespace);
+-      R2  --userns keep-id starts the container as uid 1000, not root: one whose image starts as root and drops
+-          privileges itself (it asks for SETUID/SETGID/CHOWN capabilities) must say --user explicitly;
+-      R3  keep-id together with a GPU (CDI --device nvidia.com/gpu=...) fails in crun;
++  - podman rules that broke things before, narrowed 12-26 to what titan's podman actually does (verified there:
++    `devctl rebuild` removes the dev pod and creates it fresh with a keep-id app container that has SETUID/SETGID caps
++    and no --user - it came up and has run since; the GPU workbench has run keep-id + nvidia.com/gpu=all since 12-24):
++      R1  a container that joins a pod must not set a --userns other than keep-id (auto/host/nomap/private clash with
++          the pod's user namespace; keep-id is verified to work);
++      R2  --userns keep-id starts the container as the mapped uid, not root: an image that starts as root and drops
++          privileges (asks for SETUID/SETGID/CHOWN) needs --user, unless it is told to run as exactly that uid
++          (-e PUID=<the keep-id uid>), so it has nothing to drop;
++      (R3 "keep-id + CDI GPU fails in crun" dropped: false on titan since 12-24, the cc-gpu workbench uses it daily)
+   - the phone server listens on the WireGuard address only, allows only the listed peers, and needs the login.
+ Run:  python3 -m pytest -q /work/titan-browser/tests/test_launchers.py"""
+ import json, os, re, shlex, shutil, stat, subprocess, sys
+@@ -18,11 +22,7 @@
+ 
+ # Known breaks of the rules above in the CURRENT code, each needing the user's decision (see the evidence README).
+ # A new break anywhere else fails the test.
+-KNOWN = {
+-    ("R1", "dev-app"): "dev app: --userns keep-id with --pod (only hit when the dev pod is created fresh)",
+-    ("R2", "dev-app"): "dev app: keep-id + SETUID/SETGID caps without --user",
+-    ("R3", "cc-gpu"): "cc GPU workbench: keep-id + nvidia.com/gpu=all - in use and working on titan since 12-24",
+-}
++KNOWN = {}   # 12-26: R1/R2 narrowed and R3 dropped after verification on titan (see the top)
+ 
+ 
+ @pytest.fixture()
+@@ -94,16 +94,17 @@
+         a = c["argv"]
+         if c["tool"] != "podman" or a[:1] != ["run"]:
+             continue
+-        joined = " ".join(a)
+         userns = next((a[i + 1] for i, x in enumerate(a) if x == "--userns"), None)
+         n = name_of(a)
+-        if "--pod" in a and userns:
++        if "--pod" in a and userns and not userns.startswith("keep-id"):
+             out.add(("R1", n))
+         caps = " ".join(a[i + 1] for i, x in enumerate(a) if x == "--cap-add")
+-        if userns and userns.startswith("keep-id") and re.search(r"SETUID|SETGID|CHOWN", caps) and "--user" not in a:
++        kuid = re.search(r"uid=(\d+)", userns or "")
++        kuid = kuid.group(1) if kuid else None
++        told = kuid is not None and f"PUID={kuid}" in [a[i + 1] for i, x in enumerate(a) if x == "-e"]
++        if userns and userns.startswith("keep-id") and re.search(r"SETUID|SETGID|CHOWN", caps) and "--user" not in a \
++                and not told:
+             out.add(("R2", n))
+-        if userns and userns.startswith("keep-id") and re.search(r"--device nvidia\.com/gpu", joined):
+-            out.add(("R3", n))
+     return out
+ 
+ 
+@@ -283,7 +284,7 @@
+     p, calls = run(ccenv, ["gpu-start", "glm53"], script="cc")
+     assert p.returncode == 0, p.stderr
+     golden("cc-gpu-start", transcript(ccenv, calls))
+-    assert check_rules(calls) == {("R3", "cc-gpu")}
++    assert check_rules(calls) == set()                       # R3 dropped (works on titan)
+     gpu = next(c["argv"] for c in calls if c["tool"] == "podman" and name_of(c["argv"]) == "cc-gpu")
+     assert "--network" in gpu and gpu[gpu.index("--network") + 1].startswith("cc-net:") and "--dns" in gpu
+ 
+@@ -318,11 +319,13 @@
+ def test_rule_checker_catches_each_rule():
+     def c(*a):
+         return {"tool": "podman", "argv": ["run", "-d", "--name", "x"] + list(a) + ["img"]}
+-    assert rule_breaks([c("--pod", "p", "--userns", "keep-id")]) >= {("R1", "x")}
++    assert rule_breaks([c("--pod", "p", "--userns", "auto")]) == {("R1", "x")}
++    assert rule_breaks([c("--pod", "p", "--userns", "keep-id:uid=1000,gid=1000")]) == set()       # verified on titan
+     assert rule_breaks([c("--userns", "keep-id", "--cap-add", "CHOWN,SETUID")]) == {("R2", "x")}
++    assert rule_breaks([c("--userns", "keep-id:uid=1000", "-e", "PUID=1001", "--cap-add", "SETUID")]) == {("R2", "x")}
++    assert rule_breaks([c("--userns", "keep-id:uid=1000", "-e", "PUID=1000", "--cap-add", "SETUID")]) == set()
+     assert rule_breaks([c("--userns", "keep-id", "--user", "0:0", "--cap-add", "SETUID")]) == set()
+-    assert rule_breaks([c("--userns", "keep-id:uid=1000", "--device", "nvidia.com/gpu=all")]) == {("R3", "x")}
+-    assert rule_breaks([c("--pod", "p", "--device", "nvidia.com/gpu=all")]) == set()
++    assert rule_breaks([c("--userns", "keep-id:uid=1000", "--device", "nvidia.com/gpu=all")]) == set()  # R3 dropped
+ 
+ 
+ # ------------------------------------------------------------------------------------------------------ cc promote
