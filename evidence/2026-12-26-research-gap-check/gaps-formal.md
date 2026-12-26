@@ -1,9 +1,10 @@
 # Memory management for agentic inference of hybrid MoE models on one consumer machine: three candidate gaps
 
 Draft for discussion with a UROP supervisor, 2026-12-26.
-Verification status per source is in the table at the end. Claims marked † come from abstracts or search
-summaries only. Their full text could not be read from the sandbox because arxiv.org and lmsys.org are outside its
-network allow list.
+Revision 2 (same day): after reading the sources in full. **The full read changed the picture.** FreeToken already
+covers most of the original Gap 1, so Gap 1 is narrowed to a small increment. Gap 2 (using the tool-call idle
+time) is now the main proposal. Claims marked † are still from abstracts or summaries only; the table at the end
+gives the status per source.
 
 ## Setting
 A single workstation:
@@ -36,23 +37,48 @@ predictable continuation (the next prompt is the previous prompt + tool result),
 (b) KV pages and (c) recurrent-state checkpoints. The goal is to minimise per-turn latency (TTFT + decode time) for
 one agent session on a hybrid MoE model with CPU-offloaded experts.
 
-**What exists.**
-- Expert cache vs KV:
-  - WiSP: a single shared VRAM budget, tested on an RTX 3090. The shipped v1 has a static split; the online resizing
-    controller is described in the paper only, 1.07–1.19× over the best fixed split. No recurrent state.
-  - VAMP† and Infmem† (VMM page remapping between pools). Rimuru†.
+**What exists (read in full unless marked †).**
+- **FreeToken (closest; arXiv 2608.16157).**
+  - Consumer GPUs (8 GB laptop up to RTX 3090/4090/5090 and RTX PRO 6000), hybrid recurrent MoE models (gated
+    DeltaNet, e.g. Qwen3.6-35B-A3B), agentic workloads (OpenCode, Claude Code, OpenClaw).
+  - A shared LRU expert cache. A bandwidth-derived split of misses between PCIe fills and CPU execution
+    (q⋆ ≈ m·B_P/B_H).
+  - Recurrent-state checkpoints at special-token boundaries. A GPU budget split between KV pages and expert slots
+    that can be resized at run time.
+  - **But** the checkpoint cache is recycled with LRU "independently of the KV pool", and idle time between agent
+    turns is not analysed.
+- WiSP (arXiv 2606.21868): expert scratch vs KV in one budget on an RTX 3090.
+  - MV-WSA allocates by latency gain per byte and resizes only at drained barriers; in the live runs it acted once.
+  - Recurrent state: "the CPU-offload path is unsupported for Jamba's recurrent state". Prefix caching is
+    deliberately avoided in the evaluation. Tool-call idle gaps are not modelled.
+  - Finding relevant to Gap 2: speculative expert prefetch *lowers* single-stream decode throughput by 38–60 %
+    ("The binding constraint is PCIe bandwidth, not prediction quality").
+- VAMP† and Infmem† (VMM page remapping between pools). Rimuru†.
 - KV vs state checkpoints, no experts:
-  - HiState† (tiered), DASC† and "Run Exact, Rest Compressed"† (compressed states), PrefixChain†, HYPIC†.
+  - HiState (2610.41508): single H100, Qwen3.5-9B, GPU/CPU/SSD tiers, coding-agent traces. Up to 5.73× p99 TTFT
+    vs vLLM-Marconi. A 32K context with checkpoints every 1,024 tokens needs ~1.6 GB of FP32 state vs 1.1 GB of
+    BF16 KV. **No MoE or experts at all.** It mentions waits for tool results, but only as a reuse pattern.
+  - DASC (2608.30386): compressed state checkpoints, 1.32–2.22× compression, −16 to −42 % mean TTFT, 8 Hopper
+    GPUs. No experts, no agent workloads.
+  - "Run Exact, Rest Compressed"†, PrefixChain†, HYPIC†.
   - vLLM's `--enable-mamba-shared-prefix-checkpoint`.
   - vLLM PR #66881 `--mamba-frontier-checkpoint` (open, stale): checkpoints the state at each turn's exact end. The
     author's GLM-5.3-Flash results: hit rate 40 → 89 %, TTFT p90 17.9 → 2.0 s at 48 sessions on 2× B200.
     Checkpoint memory cost is not quantified, and expert offload is not considered.
-- Expert offload, no checkpoint interaction: vLLM PR #37190 (GPU expert cache, tested on a hybrid model; does not
-  discuss prefix caching), MoE-CORE† (joint expert/KV listed as future work†), FreeToken†.
-- Evidence that the conflict is real: SGLang's Paged Experts post† reports resident experts falling from 99 to 85
-  when the prefix cache is on.
+- Expert offload, no checkpoint interaction:
+  - vLLM PR #37190 (GPU expert cache, tested on a hybrid model; does not discuss prefix caching).
+  - MoE-CORE (2610.01950): Ascend NPU, DeepSeek-V4-Flash and GLM-5.2. States: "MoE-CORE does not jointly optimize
+    expert-weight offloading and KV-cache management". It is motivated by agent workloads but evaluated on
+    GSM8K/HumanEval/LongBench.
+- Evidence that the conflict is real, on a hybrid model: SGLang's Paged Experts (lmsys.org, 2026-12-02), on
+  Qwen3-Next-80B-A3B with 16 GB: "with the prefix cache on, K drops from 99 to 85". Their recipes therefore disable
+  the prefix cache. No joint budget; "SGLang picks K from what is left once the KV cache you asked for is
+  allocated".
 
-**Why it looks open.** No system found decides all three pools together. The interactions are the point:
+**Why it is only partly open (revised).** FreeToken already does expert/KV resizing plus hybrid checkpoints on
+consumer GPUs for agent workloads. What remains: the **checkpoint pool as a third, jointly budgeted pool** (FreeToken
+recycles it independently; Paged Experts simply turns the prefix cache off). That is an increment on FreeToken, not
+a new direction. The interactions are still real:
 - a checkpoint saves *prefill* recompute (TTFT);
 - an expert slot saves *decode* PCIe traffic on every token;
 - KV bounds context and reuse.
@@ -79,14 +105,20 @@ previous prompt + the model's tool call + the tool result. Use that gap to
 so the next call starts immediately.
 
 **What exists.**
-- Retaining or prefetching KV across tool calls: Continuum† (TTL for KV of paused agent requests) and ToolKV†
-  (prefetch while the tool runs, KV only, server GPUs†).
+- Retaining or prefetching KV across tool calls: Continuum† (TTL for KV of paused agent requests) and ToolKV
+  (2612.27994, read in full). ToolKV forecasts tool return times; it keeps, offloads or prefetches KV ("Bulk
+  prefetch uses the remaining wait to hide transfers") and is 34–48 % faster than Continuum. Server hardware (H200,
+  Qwen3-32B, dense). **No MoE experts, no recurrent state, no co-located models.**
+- FreeToken and HiState both use agent traces, but neither schedules work into the tool-execution gap.
 - PR #66881 is motivated by sessions that "wait on tool calls" and lose their context to eviction, but it only
   changes what is cached, not what happens during the gap.
 
-**Why it looks open.** Nothing found combines gap-time work with expert offload and recurrent state on one consumer
-box, where the gap is also the only time to move tens of GB between RAM and VRAM without hurting decode. On this
+**Why it looks open (confirmed by the full read).** Nothing found combines gap-time work with expert offload and
+recurrent state on one consumer box, where the gap is also the only time to move tens of GB between RAM and VRAM without hurting decode. On this
 machine the payoff is large and measurable: ~8.5 s TTFT per round, and agent tasks take ~5–15 rounds.
+
+Note from WiSP: speculative expert prefetch *during decode* hurts, because PCIe is already saturated. The gap is
+different: during a tool call PCIe and the GPU are idle, so prefetch costs nothing there. This sharpens H2.
 
 **Hypothesis H2.**
 - Gap-time pre-fill of the known continuation plus checkpoint retention cuts median TTFT after tool results from
@@ -127,6 +159,8 @@ time by ≥ 30 % at equal success, if the switch takes < 2 s (to be measured on 
   exactness. A cache-canary check (cached vs cache-bypassed replay) is already in the harness.
 
 ## Questions for the supervisor
+0. The full read moved the centre of gravity to Gap 2. Gap 1 now reads as "FreeToken + a jointly budgeted
+   checkpoint pool". Does that framing seem right?
 1. Is Gap 1 a research contribution (cost model + controller + evaluation), or "WiSP + PR #66881 glued together"?
    What would make it publishable rather than an engineering note?
 2. Single-user, single-box serving is a niche next to datacentre batching. Does local agentic inference make it
@@ -134,14 +168,19 @@ time by ≥ 30 % at equal success, if the switch takes < 2 s (to be measured on 
 3. Scope for a UROP: Gap 2 alone (clear hypothesis, fast to measure) may be the right size. Gap 1 could be the
    follow-up.
 
-## Source verification status
-| Source | Read in full? | Used for |
+## Source verification status (revision 2)
+| Source | Read in full? | Effect on the gaps |
 |---|---|---|
-| vLLM PR #66881 (frontier checkpoints) | yes (GitHub) | Gap 1/2: what exists, numbers, no expert interaction |
-| WiSP repo (nokia-applied-research/WiSP) | yes (GitHub README) | Gap 1: static split shipped, controller paper-only, no recurrent state |
-| vLLM PR #37190 (expert CPU offload + GPU cache) | yes (GitHub) | Gap 1: expert offload without checkpoint interaction |
-| WiSP paper, HiState, MoE-CORE, FreeToken, DASC, ToolKV, Continuum, VAMP, Infmem, Rimuru, PrefixChain, HYPIC (arxiv) | no: arxiv.org outside the allow list | † claims |
-| SGLang Paged Experts post (lmsys.org) | no: outside the allow list | † 99 → 85 experts |
-| vLLM sleep-mode blog | earlier session, summary | Gap 3 |
-To finish the check: allow arxiv.org and www.lmsys.org (`cc allow arxiv.org`, `cc allow www.lmsys.org`), then read
-the † sources in full, especially for "not considered" claims (absence is easy to miss in a summary).
+| FreeToken (arXiv 2608.16157) | yes | **narrows Gap 1** (expert/KV resize + hybrid checkpoints + agent workloads on consumer GPUs; checkpoints independent of KV; no idle-gap use) |
+| WiSP paper (2606.21868) + repo | yes | Gap 1: no recurrent state / prefix caching; Gap 2: decode-time prefetch hurts (PCIe-bound) |
+| HiState (2610.41508) | yes | Gap 1/2: KV + checkpoint tiers, agent traces, no MoE |
+| MoE-CORE (2610.01950) | yes | Gap 1: explicitly does not optimise experts + KV jointly |
+| ToolKV (2612.27994) | yes | Gap 2: KV-only, server GPUs, no experts or recurrent state |
+| DASC (2608.30386) | yes (first 100K chars; limitations appendix not reached) | Gap 1: state compression, no experts |
+| SGLang Paged Experts (lmsys.org) | yes | Gap 1: 99 → 85 experts with the prefix cache on (hybrid Qwen3-Next) |
+| vLLM PR #66881, PR #37190 | yes | Gap 1/2 as above |
+| Continuum, VAMP, Infmem, Rimuru, PrefixChain, HYPIC, "Run Exact, Rest Compressed" | no (†) | secondary |
+| vLLM sleep-mode blog | earlier, summary | Gap 3 |
+
+Bottom line: **Gap 2 is the strongest and best-scoped candidate.** Gap 1 is an increment over FreeToken. Gap 3 is
+engineering.
