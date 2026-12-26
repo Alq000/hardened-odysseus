@@ -59,8 +59,10 @@ These are estimates, not measured.
   - **After a RAM upgrade with all 8 channels filled** (e.g. 8 × 32 GB = 256 GB or 8 × 64 GB = 512 GB): 204.8 GB/s peak,
     about 110–140 GB/s in practice; ceiling ~30 tok/s MXFP4 and ~55 2-bit; realistic **~8–14 tok/s MXFP4,
     ~12–20 tok/s 2-bit**, more with the MTP head.
-  - glm53 today: ~10 tok/s, on the same 3 channels (it offloads 51 GB of experts to RAM, so it would speed up with
-    8 channels too). **With 8 channels, Mistral's decode would be similar to somewhat faster than today's glm53.**
+  - glm53 today: **~18.6 tok/s** on titan (the user's measurement; corrected 2026-12-26 from ~10), on the same 3 channels.
+    It offloads 51 GB of experts to RAM, so it would speed up with 8 channels too.
+  - **So Mistral's decode would be slower than today's glm53:** about 3–4× slower on the current RAM, and still
+    somewhat slower or at best similar even after an 8-channel upgrade (which would also speed up glm53).
 - **Prefill is the risk.**
   - With experts in RAM, llama.cpp streams them over PCIe for large batches: roughly ~500 tok/s per pass, much slower than GPU-resident prefill.
   - Our agent calls send 13–42 K prompt tokens, and glm53 reuses 70–80% from the prefix cache.
@@ -84,8 +86,11 @@ These are estimates, not measured.
    - The antirez 143.6 GB mixed-2-bit GGUF, pinned and sha256-checked, into /models-cc.
    - A 1-day time box: the eval set + answer-fit set vs glm53, checking prefix reuse first, since that decides speed.
    - Costs: 144 GB of download and the GPUs for a day.
+   - Expect it to be clearly slower than glm53 on today's 3 memory channels (~4–6 vs ~18.6 tok/s), so this trial
+     would only answer the quality question. (Added 2026-12-26 after the channel and speed corrections.)
 3. **256 GB:** the same trial; MXFP4 is possible but leaves no room for anything else.
-4. **512 GB: GO for the real trial at MXFP4**, the closest to the reference quality, with glm53 kept loaded for A/B.
+4. **512 GB (all 8 channels): GO for the real trial at MXFP4**, the closest to the reference quality, with glm53 kept loaded for A/B.
+   It is worth it only if Mistral answers clearly better: its decode would still be at best similar to glm53's.
 5. **Watch for:** the vLLM fork gaining Ampere kernels, or vLLM model code that the glm53-style vLLM + EXL3 build could use.
    That would put Mistral 5 Flash into the existing stack with CPU expert offload, at EXL3 ~3 bpw (155 GiB).
 

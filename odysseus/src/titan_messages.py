@@ -12,7 +12,14 @@ NOTE_PREFIX = "[Note from the agent harness, not the user]\n"
 
 
 def enabled():
-    return os.environ.get("TITAN_TRAILING_NOTES", "").strip() == "1"
+    """On with env TITAN_TRAILING_NOTES=1 or the setting titan_trailing_notes (Settings JSON; titan patch 54)."""
+    if os.environ.get("TITAN_TRAILING_NOTES", "").strip() == "1":
+        return True
+    try:
+        from src.settings import get_setting
+        return str(get_setting("titan_trailing_notes", False)).strip().lower() in ("1", "true", "on")
+    except Exception:  # noqa: BLE001
+        return False
 
 
 def trailing_notes(messages):

@@ -18,7 +18,7 @@ goes through sandboxes and an approval gate, and every change is tested and meas
   HTML runs in a sandboxed iframe with no same-origin and no network; the model servers' admin endpoints are
   reachable only by the launcher; the web front end answers only to its own host names; phone access only over
   WireGuard.
-- **53 small, anchored patches** to a pinned upstream commit: each finds an exact anchor, carries a marker, is
+- **54 small, anchored patches** to a pinned upstream commit: each finds an exact anchor, carries a marker, is
   idempotent and fails loudly if upstream moved.
 - **A regression suite gates every install** (shellcheck, launcher golden files against fake podman/nginx, podman
   rule checks, a scripted fake model server, ~150 tests): `cc promote` refuses to install if it fails.
@@ -26,12 +26,12 @@ goes through sandboxes and an approval gate, and every change is tested and meas
   *dev* copy of the whole stack, then reviewed and promoted by hand. Every change ships with an `evidence/` folder:
   what changed, the exact commands and their real output, screenshots.
 
-## Hardware, and why GLM-5.3-Flash generates at ~10 tok/s
+## Hardware, and why GLM-5.3-Flash generates at ~19 tok/s
 titan is an EPYC 7443 with **2 × RTX 3090 (24 GB each)** and **192 GB DDR4-3200 as 3 × 64 GB sticks**.
 - **GLM-5.3-Flash** (ExLlamaV3, 3.05 bpw) doesn't fit in the GPUs' 48 GB: about **51 GB of its experts run from
   system RAM** (CPU expert offload). Every generated token reads those experts over DDR4, and with 3 sticks only
   **3 of the CPU's 8 memory channels** are populated (76.8 GB/s peak instead of 204.8). Generation runs at about
-  **10 tok/s**, and that is a hardware limit, not a software one.
+  **18.6 tok/s**, limited by that memory bandwidth rather than by the software.
 - So the software work here goes after **fewer tokens and less waiting** rather than faster decoding: thinking-effort
   control, a lighter agent loop (−25% prompt tokens), keeping the prompt cache valid across agent rounds.
 - **Qwen4-35B-A3B** (FP8) fits entirely in VRAM and is several times faster; it is the quick model, GLM the stronger one.
@@ -99,7 +99,7 @@ guards, for a measured comparison; default stays Odysseus's own loop · 51. skil
 reasoning effort and a longer timeout (the 30 s limit abandoned every extraction on a slow local model) ·
 52. the `app_api` tool refuses vault, export/import and mutating MCP routes, and normalises the path first (backport
 of an upstream fix on its dev branch; `../` and percent-encoding no longer slip past the blocklist) · 53. adaptive
-thinking (patch 41) can be switched on from Odysseus's settings instead of an environment variable.
+thinking (patch 41) can be switched on from Odysseus's settings instead of an environment variable. · 54. the same for in-place harness notes (patch 42).
 
 ## Change log (work done in the dev sandbox)
 
