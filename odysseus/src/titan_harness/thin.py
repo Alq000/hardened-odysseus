@@ -2,6 +2,7 @@
 
 Plain OpenAI-compatible chat completions with native tool calls, streamed; no intent routing, no rewriting of the
 model's calls, no finalizers. Tools, approvals and sandbox come from turn.py (exactly Odysseus's)."""
+import asyncio
 import json
 
 import httpx
@@ -17,6 +18,51 @@ NUDGE = ("[Automated harness note, not from the user] You changed files but have
 
 def _short(name):
     return str(name or "").split("__")[-1]
+
+
+# titan patch 69: read-only tools that may run at the same time when one reply asks for several
+PARALLEL_SAFE = ("web_search", "web_fetch", "br_read", "br_screenshot", "ws_read_file", "ws_list_files",
+                 "ws_view_image", "read_file", "ls", "glob", "grep", "pdf_extract", "extract_text", "inspect_media",
+                 "youtube_tool")
+
+
+def _parallel_on():
+    try:
+        from src.settings import get_setting
+        return str(get_setting("titan_parallel_reads", False)).strip().lower() in ("1", "true", "on")
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def _batches(turn, calls):
+    """titan patch 69: split one reply's calls (in order) into batches; a batch of more than one call runs at once.
+    A call joins a parallel batch only if (1) its name is a read-only tool (PARALLEL_SAFE), (2) the approval gate
+    allows it right now, and (3) - unless it is the batch's first call - its capabilities can't be blocked by results
+    of the calls before it (no POST_EXTERNAL_BLOCKED_EFFECTS: serial execution would decide it the same way).
+    Everything else (writes, installs, clicks, mail, ask_user, approvals) runs alone, in order."""
+    from src.tool_capabilities import POST_EXTERNAL_BLOCKED_EFFECTS, capabilities_for_action
+    out = []
+    for c in calls:
+        name = c["name"]
+        args = c["args"] or "{}"
+        safe = _short(name) in PARALLEL_SAFE and not (getattr(turn, "plan_mode", False) and name.startswith("mcp__"))
+        if safe:
+            try:
+                safe = turn.security.decision_for(name, args).allowed
+            except Exception:  # noqa: BLE001
+                safe = False
+        stable = False
+        if safe:
+            try:
+                caps = capabilities_for_action(name, args)
+                stable = caps.known and not (caps.effects & POST_EXTERNAL_BLOCKED_EFFECTS)
+            except Exception:  # noqa: BLE001
+                stable = False
+        if safe and out and out[-1]["parallel"] and stable:
+            out[-1]["calls"].append(c)
+        else:
+            out.append({"parallel": safe, "calls": [c]})
+    return out
 
 
 def _options():
@@ -150,30 +196,53 @@ async def _loop(turn, emit):
             for i, c in enumerate(calls)]})
         all_ok = True
         for i, c in enumerate(calls):
-            cid = c["id"] or f"call_{rnd}_{i}"
-            calls_n += 1
-            outcome = None
-            async for item in turn.run_tool(c["name"], c["args"] or "{}", rnd, cid):
-                if isinstance(item, dict):
-                    outcome = item
+            c["_cid"] = c["id"] or f"call_{rnd}_{i}"
+        groups = (_batches(turn, calls) if _parallel_on() and len(calls) > 1
+                  else [{"parallel": False, "calls": [c]} for c in calls])
+        for g in groups:
+            if len(g["calls"]) > 1:
+                # titan patch 69: run the batch at once; stream and record the results in the original call order
+                async def _collect(c):
+                    chunks, out = [], None
+                    async for item in turn.run_tool(c["name"], c["args"] or "{}", rnd, c["_cid"]):
+                        if isinstance(item, dict):
+                            out = item
+                        else:
+                            chunks.append(item)
+                    return chunks, out
+                tasks = [asyncio.create_task(_collect(c)) for c in g["calls"]]
+                done = await asyncio.gather(*tasks)
+                pairs = [(c, ch, out) for c, (ch, out) in zip(g["calls"], done)]
+            else:
+                pairs = [(g["calls"][0], None, None)]
+            for c, chunks, outcome in pairs:
+                cid = c["_cid"]
+                calls_n += 1
+                if chunks is not None:
+                    for item in chunks:
+                        yield item
                 else:
-                    yield item
-            messages.append({"role": "tool", "tool_call_id": cid, "content": outcome["text"]})
-            all_ok = all_ok and bool(outcome.get("ok", True))
-            name = _short(c["name"])
-            if name in WRITE_TOOLS and outcome.get("ok", True):
-                dirty = True
-            elif name in RUN_TOOLS:
-                dirty = False
-            if outcome.get("ask_user"):
-                q = str(outcome["ask_user"].get("question") or "").strip()
-                if q:
-                    yield sse({"delta": ("\n\n" if text.strip() else "") + q})
-                    yield sse({"type": "final_response", "content": q})
-                yield sse({"type": "ask_user", "data": outcome["ask_user"]})
-                yield turn.metrics(backend="thin", rounds=rnd, tool_calls=calls_n, awaiting_user=True,
-                                   input_tokens=tokens_in, output_tokens=tokens_out, last_input_tokens=last_in)
-                return
+                    async for item in turn.run_tool(c["name"], c["args"] or "{}", rnd, cid):
+                        if isinstance(item, dict):
+                            outcome = item
+                        else:
+                            yield item
+                messages.append({"role": "tool", "tool_call_id": cid, "content": outcome["text"]})
+                all_ok = all_ok and bool(outcome.get("ok", True))
+                name = _short(c["name"])
+                if name in WRITE_TOOLS and outcome.get("ok", True):
+                    dirty = True
+                elif name in RUN_TOOLS:
+                    dirty = False
+                if outcome.get("ask_user"):
+                    q = str(outcome["ask_user"].get("question") or "").strip()
+                    if q:
+                        yield sse({"delta": ("\n\n" if text.strip() else "") + q})
+                        yield sse({"type": "final_response", "content": q})
+                    yield sse({"type": "ask_user", "data": outcome["ask_user"]})
+                    yield turn.metrics(backend="thin", rounds=rnd, tool_calls=calls_n, awaiting_user=True,
+                                       input_tokens=tokens_in, output_tokens=tokens_out, last_input_tokens=last_in)
+                    return
         routine = all_ok        # a failed or surprising step gets full thinking next round
     # out of rounds: one last call without tools
     messages.append({"role": "user", "content": "You have used all tool rounds for this turn. Answer now from what "
