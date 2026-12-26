@@ -121,7 +121,7 @@ DEFAULT_SETTINGS = {
     "titan_web_autonomy": True,  # titan patch 70: web_fetch/br_open follow seen links + plain public URLs without asking
     "titan_round_thinking_budget": 0,  # titan patch 67: thinking budget for routine thin-loop rounds (0 = off)
     "titan_test_nudge": False,  # titan patch 68: thin loop asks once to test untested file changes
-    "titan_default_effort": "",  # titan patch 60: effort for chats without their own choice ("" = model default)
+    "titan_default_effort": "",  # titan patch 60: effort for chats without their own choice ("" = high, "default" = model default)
     "titan_agent_loop": "thin",  # titan patch 61: thin | odysseus | openai_agents | pydantic_ai (replaces titan_agent_backend)
     # Soft input-token budget for the agent loop. The DEFAULT value (6000) is the
     # "auto" sentinel: it means "scale the budget to the model's context window"

@@ -1,0 +1,44 @@
+id                         tier  think: max  adapt | wall: max  adapt high
+hist-lightbulb             short    152   209 |   48.8   57.4   41.0
+hist-printing-press        short    467    81 |   65.8   44.3   42.2
+hist-rome-fall             short     93   217 |   43.5   46.6   36.5
+hist-ww1-start             short    130   130 |   27.9   27.2   26.6
+hist-moon                  none      87    17 |   20.1   14.3   15.1
+how-fridge                 short    137   112 |   32.9   34.5   26.1
+how-wifi                   short    138   249 |   46.3   62.9   85.2
+how-vaccine                short    126   108 |   35.9   40.8   41.5
+how-plane-fly              short    210   278 |   38.3   46.3   26.9
+how-gps                    short    144   160 |   40.9   40.5   30.3
+how-noise-cancel           short    452    81 |   58.3   35.5   34.3
+how-induction              short    311   222 |   45.2   38.1   31.5
+fact-capital-australia     none      28    17 |   13.2   10.7   10.1
+fact-boil-altitude         none     131    17 |   24.2   24.8   19.3
+fact-bones                 none      57    17 |   20.1   12.5   11.5
+fact-speed-light           none     131    17 |   21.4   18.0   15.6
+fact-tallest-mountain      none      72    17 |   19.5   12.4   17.5
+fact-octopus-hearts        none     372    17 |   36.2   16.7   15.7
+fact-great-wall-space      none     456    17 |   45.4   23.3   24.1
+fact-sharks-bones          none     161    17 |   29.1   20.0   20.6
+adv-sleep                  short    250   214 |   46.3   52.5   33.4
+adv-negotiate-salary       short    149   102 |   40.3   40.2   37.1
+adv-learn-language         short    470   205 |   53.2   38.1   32.2
+adv-houseplant             short    578   414 |   61.2   47.0   34.3
+adv-laptop-buy             short    199   528 |   39.2   73.8   36.2
+adv-motivation             short     74    65 |   29.5   37.2   34.5
+howto-boil-egg             short     93    35 |   29.8   26.9   27.8
+howto-tie                  short     79   529 |   29.4   58.0   27.2
+howto-git-undo             none     100    17 |   24.9   18.9   21.3
+howto-screenshot-win       none     102    17 |   29.5   22.6   20.5
+howto-remove-stain         short    224    62 |   38.8   32.6   27.6
+howto-jumpstart            short     52   406 |   29.9   58.0   29.0
+howto-python-venv          none     123    17 |   27.3   29.5   25.2
+expl-inflation             short     84   103 |   31.5   37.5   31.4
+expl-blockchain            short    258    51 |   48.8   33.7   34.5
+expl-black-hole            short     84    30 |   32.4   33.9   29.4
+expl-compound-interest     short     49    49 |   34.1   32.2   30.4
+cmp-tea-coffee             none     181    17 |   27.6   24.4   19.6
+cmp-ssd-hdd                short    534   474 |   78.0   60.1   34.4
+yesno-microwave            short    512   306 |   52.7   42.8   27.6
+
+tier short n=27  think max   224 adaptive   201 high   14 | wall max  42.9 adaptive  43.7 high  34.4
+tier none  n=13  think max   154 adaptive    17 high    7 | wall max  26.0 adaptive  19.1 high  18.1

@@ -6,9 +6,14 @@ from src.chatgpt_subscription import validate_reasoning_effort
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 
 
-def test_unset_setting_changes_nothing(monkeypatch):
+def test_unset_setting_means_high(monkeypatch):
     monkeypatch.setattr("src.settings.get_setting", lambda k, d=None: d)
-    assert E.default_effort(None) is None and E.default_effort("max") == "max"
+    assert E.default_effort(None) == "high" and E.default_effort("max") == "max"
+
+
+def test_setting_default_keeps_the_models_own_default(monkeypatch):
+    monkeypatch.setattr("src.settings.get_setting", lambda k, d=None: "default" if k == "titan_default_effort" else d)
+    assert E.default_effort(None) is None
 
 
 def test_setting_fills_in_only_when_the_chat_has_no_choice(monkeypatch):
