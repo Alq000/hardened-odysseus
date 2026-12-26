@@ -51,7 +51,7 @@ def test_alt_backend_uses_the_routes_authority_not_a_wider_one(monkeypatch):
 
 
 def test_odysseus_backend_is_untouched(monkeypatch):
-    monkeypatch.setattr("src.settings.get_setting", lambda k, d=None: d)
+    monkeypatch.setattr("src.settings.get_setting", lambda k, d=None: "odysseus" if k == "titan_agent_loop" else d)
     assert H.stream_for((), dict(KW)) is None
 
 

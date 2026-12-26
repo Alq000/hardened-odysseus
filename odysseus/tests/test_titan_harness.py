@@ -121,13 +121,17 @@ def test_round_limit_forces_a_final_answer_without_tools(llm, monkeypatch):
     assert any(e.get("data", {}).get("exhausted") for e in evs if e.get("type") == "metrics")
 
 
-def test_backend_selection_defaults_to_odysseus(monkeypatch):
+def test_backend_selection_defaults_to_thin(monkeypatch):
+    """titan patch 61: the thin loop is the default (setting titan_agent_loop); unknown values fall back to Odysseus's loop"""
     import src.titan_harness as H
     monkeypatch.setattr("src.settings.get_setting", lambda k, d=None: d)
-    assert H.selected() == "odysseus" and H.stream_for((), {}) is None
+    assert H.selected() == "thin"
     monkeypatch.setattr("src.settings.get_setting", lambda k, d=None: "nonsense")
+    assert H.selected() == "odysseus" and H.stream_for((), {}) is None
+    monkeypatch.setattr("src.settings.get_setting", lambda k, d=None: "odysseus" if k == "titan_agent_loop" else d)
     assert H.selected() == "odysseus"
-    monkeypatch.setattr("src.settings.get_setting", lambda k, d=None: "thin")
+    # the old key no longer decides: a settings file that still says titan_agent_backend=odysseus gets the thin loop
+    monkeypatch.setattr("src.settings.get_setting", lambda k, d=None: "odysseus" if k == "titan_agent_backend" else d)
     assert H.selected() == "thin"
 
 

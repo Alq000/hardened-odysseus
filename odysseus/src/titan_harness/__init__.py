@@ -1,6 +1,7 @@
 """titan patch 50: alternative agent backends behind Odysseus's chat route (harness race, Phase 2).
 
-Setting `titan_agent_backend` (Settings JSON, default "odysseus") picks the loop for agent turns:
+Setting `titan_agent_loop` (Settings JSON, default "thin" since titan patch 61; it replaced `titan_agent_backend`,
+whose saved value "odysseus" sits in every settings file Odysseus ever saved) picks the loop for agent turns:
   odysseus  - Odysseus's own loop (unchanged)
   thin      - titan's minimal loop (src/titan_harness/thin.py)
   openai_agents / pydantic_ai - the open-source SDK loops (only if the package is installed)
@@ -16,7 +17,7 @@ BACKENDS = ("odysseus", "thin", "openai_agents", "pydantic_ai")
 def selected():
     try:
         from src.settings import get_setting
-        name = str(get_setting("titan_agent_backend", "odysseus") or "odysseus").strip().lower()
+        name = str(get_setting("titan_agent_loop", "thin") or "thin").strip().lower()   # titan patch 61
     except Exception:  # noqa: BLE001
         return "odysseus"
     return name if name in BACKENDS else "odysseus"
