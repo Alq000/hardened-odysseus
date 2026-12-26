@@ -81,11 +81,14 @@ def test_writing_style_only_for_email_turns_and_only_when_saved(env):
     t = mk(active_email=dict(EMAIL))
     st = [m["content"] for m in t.history if "EMAIL CONVENTIONS" in m["content"]]
     assert len(st) == 1 and "Dear X, -- Sam W." in st[0] and "UNTRUSTED" in st[0]   # the account's own style wins
-    assert T.Turn.EMAIL_RULES in t.system_prompt() and "Sam W." not in t.system_prompt()
-    t = mk(request="What is 2+2?")
-    assert len(t.history) == 3 and T.Turn.EMAIL_RULES not in t.system_prompt()
+    rules = [m["content"] for m in t.history if T.Turn.EMAIL_RULES in m["content"]]
+    assert len(rules) == 1 and "UNTRUSTED" not in rules[0]           # fixed rules: plain text, next to the request
+    plain = mk(request="What is 2+2?")
+    assert len(plain.history) == 3
+    assert t.system_prompt() == plain.system_prompt()               # system prompt unchanged: prefix cache kept
+    assert len(mk(request="Reply in German: how are you?").history) == 3   # "reply" alone is not an email turn
     t = mk(request="Write an email to my landlord about the heating.")
-    assert any("Hiya X" in m["content"] for m in t.history) and T.Turn.EMAIL_RULES in t.system_prompt()
+    assert any("Hiya X" in m["content"] for m in t.history) and any(T.Turn.EMAIL_RULES in m["content"] for m in t.history)
 
 
 def test_plain_document_is_unchanged(env):

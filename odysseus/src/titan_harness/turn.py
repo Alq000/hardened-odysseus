@@ -127,8 +127,6 @@ class Turn:
         parts.append(SYSTEM_PROMPT + "\nToday's date: " + time.strftime("%Y-%m-%d") + ".")
         if self.route_context:
             parts.append(self.route_context)
-        if getattr(self, "email_rules", False):
-            parts.append(self.EMAIL_RULES)
         if getattr(self, "workspace", None) and not getattr(self, "suppress_local", False):
             # titan patch 66: Odysseus's workspace coding rules (path, inspect first, edit tools, verify). The alternative
             # loops run only without a native host bridge, so the plain (backend tools) variant applies.
@@ -377,13 +375,14 @@ class Turn:
                f"5. Never ask the user to paste the email — you can read it.")
         self._insert_before_request(untrusted_context_message("active email reader", ctx))
 
-    _EMAIL_WORDS = ("email", "mail", "reply", "inbox")
+    _EMAIL_WORDS = ("email", "mail", "inbox", "reply to", "draft a reply")
 
     def _add_email_style(self):
         """The saved writing styles (per mail account, general email, documents) when this turn writes email, as
         Odysseus's loop adds them (src/agent_loop.py ~14822-14893): the user-editable style text as untrusted data,
-        the fixed identity/mechanics rules in the system prompt (titan patch 64). Trigger: an email draft or an open
-        email, the words "writing style"/"reply style", or an email word in the request."""
+        the fixed identity/mechanics rules as a plain message right after it - not in the system prompt, which stays
+        byte-identical across turns for the prefix cache (titan patch 64). Trigger: an email draft or an open email,
+        the words "writing style"/"reply style", or an email word in the request."""
         self.email_rules = False
         if self.suppress_local:
             return
@@ -408,6 +407,8 @@ class Turn:
                 "email writing style",
                 "GENERAL WRITING STYLE — APPLY TO PROSE:\n" + (general or "(none configured)")
                 + "\n\nEMAIL CONVENTIONS — APPLY ONLY TO EMAIL DRAFTS/SENDS:\n" + (style or "(none configured)")))
+            self._insert_before_request({"role": "user", "content": "[Email rules for this turn, from Odysseus]\n"
+                                         + self.EMAIL_RULES})
             self.email_rules = True
         except Exception as e:  # noqa: BLE001
             logger.debug("titan harness: email style skipped: %s", e)

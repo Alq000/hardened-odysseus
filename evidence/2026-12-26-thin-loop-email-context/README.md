@@ -43,3 +43,19 @@ dev tree reloads uvicorn. A screenshot of the open email → "reply" flow comes 
 The dev Odysseus also has no mail account, so that check will use a draft document plus a stubbed reader email.
 
 Files: titan-browser/files/odysseus-patches.py (patch 50 literal, patch 57 test literal, new patch 64 block).
+
+## Review fix (later the same morning)
+On review, two problems with the first version:
+- The fixed identity rules went into the system prompt, but only on email turns. Toggling the system prompt between
+  turns makes the model server recompute the whole conversation (lost prefix cache), and the thin loop's stable
+  system prompt is one of its advantages.
+- The trigger word "reply" also fired on requests like "reply in German".
+
+What changed:
+- The rules now come as a plain message (not wrapped as untrusted) right next to the request. The system prompt is
+  byte-identical on email and non-email turns, and a test checks this.
+- The trigger words are now email/mail/inbox/"reply to"/"draft a reply".
+
+Results:
+- The updated style test fails on the first version (1 failed, 6 passed) and passes with the fix.
+- Clean tree: 159 passed (`clean-tree-tests-after-review.txt`). Diff: `review-fix.diff`.

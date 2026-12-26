@@ -261,7 +261,8 @@ has been done).
   preferences and untrusted-data wrapper. (`thin-loop-skills`)
 - **Email context on the thin loop** (patch 64): with an email open in the reader, "reply to this" had no target on the
   thin loop, and email drafts and PDF forms in the editor were not shown to the model at all. Now ported from
-  Odysseus's loop: mail content and style text as untrusted data, fixed identity rules in the system prompt.
+  Odysseus's loop: mail content and style text as untrusted data, fixed identity rules next to the request (the
+  system prompt stays the same, so the prefix cache holds).
   (`thin-loop-email-context`)
 - **Date and time on the thin loop** (patch 65): the thin loop knew only the server's date; now it gets the current
   time in your timezone next to the request, as Odysseus's loop does. (`thin-loop-clock`)
