@@ -18,7 +18,7 @@ goes through sandboxes and an approval gate, and every change is tested and meas
   HTML runs in a sandboxed iframe with no same-origin and no network; the model servers' admin endpoints are
   reachable only by the launcher; the web front end answers only to its own host names; phone access only over
   WireGuard.
-- **57 small, anchored patches** to a pinned upstream commit: each finds an exact anchor, carries a marker, is
+- **58 small, anchored patches** to a pinned upstream commit: each finds an exact anchor, carries a marker, is
   idempotent and fails loudly if upstream moved.
 - **A regression suite gates every install** (shellcheck, launcher golden files against fake podman/nginx, podman
   rule checks, a scripted fake model server, ~150 tests): `cc promote` refuses to install if it fails.
@@ -103,7 +103,8 @@ thinking (patch 41) can be switched on from Odysseus's settings instead of an en
 Odysseus's loop for tool results (web source chips, document editor, plan panel, UI changes, image cards) · 56. they keep
 the context Odysseus's chat route prepares (preset prompt, pinned standing instructions, workspace AGENTS.md, image-edit
 hint, research directive) · 57. they honour plan mode (read-only tools, no MCP tools, plan directive), an approved plan
-the document open in the editor and the uploaded-files manifest.
+the document open in the editor and the uploaded-files manifest · 58. teacher takeover takes the user's request from
+the last real user message, not patch 6's per-turn context message.
 
 ## Change log (work done in the dev sandbox)
 
@@ -232,6 +233,11 @@ has been done).
   (`ws-install-hints`, which also shows the thin loop doesn't need a loop-breaker: at most one exact repeat per task)
 - **Per-chat status works with the thin loop**: all 184 glm53 race streams replayed through the status hook; every
   tool task showed its tool state; a turn that ends in a question shows "waiting". (`status-with-thin-loop`)
+- **Teacher takeover fixed** (patch 58): an upstream test failed only with titan's patches. A bisect pointed at patch 6:
+  the teacher read the per-turn context message as the user's request, and its run was refused. One-line fix; the
+  upstream test goes from 3 failing to 28/28. (`teacher-request-fix`)
+- **The thin loop needs no in-turn compaction**: largest real prompt 31K of glm53's 262K context; worst case ~172K.
+  Odysseus's own loop sent no `tool_progress` events in the race either. (`thin-loop-context-size`)
 
 ## Known problems
 - **The preview can't tell chats apart.** The browser's preview socket reports the tab shown last, not which

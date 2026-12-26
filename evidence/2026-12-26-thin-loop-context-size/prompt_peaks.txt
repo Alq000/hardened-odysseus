@@ -1,0 +1,5 @@
+$ python3 (max prompt_tokens per task from the proxy logs evals/runs/proxy/<race run>/<task>/*.json, response usage)
+20261224-225656-race-thin-glm53: tasks 93, median peak prompt 11117 tok, top3 [(30734, 'B03-wikipedia-knuth-click.r2'), (24035, 'B03-wikipedia-knuth-click.r1'), (15754, 'B06-rfc2324-brew.r2')]
+20261224-174105-race-odysseus-glm53: tasks 93, median peak prompt 14019 tok, top3 [(28242, 'B03-wikipedia-knuth-click.r2'), (26258, 'B03-wikipedia-knuth-click.r1'), (22552, 'H02-logo-not-image-model.r2')]
+20261224-144249-race-thin-qwen4: tasks 93, median peak prompt 11560 tok, top3 [(26651, 'H02-logo-not-image-model.r2'), (21396, 'B03-wikipedia-knuth-click.r1'), (17492, 'X04-python-org-navigate.r1')]
+20261224-141930-race-odysseus-qwen4: tasks 93, median peak prompt 14405 tok, top3 [(27537, 'B03-wikipedia-knuth-click.r2'), (25436, 'H02-logo-not-image-model.r2'), (23315, 'X04-python-org-navigate.r2')]

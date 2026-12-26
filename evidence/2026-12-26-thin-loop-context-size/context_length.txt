@@ -1,0 +1,2 @@
+$ curl http://gpu:8000/v1/models  (eval glm53 server, same image/profile as titan)
+[('GLM-5.3-Flash', 262144)]

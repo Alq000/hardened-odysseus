@@ -2061,4 +2061,16 @@ if not _p57.exists() or _p57.read_text(encoding="utf-8") != _c57:
     print("  tests/test_titan_harness_plan_doc.py: written")
 else:
     print("  tests/test_titan_harness_plan_doc.py: already patched")
+# ---- titan patch 58: teacher takeover takes the user's request from the last REAL user message. Patch 6 puts the
+#      per-turn context (date, skills, document...) in a user-role message after it (marked _agent_injected, like
+#      upstream's own injected messages), so the teacher's note led with that context and its run was refused
+#      ("outside server request authority"); upstream tests/test_nested_invocation_ownership.py shows it (3 fail -> pass)
+edit("src/teacher_escalation.py",
+     '    for m in reversed(student_messages):\n'
+     '        if m.get("role") != "user":\n'
+     '            continue\n',
+     '    for m in reversed(student_messages):\n'
+     '        if m.get("role") != "user" or m.get("_agent_injected"):   # titan patch 58: not the per-turn context\n'
+     '            continue\n',
+     "titan patch 58: not the per-turn context")
 print("odysseus-patches: all applied")

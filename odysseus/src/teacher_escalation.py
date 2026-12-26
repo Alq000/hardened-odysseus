@@ -613,7 +613,7 @@ async def run_teacher_inline(
     # Extract original user request — last user-role message
     user_request = ""
     for m in reversed(student_messages):
-        if m.get("role") != "user":
+        if m.get("role") != "user" or m.get("_agent_injected"):   # titan patch 58: not the per-turn context
             continue
         c = m.get("content")
         if isinstance(c, str):
