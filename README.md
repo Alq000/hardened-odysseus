@@ -103,7 +103,7 @@ thinking (patch 41) can be switched on from Odysseus's settings instead of an en
 Odysseus's loop for tool results (web source chips, document editor, plan panel, UI changes, image cards) · 56. they keep
 the context Odysseus's chat route prepares (preset prompt, pinned standing instructions, workspace AGENTS.md, image-edit
 hint, research directive) · 57. they honour plan mode (read-only tools, no MCP tools, plan directive), an approved plan
-and the document open in the editor.
+the document open in the editor and the uploaded-files manifest.
 
 ## Change log (work done in the dev sandbox)
 
@@ -221,7 +221,7 @@ has been done).
   including the user's preset prompt, pinned standing instructions, a project's AGENTS.md and the image-edit hint.
   The eval set couldn't see this (its chats start empty). (`thin-loop-instructions`)
 - **…and honours plan mode** (patch 57): in plan mode it could still use mutating tools; now it gets the same
-  read-only tool set, no MCP tools and the plan directive, plus the approved-plan note and the open document.
+  read-only tool set, no MCP tools and the plan directive, plus the approved-plan note, the open document and the uploaded-files manifest.
   (`thin-loop-plan-mode-document`)
 - **Phone layout** (`bar.js`): titan's extra buttons pushed the Agent/Chat switch and Send off a phone screen, and
   approval cards covered the message box. The bar now wraps on narrow screens, the cards sit above the box, and the

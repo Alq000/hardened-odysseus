@@ -77,6 +77,7 @@ class Turn:
         self.history = self._history(msgs)
         self.route_context = self._route_context(msgs)
         self._add_active_document()
+        self._add_uploads(kw.get("uploaded_files"))
         self.t0 = time.monotonic()
         self.tool_events = []
 
@@ -120,6 +121,20 @@ class Turn:
             if note:
                 parts.append(note)
         return "\n\n".join(parts)
+
+    def _add_uploads(self, uploaded_files):
+        """The manifest of files attached to the latest message (ids, names, paths; "read them with read_file"), built by
+        Odysseus's own helper and placed before the latest user message as its loop does (titan patch 57)."""
+        if not uploaded_files:
+            return
+        try:
+            from src.agent_loop import _uploaded_files_context_message
+            msg = _uploaded_files_context_message(list(uploaded_files))
+        except Exception:  # noqa: BLE001
+            return
+        if msg:
+            last_user = max((i for i, m in enumerate(self.history) if m.get("role") == "user"), default=len(self.history))
+            self.history.insert(last_user, {"role": msg.get("role", "user"), "content": _text(msg.get("content"))})
 
     def _add_active_document(self):
         """The document open in the editor, as Odysseus's loop gives it to the model (plain documents: full text with

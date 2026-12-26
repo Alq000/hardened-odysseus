@@ -1,4 +1,4 @@
-"""titan patch 57: the alternative agent loops honour plan mode, an approved plan and the document open in the editor,
+"""titan patch 57: the alternative agent loops honour plan mode, an approved plan, the document open in the editor and the uploaded-files manifest,
 like Odysseus's own loop (src/agent_loop.py: PLAN_MODE_DIRECTIVE, plan_mode_disabled_tools, build_active_plan_note,
 the ACTIVE DOCUMENT block)."""
 import asyncio
@@ -65,3 +65,11 @@ def test_open_document_goes_next_to_the_request_with_line_numbers():
 def test_email_drafts_are_left_to_odysseus():
     doc = SimpleNamespace(id="e1", title="Re: hi", language="email", current_content="To: a@b.c\n---\nhi")
     assert mk(active_document=doc).history == T.Turn._history(MSGS)
+
+
+def test_uploaded_files_manifest_goes_next_to_the_request():
+    t = mk(uploaded_files=[{"id": "u1", "name": "report.pdf", "mime": "application/pdf", "size": 1234,
+                            "path": "/data/uploads/u1/report.pdf"}])
+    assert [m["role"] for m in t.history] == ["user", "assistant", "user", "user"]
+    assert "path=/data/uploads/u1/report.pdf" in t.history[2]["content"] and "read_file" in t.history[2]["content"]
+    assert t.history[3]["content"] == "Fix the typo in line 2."

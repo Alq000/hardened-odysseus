@@ -1,4 +1,4 @@
-# The thin agent loop now honours plan mode, an approved plan and the open document (patch 57, staged)
+# The thin agent loop now honours plan mode, an approved plan, the open document and uploaded files (patch 57, staged)
 
 ## Why
 Third gap found while preparing the thin loop as the default (after the UI events and the route context). Odysseus's
@@ -10,6 +10,7 @@ alternative loops ignored them:
 | **plan mode** | denies every mutating built-in tool (`plan_mode_disabled_tools()`), drops all MCP tools, and puts `PLAN_MODE_DIRECTIVE` ("propose a plan, do not change anything") first | **ignored: could act in plan mode** |
 | **approved plan** | pins `build_active_plan_note(plan)` every turn so the agent works through it and ticks steps | ignored |
 | **document open in the editor** | adds an `ACTIVE DOCUMENT` block (full text with line numbers, untrusted-data wrapper) next to the request, so "fix the typo in line 2" works | ignored: the model didn't see the document |
+| **uploaded files** | adds a manifest of the files the user attached (id, name, MIME type, size, path; up to 20) next to the request and tells the model to `read_file` them (`_uploaded_files_context_message`) | ignored: the model didn't know what was attached |
 
 Plan mode is the important one: a user in plan mode expects nothing to change.
 
@@ -22,11 +23,13 @@ Plan mode is the important one: a user in plan mode expects nothing to change.
 - Approved plan: Odysseus's own `build_active_plan_note()` text at the end of the system prompt.
 - Open document: the same `ACTIVE DOCUMENT` block for plain documents, wrapped with Odysseus's
   `untrusted_context_message`, inserted just before the user's latest message.
+- Uploaded files: Odysseus's own `_uploaded_files_context_message()` manifest, inserted just before the user's
+  latest message.
 - New test file (patch 57): `test_titan_harness_plan_doc.py`.
 
 ## Tests (`tests.txt`)
-- Before patch 57: 4 of the 6 new tests fail (the 2 that pass check that normal mode and email drafts are unchanged).
-- After, on a clean upstream tree with the full patch set: **all 103 titan tests pass** (`tests/test_titan_*.py`),
+- Before patch 57: 5 of the 7 new tests fail (the 2 that pass check that normal mode and email drafts are unchanged).
+- After, on a clean upstream tree with the full patch set: **all 104 titan tests pass** (`tests/test_titan_*.py`),
   including the plan-mode block with `execute_tool_block` replaced by a function that fails the test if called.
 - Patch set applies to a clean tree; a second run changes nothing.
 

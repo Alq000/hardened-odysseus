@@ -1,9 +1,18 @@
-$ pytest tests/test_titan_harness_plan_doc.py   # BEFORE patch 57
+### BEFORE patch 57 (turn.py from patch 56, new tests)
+$ python3 -m pytest -q tests/test_titan_harness_plan_doc.py
 FAILED tests/test_titan_harness_plan_doc.py::test_plan_mode_is_read_only_with_the_directive_first
 FAILED tests/test_titan_harness_plan_doc.py::test_plan_mode_refuses_mcp_and_disabled_tools_without_running_them
 FAILED tests/test_titan_harness_plan_doc.py::test_approved_plan_is_pinned - a...
 FAILED tests/test_titan_harness_plan_doc.py::test_open_document_goes_next_to_the_request_with_line_numbers
-4 failed, 2 passed, 1 warning in 1.65s
+FAILED tests/test_titan_harness_plan_doc.py::test_uploaded_files_manifest_goes_next_to_the_request
+5 failed, 2 passed, 1 warning in 1.77s
 
-$ pytest tests/test_titan_*.py   # AFTER: clean tree + full patch set
-103 passed, 1 warning in 10.30s
+### AFTER (clean upstream tree + full patch set)
+$ python3 -m pytest -q tests/test_titan_*.py
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+104 passed, 1 warning in 8.64s
+
+$ python3 odysseus-patches.py /tmp/c57   # second run
+odysseus-patches: all applied
+files changed vs HEAD: 74
