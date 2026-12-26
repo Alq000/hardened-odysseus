@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""apply PREREG.md's pass rule: validate.py runs/<serial> runs/<concurrent>"""
+"""apply PREREG.md's pass rule: validate.py runs/<serial> runs/<concurrent> N"""
 import glob, json, os, sys
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -15,8 +15,9 @@ def load(run):
 
 s, c = load(sys.argv[1]), load(sys.argv[2])
 cc = json.load(open(os.path.join(sys.argv[2], "run.json"))).get("concurrency")
-if set(s) != set(c) or len(s) != 24 or cc != 2:
-    sys.exit(f"INVALID: keys differ or not 24 runs or concurrency {cc} != 2 (serial {len(s)}, concurrent {len(c)})")
+want = int(sys.argv[3]) if len(sys.argv) > 3 else 2
+if set(s) != set(c) or len(s) != 24 or cc != want:
+    sys.exit(f"INVALID: keys differ or not 24 runs or concurrency {cc} != {want} (serial {len(s)}, concurrent {len(c)})")
 tot = lambda d, f: sum(f(r) for r in d.values())
 rows = [("passes", tot(s, lambda r: r["passed"]), tot(c, lambda r: r["passed"]), ">="),
         ("timeouts", tot(s, lambda r: r["timed_out"]), tot(c, lambda r: r["timed_out"]), "<="),

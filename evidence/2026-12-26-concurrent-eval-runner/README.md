@@ -51,3 +51,17 @@ one chat; and a wrong expectation about how many tasks get redone.
 - `validate.py` applies the rule mechanically. Self-test on fake runs (`validator-selftest.txt`): one lost pass
   → FAILED.
 - Concurrency 2 only, to start. No experiment switches to concurrent until the user has seen the validation result.
+
+## Found 2026-12-26: the server handles one request at a time
+- The image profile (/opt/glm53/configs/2x3090-256k-agent.env) has MAX_NUM_SEQS=1, and the running server has
+  `--max-num-seqs 1`. Concurrent chats on it would only queue, and queueing is what triggers Odysseus's side-call
+  timeouts.
+- So the validation starts with step 0 (PREREG.md):
+  1. Restart MY sandbox server with `servers/glm53-cc.sh`: MAX_NUM_SEQS=3 (fallback 2) and
+     `--enable-prompt-tokens-details` (exact per-request cached tokens, also under overlap). Dry run in the
+     workbench: exactly one line of the image's serve script changes, and it still parses.
+  2. `throughput.py`: 1/2/3 simultaneous requests.
+  3. Choose N by a fixed rule: stay serial if 2 requests give < 1.30× the aggregate throughput.
+- Expectation, honestly: GLM's experts are offloaded to CPU RAM. Different requests pick different experts, so
+  batching shares less than on a dense model, and the gain may be small. The throughput step decides.
+- Nothing of the user's changes: this is my eval server. The real titan profile stays at 1.
