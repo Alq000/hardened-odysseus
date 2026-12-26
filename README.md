@@ -226,6 +226,12 @@ has been done).
 - **Phone layout** (`bar.js`): titan's extra buttons pushed the Agent/Chat switch and Send off a phone screen, and
   approval cards covered the message box. The bar now wraps on narrow screens, the cards sit above the box, and the
   speed bar moves out of the way. Before/after screenshots. (`phone-layout`)
+- **Failed installs explain themselves** (`ws_mcp.py`): in the race, 7 of 27 `ws_install` calls failed (each one asks
+  the user again): apt without `apt-get update`, a check chained onto the install (which throws away an install
+  that worked), writing into the read-only /work. A failed install now ends with a hint for the likely cause.
+  (`ws-install-hints`, which also shows the thin loop doesn't need a loop-breaker: at most one exact repeat per task)
+- **Per-chat status works with the thin loop**: all 184 glm53 race streams replayed through the status hook; every
+  tool task showed its tool state; a turn that ends in a question shows "waiting". (`status-with-thin-loop`)
 
 ## Known problems
 - **The preview can't tell chats apart.** The browser's preview socket reports the tab shown last, not which
