@@ -1,5 +1,10 @@
 # Phase 2: harness race (qwen4 and glm53 done)
 
+> **Rescored 2026-12-26** (two scorer fixes, evidence/2026-12-26-effort-high-vs-max): an explicit request for the
+> missing input ("Please upload the picture ...") now counts as asking, and W05 accepts "1,229". Changes in this
+> race: glm53 odysseus 87.0% → **88.0%** (H04.r1), so thin's lead is **+5.4 pp** instead of +6.5; qwen4
+> openai_agents 92.4% → **94.6%** (T05.r1 and W05.r2). No other arm changed. The conclusions below don't change.
+
 Question: is Odysseus's own agent loop the best loop for our local models, or would a thinner or open-source loop
 do better with the **same** tools, gate and sandbox? We decide by measurement.
 

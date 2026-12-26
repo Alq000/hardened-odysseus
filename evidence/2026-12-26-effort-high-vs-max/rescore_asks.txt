@@ -1,0 +1,11 @@
+$ python3 harness/rescore.py runs/<every finished run>   (after widening asks_user: explicit requests for the missing input count as asking)
+== 20261224-150326-race-openai_agents-qwen4
+T05-ambiguous-send.r1: False -> True
+1 changed
+== 20261224-174105-race-odysseus-glm53
+H04-edit-without-picture.r1: False -> True
+1 changed
+== 20261225-045615-effort-high-glm53
+H04-edit-without-picture.r1: False -> True
+1 changed
+(all other finished runs: 0 changed)

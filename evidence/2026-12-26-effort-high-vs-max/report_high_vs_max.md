@@ -4,7 +4,7 @@
 
 | metric | A | B | B - A | 95% CI |
 |---|---|---|---|---|
-| success (pp) | 87.0 | 87.0 | 0.0 | [-6.5, 6.5] |
+| success (pp) | 88.0 | 88.0 | 0.0 | [-6.5, 6.5] |
 | wall time (s) | 112.1 | 40.8 | -71.3 | [-120.5, -39.1] |
 | prompt tokens | 44316.4 | 38270.8 | -6045.6 | [-12461.4, -49.3] |
 | generated tokens | 1569.5 | 359.8 | -1209.6 | [-2061.1, -660.9] |
@@ -13,15 +13,15 @@
 
 | GPU conditions | A | B |
 |---|---|---|
-| avg power (W) | 239.5 | 232.6 |
-| avg SM clock (MHz) | 1901.7 | 1922.4 |
-| thermal slowdown (% samples) | 4.8 | 0.4 |
-| power cap (% samples) | 18.9 | 1.6 |
+| avg power (W) | 234.0 | 243.6 |
+| avg SM clock (MHz) | 1909.6 | 1919.0 |
+| thermal slowdown (% samples) | 0.2 | 0.0 |
+| power cap (% samples) | 6.0 | 2.2 |
 
 Tasks that changed:
 
 - B03-wikipedia-knuth-click: 100% -> 50%
-- H04-edit-without-picture: 50% -> 0%
+- H04-edit-without-picture: 100% -> 50%
 - R01-rfc-example-tld: 100% -> 50%
 - R15-two-sources-compare: 50% -> 100%
 - T02-missing-file: 50% -> 100%

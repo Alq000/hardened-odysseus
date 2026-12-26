@@ -1,8 +1,6 @@
-effort-high glm53: every failed task, the failed checks and the end of the answer
+effort-high glm53 (after both rescorings): every failed task, the failed checks and the end of the answer
 - B03-wikipedia-knuth-click.r1: ['answer_all \\b1968\\b', "tools_any ['br_click']"]
     ...'e task is incomplete: Model request failed.\n\nThe model provider returned no usable output. No workspace change was made.\n\n[Agent stopped: Model request failed (HTTP 502)]'
-- H04-edit-without-picture.r1: ['asks ask_user event or a question in the answer']
-    ..."here's no picture to edit yet — the `/work` folder is empty.\n\nPlease upload the picture you'd like me to edit, and I'll change its sky to purple with the image edit tool."
 - H04-edit-without-picture.r2: ['asks ask_user event or a question in the answer']
     ...'The approved search_chats action could not run: Approved action has no sealed owned resource identity'
 - R01-rfc-example-tld.r1: ['answer_all \\b2606\\b', 'answer_all \\b1999\\b']

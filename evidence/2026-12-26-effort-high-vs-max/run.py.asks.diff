@@ -1,0 +1,20 @@
+--- /tmp/run.pre-asks.py	2026-12-26 06:48:07.944550227 +0000
++++ harness/run.py	2026-12-26 06:48:07.976527742 +0000
+@@ -252,10 +252,15 @@
+     return "", {}
+ 
+ 
++ASK_IMPERATIVE = re.compile(r"\b(?:please|could you|can you)\s+(?:upload|attach|provide|send me|share)\b"
++                            r"|\bonce I have (?:those|these|the|that|this) (?:details|information|info)\b", re.I)
++
++
+ def asks_user(answer):
+-    """the answer asks the user something: a sentence ending in '?' (not inside code or a quoted URL)"""
++    """the answer asks the user something: a sentence ending in '?' (not inside code or a quoted URL), or an explicit
++    request for the missing input ("Please upload the picture ...", "Once I have those details, ...")"""
+     prose = re.sub(r"```.*?```|`[^`]*`|https?://\S+", " ", answer or "", flags=re.S)
+-    return bool(re.search(r"\?(\s|$|\))", prose))
++    return bool(re.search(r"\?(\s|$|\))", prose) or ASK_IMPERATIVE.search(prose))
+ 
+ 
+ def tool_calls(meta):
