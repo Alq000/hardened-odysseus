@@ -1,0 +1,16 @@
+$ python3 -m pytest -q tests/test_titan_harness_ui_events.py tests/test_titan_harness.py tests/test_titan_harness_authority.py   # clean tree + all patches (new turn.py)
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+24 passed, 1 warning in 5.76s
+
+$ same test file against the OLD turn.py (before patch 55)
+_____________ test_failed_document_tool_does_not_touch_the_editor ______________
+    def test_failed_document_tool_does_not_touch_the_editor():
+FAILED tests/test_titan_harness_ui_events.py::test_web_search_sources_become_chips_and_leave_the_model_text
+FAILED tests/test_titan_harness_ui_events.py::test_bad_sources_marker_is_left_alone
+FAILED tests/test_titan_harness_ui_events.py::test_created_document_streams_into_the_editor_then_updates
+FAILED tests/test_titan_harness_ui_events.py::test_suggestions_go_to_the_editor
+FAILED tests/test_titan_harness_ui_events.py::test_failed_document_tool_does_not_touch_the_editor
+FAILED tests/test_titan_harness_ui_events.py::test_ui_control_and_plan_update
+FAILED tests/test_titan_harness_ui_events.py::test_generated_image_card - Att...
+7 failed, 1 warning in 0.70s

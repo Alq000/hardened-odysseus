@@ -1,0 +1,5 @@
+phase-1 baseline             n=  97  median  16.8  p10  15.3  p90  18.4 tok/s
+race: odysseus loop          n= 116  median  18.2  p10  16.8  p90  19.8 tok/s
+race: thin loop              n=  96  median  18.5  p10  17.3  p90  19.7 tok/s
+race: pydantic_ai            n=  97  median  17.4  p10  15.6  p90  19.8 tok/s
+effort high                  n=  14  median  18.9  p10  17.9  p90  20.0 tok/s

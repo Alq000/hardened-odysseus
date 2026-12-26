@@ -20,6 +20,7 @@ from src.tool_types import ToolBlock
 
 logger = logging.getLogger(__name__)
 MAX_RESULT_CHARS = 24000
+DOC_TOOLS = ("create_document", "update_document", "edit_document", "suggest_document")   # as agent_loop is_doc_tool
 
 
 def sse(obj):
@@ -169,7 +170,11 @@ class Turn:
         except Exception as e:  # noqa: BLE001
             desc, result = f"{block.tool_type}: error", {"error": f"{type(e).__name__}: {e}", "exit_code": 1}
         self.security.observe_tool_result(block.tool_type, result, block.content)
+        for item in self._ui_events(block, result):
+            yield item
         for item in self._result_events(block, result, ids):
+            yield item
+        for item in self._image_events(result):
             yield item
         if "ask_user" in result:
             yield {"text": "Asked the user.", "ok": True, "ask_user": result["ask_user"]}
@@ -180,6 +185,49 @@ class Turn:
         guarded = (f"{UNTRUSTED_CONTEXT_HEADER}\n{GUARD_OPEN}\nSource: {block.tool_type} result\n"
                    f"{_escape_guard_markers(text)}\n{GUARD_CLOSE}")
         yield {"text": guarded, "ok": tool_result_is_successful(result), "ask_user": None}
+
+    def _ui_events(self, block, result):
+        """The UI events Odysseus's own loop derives from a tool result (src/agent_loop.py, after execute_tool_block):
+        web-search source chips, the document editor stream + update/suggestions, UI changes, plan updates. Without
+        them the chat would miss those panels on this backend even though the tools ran. Same order and shapes."""
+        src = result.get("output") or result.get("results") or result.get("stdout") or ""
+        if block.tool_type == "web_search" and isinstance(src, str) and "<!-- SOURCES:" in src:
+            i = src.find("<!-- SOURCES:")
+            j = src.find(" -->", i)
+            if j >= 0:
+                try:
+                    sources = json.loads(src[i + len("<!-- SOURCES:"):j])
+                except ValueError:
+                    sources = None
+                if sources is not None:
+                    yield sse({"type": "web_sources", "data": sources})
+                    for k in ("output", "results", "stdout"):      # the marker is for the UI, not the model
+                        if k in result:
+                            result[k] = src[:i].rstrip()
+                            break
+        if tool_result_is_successful(result):
+            from src.agent_loop import _document_stream_events
+            for ev in _document_stream_events(block):
+                yield sse(ev)
+        if block.tool_type in DOC_TOOLS and "action" in result and result.get("doc_id"):
+            if result["action"] == "suggest":
+                yield sse({"type": "doc_suggestions", "doc_id": result["doc_id"], "suggestions": result.get("suggestions")})
+            else:
+                yield sse({"type": "doc_update", "doc_id": result["doc_id"], "content": result.get("content"),
+                           "version": result.get("version"), "title": result.get("title", ""),
+                           "language": result.get("language")})
+        if "ui_event" in result:
+            yield sse({"type": "ui_control", "data": result})
+        if "plan_update" in result:
+            yield sse({"type": "plan_update", "data": result["plan_update"]})
+
+    def _image_events(self, result):
+        if result.get("image_url"):
+            ev = {"type": "generated_image", "url": result.get("image_url")}
+            for k in ("image_url", "image_id", "image_prompt", "image_model", "image_size", "image_quality"):
+                if k in result:
+                    ev[k] = result[k]
+            yield sse(ev)
 
     def _result_events(self, block, result, ids):
         out = result.get("output") or result.get("results") or result.get("content") or result.get("response")
@@ -212,7 +260,11 @@ class Turn:
             workspace=self.workspace, tool_policy=self.tool_policy, security_context=self.security,
             exact_approval=self.exact_approval, client_runtime_context=self.client_runtime_context)
         self.security.observe_tool_result(block.tool_type, result, block.content)
+        for item in self._ui_events(block, result):
+            yield item
         for item in self._result_events(block, result, {}):
+            yield item
+        for item in self._image_events(result):
             yield item
         text = format_tool_result(desc, result)[:MAX_RESULT_CHARS]
         yield {"text": (f"The user approved {block.tool_type} {block.content}. Its result:\n{UNTRUSTED_CONTEXT_HEADER}\n"

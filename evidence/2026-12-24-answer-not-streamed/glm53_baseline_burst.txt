@@ -1,2 +1,2 @@
 glm53 (Odysseus loop, baseline): answers>=30 deltas 64, delivered as a burst 40 (62%)
-answer length in deltas -> hidden generation time at ~10 tok/s: median 10 s, p90 22 s
+answer length in deltas -> hidden generation time at ~10 tok/s: median 10 s, p90 22 s  [corrected 2026-12-26: glm53 decodes at ~18 tok/s (2026-12-26-glm53-decode-speed), so about 5.5 s median, 12 s p90]

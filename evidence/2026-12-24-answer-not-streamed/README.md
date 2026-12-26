@@ -13,7 +13,7 @@ fails. Then it replays them at once. The UI's "streaming" is a replay of a finis
 | openai_agents | 0/88 | 3.0 s | 67% |
 
 glm53 baseline (Odysseus's loop): 40/64 answers (62%) delivered as a burst; the hidden answer generation is about 10 s
-median and 22 s p90 at about 10 tok/s (`glm53_baseline_burst.txt`), plus the thinking, which is also held back (glm53
+median and 22 s p90 at about 10 tok/s (`glm53_baseline_burst.txt`; corrected 2026-12-26: glm53 decodes at ~18 tok/s, so about 5.5 s median and 12 s p90, see `2026-12-26-glm53-decode-speed`), plus the thinking, which is also held back (glm53
 averages about 943 thinking tokens per task in Phase 1, roughly 90 s).
 
 **Why it matters:** perceived latency. On glm53 the user can look at nothing for over a minute and then get the whole

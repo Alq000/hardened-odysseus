@@ -150,7 +150,7 @@ larger KV cache (stopped by the time box).
 
 ## 5. The background bursts: skill extraction with a 30 s timeout (fixed by patch 51, staged)
 - Source: `services/memory/skill_extractor.py` asks the model to extract a skill after agent chats, with `timeout=30`.
-  glm53 thinks at ~10 tok/s, so every job ran 30 s and was abandoned (`client-gone` in the proxy log), one job after
+  glm53 thinks at ~18 tok/s (corrected 2026-12-26 from ~10; the conclusion is unchanged), so every job ran 30 s and was abandoned (`client-gone` in the proxy log), one job after
   another (the 03:41-03:49 and 05:49-05:53 bursts). On titan the same happens after agent chats.
 - Patch 51: for local endpoints low reasoning effort, no retries, TITAN_SKILL_EXTRACT_TIMEOUT s (default 180);
   hosted endpoints unchanged. Test: `tests_patch51_skill_extract.txt` (2 passed). Not the corruption trigger.

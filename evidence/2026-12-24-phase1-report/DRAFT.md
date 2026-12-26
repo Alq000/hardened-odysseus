@@ -39,7 +39,7 @@ so glm53 runs before that are guarded only by the manual canary checks recorded 
 4. **Thinking is glm53's time sink** (`thinkshare.txt`, proxy logs):
    - qwen4: 183 thinking vs 106 answer tokens per task (63%), 8.6 s per task.
    - glm53 repeat 1: **943 vs 102 (90%)**, 103 s per task. Trap tasks: 1,573 thinking tokens for 84 answer tokens; h3img: 3,610.
-   - glm53 generates about 10 tok/s, so thinking tokens are wall time.
+   - glm53 decodes at about 18 tok/s (corrected 2026-12-26 from ~10, see `2026-12-26-glm53-decode-speed`), so thinking tokens are still wall time: ~1,045 generated tokens per task is ~57 s of the 103 s.
    - The baseline used effort "Default", which for GLM-5.3 is the template default **max**.
    - Cheapest lever: effort high/low per tier (answer-style steps 1–2), measured on the eval + answer-fit sets.
    - The glm53 server already supports a hard thinking cap: its image serves `--reasoning-config` with a graceful end string ("I have thought about this enough; I will now act on my best plan."), and the vLLM build accepts `thinking_token_budget` per request. So a per-tier cap needs no server change, only Odysseus sending the field.
@@ -54,7 +54,7 @@ Ranked by expected gain per unit of effort. Each has a fix staged (patch) or a P
 | # | loss | size (measured) | fix | status |
 |---|---|---|---|---|
 | 0 | glm53 prefix cache goes bad on a fresh server after ~70-100 agent requests (reliability) | 5/5 fresh-server runs; then nearly every task fails until the cache is reset | gate cache watch with verified idle reset (llm_gate.py, staged; repair worked 4/4); harness self-heals | cause not pinned (time-boxed) |
-| 1 | glm53 thinking time | 90% of generated tokens are thinking (943 vs 102 per task); ~10 tok/s -> most of 103 s/task | effort high vs max per tier; `thinking_token_budget` (server ready) | A/B after bench (2.5.0/2.5.1) |
+| 1 | glm53 thinking time | 90% of generated tokens are thinking (943 vs 102 per task); ~18 tok/s -> ~57 of 103 s/task (corrected 2026-12-26) | effort high vs max per tier; `thinking_token_budget` (server ready) | A/B after bench (2.5.0/2.5.1) |
 | 2 | Images sent to a text-only server | 3 of 46 glm53 tasks died (HTTP 400) | patch 43 retry without images; or glm53 vision mode | staged; vision rerun after bench |
 | 3 | Tool schemas dominate the prompt | 67% of every prompt (10.1K of 15.0K tok); 16 of 37 tools never used (53% of schema tokens) | stable order keeps them cached (44); on-demand schemas | 44 staged; diet = Phase 2 |
 | 4 | Prefix-cache breaks inside a task | 8 of 89 follow-up calls, 88.6K tok recomputed; prompt sections dropped in 14/152 calls | patches 44 (tool order), 42 (notes in place), 48 (stable sections) | staged; A/B after bench |

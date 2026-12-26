@@ -18,7 +18,7 @@ goes through sandboxes and an approval gate, and every change is tested and meas
   HTML runs in a sandboxed iframe with no same-origin and no network; the model servers' admin endpoints are
   reachable only by the launcher; the web front end answers only to its own host names; phone access only over
   WireGuard.
-- **54 small, anchored patches** to a pinned upstream commit: each finds an exact anchor, carries a marker, is
+- **55 small, anchored patches** to a pinned upstream commit: each finds an exact anchor, carries a marker, is
   idempotent and fails loudly if upstream moved.
 - **A regression suite gates every install** (shellcheck, launcher golden files against fake podman/nginx, podman
   rule checks, a scripted fake model server, ~150 tests): `cc promote` refuses to install if it fails.
@@ -99,7 +99,8 @@ guards, for a measured comparison; default stays Odysseus's own loop · 51. skil
 reasoning effort and a longer timeout (the 30 s limit abandoned every extraction on a slow local model) ·
 52. the `app_api` tool refuses vault, export/import and mutating MCP routes, and normalises the path first (backport
 of an upstream fix on its dev branch; `../` and percent-encoding no longer slip past the blocklist) · 53. adaptive
-thinking (patch 41) can be switched on from Odysseus's settings instead of an environment variable. · 54. the same for in-place harness notes (patch 42).
+thinking (patch 41) can be switched on from Odysseus's settings instead of an environment variable. · 54. the same for in-place harness notes (patch 42) · 55. the alternative agent loops send the same chat-UI events as
+Odysseus's loop for tool results (web source chips, document editor, plan panel, UI changes, image cards).
 
 ## Change log (work done in the dev sandbox)
 
@@ -205,6 +206,14 @@ has been done).
   replies and tool calls, so features can be tested end to end without a GPU.
 - **Mistral 5 Flash feasibility** (research only): not a replacement on the current RAM; a measured trial would need
   512 GB. (`mistral5-flash-feasibility`)
+
+### 2026-12-26: speed check, thin loop ready for the UI
+- **GLM-5.3-Flash decodes at ~18–19 tok/s on the eval server**, measured from the eval proxy's request log (no extra
+  GPU run), matching titan's real setup. An earlier "~10 tok/s" was wrong (it counted prompt processing as
+  generation) and is corrected where it was used. (`glm53-decode-speed`)
+- **The thin loop now drives the same chat UI as Odysseus's loop** (patch 55): an audit found that the race scored
+  answers and tool calls but not the UI, and the thin loop sent no events for the document editor, plan panel, web
+  source chips, UI changes or image cards. 7 new tests fail before and pass after. (`thin-loop-ui-events`)
 
 ## Known problems
 - **The preview can't tell chats apart.** The browser's preview socket reports the tab shown last, not which
