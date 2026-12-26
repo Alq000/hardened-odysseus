@@ -90,6 +90,9 @@ async def _run(turn, emit):
     msgs = list(turn.history)
     async for item in turn.run_approved():
         if isinstance(item, dict):
+            if item.get("end"):          # the approved action was rejected: the turn ends here (as Odysseus's loop)
+                await emit(turn.metrics(backend="pydantic_ai", tool_calls=1, approved_action_rejected=True))
+                return
             msgs.append({"role": "user", "content": item["text"]})
         else:
             await emit(item)

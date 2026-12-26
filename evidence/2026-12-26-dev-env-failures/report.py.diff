@@ -1,0 +1,66 @@
+--- /tmp/report.pre-env.py	2026-12-26 06:50:38.744500469 +0000
++++ harness/report.py	2026-12-26 06:50:43.744444969 +0000
+@@ -6,7 +6,7 @@
+   python3 report.py runs/<A> runs/<B> runs/<C>...   race: every arm vs A (paired, CIs) + per-category success
+ Writes report.md next to the run (or compare-<A>-vs-<B>.md in runs/).
+ """
+-import collections, csv, datetime, glob, json, os, random, statistics as st, sys
++import collections, csv, datetime, glob, json, os, random, re, statistics as st, sys
+ 
+ GPU_CSV = os.environ.get("GPU_CSV", "/work/gpu-logs/gpustats.csv")
+ _GPU = None
+@@ -58,10 +58,31 @@
+     for f in sorted(glob.glob(os.path.join(run, "*", "result.json"))):
+         r = json.load(open(f))
+         r["_end"] = os.path.getmtime(f)
++        r["dev_env_fail"] = bool(DEV_ENV_FAIL.search(r.get("answer") or ""))
+         res.append(r)
+     return res
+ 
+ 
++# Runs lost to the dev instance itself, not to the model: with auth off (dev only; titan runs with a login) every
++# approved owner-bound action (manage_memory, search_chats, ...) fails "no sealed owned resource identity"
++# (evidence/2026-12-24-memory-approval). Reports show success raw AND without those runs.
++DEV_ENV_FAIL = re.compile(r"no sealed owned resource identity")
++
++
++def success_excl_env(ka, kb, common):
++    """paired success (pp) over tasks, each arm's mean over its runs that didn't hit DEV_ENV_FAIL; a task is
++    skipped when either arm has no such run. -> (A %, B %, B-A, lo, hi, tasks used, runs dropped A, runs dropped B)"""
++    d, xa_all, xb_all = [], [], []
++    for t in common:
++        ga = [r["passed"] for r in ka[t] if not r["dev_env_fail"]]
++        gb = [r["passed"] for r in kb[t] if not r["dev_env_fail"]]
++        if ga and gb:
++            xa_all.append(100.0 * mean(ga)); xb_all.append(100.0 * mean(gb)); d.append(xb_all[-1] - xa_all[-1])
++    m, lo, hi = boot_ci(d)
++    drop = lambda k: sum(r["dev_env_fail"] for t in common for r in k[t])
++    return mean(xa_all), mean(xb_all), m, lo, hi, len(d), drop(ka), drop(kb)
++
++
+ def mean(xs):
+     xs = [x for x in xs if x is not None]
+     return sum(xs) / len(xs) if xs else None
+@@ -164,7 +185,11 @@
+         ma = mean([scale * float(mean([r.get(key) for r in ka[t]]) or 0) for t in common])
+         mb = mean([scale * float(mean([r.get(key) for r in kb[t]]) or 0) for t in common])
+         rows.append([label, ma, mb, m, f"[{fmt(lo)}, {fmt(hi)}]"])
+-    lines += [table(rows, ["metric", "A", "B", "B - A", "95% CI"]), ""]
++    ea, eb, m, lo, hi, nt, da, db = success_excl_env(ka, kb, common)
++    rows.insert(1, ["success without dev-env failures (pp)", ea, eb, m, f"[{fmt(lo)}, {fmt(hi)}]"])
++    lines += [table(rows, ["metric", "A", "B", "B - A", "95% CI"]), "",
++              f"Dev-env failures (auth-off approval bug, not the model): A {da} runs, B {db} runs; the second row "
++              f"leaves them out ({nt} tasks).", ""]
+     ga, gb = gpu_summary([r for t in common for r in ka[t]]), gpu_summary([r for t in common for r in kb[t]])
+     if ga and gb:
+         lines += [table([["avg power (W)", ga["W"], gb["W"]], ["avg SM clock (MHz)", ga["MHz"], gb["MHz"]],
+@@ -219,6 +244,9 @@
+                     d.append(scale * (float(xb) - float(xa)))
+             m, lo, hi = boot_ci(d)
+             rows.append([label, m, f"[{fmt(lo)}, {fmt(hi)}]", "yes" if lo is not None and (lo > 0 or hi < 0) else "no"])
++        _, _, m, lo, hi, nt, da, db = success_excl_env(ref, k, common)
++        rows.insert(1, [f"success without dev-env failures (pp; {nt} tasks; dropped A {da}, B {db} runs)", m,
++                        f"[{fmt(lo)}, {fmt(hi)}]", "yes" if lo is not None and (lo > 0 or hi < 0) else "no"])
+         flips = [(t, mean([r["passed"] for r in ref[t]]), mean([r["passed"] for r in k[t]])) for t in common]
+         lines += [f"## B = {n} vs A", "", table(rows, ["metric", "B - A", "95% CI", "CI excludes 0"]), "",
+                   "Tasks that changed: " + (", ".join(f"{t} {fmt(x*100,0)}->{fmt(y*100,0)}%" for t, x, y in flips if x != y) or "none"), ""]

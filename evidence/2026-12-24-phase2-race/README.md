@@ -4,6 +4,11 @@
 > missing input ("Please upload the picture ...") now counts as asking, and W05 accepts "1,229". Changes in this
 > race: glm53 odysseus 87.0% → **88.0%** (H04.r1), so thin's lead is **+5.4 pp** instead of +6.5; qwen4
 > openai_agents 92.4% → **94.6%** (T05.r1 and W05.r2). No other arm changed. The conclusions below don't change.
+>
+> **Dev-env failures (2026-12-26, evidence/2026-12-26-dev-env-failures):** ~6 runs per arm of Odysseus's loop were
+> lost to the dev-only approval bug (auth off); the alternative loops recovered from it. Without those runs, thin vs
+> Odysseus's loop on glm53 is **0.0 pp** (qwen4 +1.1). The thin loop's case rests on tokens, time and streaming,
+> not on success.
 
 Question: is Odysseus's own agent loop the best loop for our local models, or would a thinner or open-source loop
 do better with the **same** tools, gate and sandbox? We decide by measurement.

@@ -1,0 +1,54 @@
+--- src/titan_harness/turn.py	2026-12-26 06:15:56.332328969 +0000
++++ src/titan_harness/turn.py	2026-12-26 06:52:16.452256621 +0000
+@@ -360,6 +360,15 @@
+             yield item
+         for item in self._image_events(result):
+             yield item
++        if not tool_result_is_successful(result) and (result.get("blocked") or result.get("approval_required")):
++            # As Odysseus's loop (agent_loop.py, approved continuation): when dispatch rejects the exact action the user
++            # approved, report that and end the turn - the model must not improvise a different action instead.
++            err = str(result.get("error") or result.get("output") or f"exit code {result.get('exit_code')}").strip()
++            msg = f"The approved {block.tool_type} action could not run: {err}"
++            yield sse({"delta": msg})
++            yield sse({"type": "final_response", "content": msg})
++            yield {"text": msg, "ok": False, "ask_user": None, "end": True}
++            return
+         text = format_tool_result(desc, result)[:MAX_RESULT_CHARS]
+         yield {"text": (f"The user approved {block.tool_type} {block.content}. Its result:\n{UNTRUSTED_CONTEXT_HEADER}\n"
+                         f"{GUARD_OPEN}\n{_escape_guard_markers(text)}\n{GUARD_CLOSE}"),
+--- src/titan_harness/thin.py	2026-12-26 05:57:52.455540042 +0000
++++ src/titan_harness/thin.py	2026-12-26 06:52:16.452499749 +0000
+@@ -86,6 +86,9 @@
+     messages = [{"role": "system", "content": turn.system_prompt()}] + turn.history
+     async for item in turn.run_approved():
+         if isinstance(item, dict):
++            if item.get("end"):          # the approved action was rejected: the turn ends here (as Odysseus's loop)
++                yield turn.metrics(backend="thin", rounds=0, tool_calls=1, approved_action_rejected=True)
++                return
+             messages.append({"role": "user", "content": item["text"]})
+         else:
+             yield item
+--- src/titan_harness/oai_agents.py	2026-12-26 05:57:52.455692187 +0000
++++ src/titan_harness/oai_agents.py	2026-12-26 06:52:16.452642783 +0000
+@@ -80,6 +80,9 @@
+     history = list(turn.history)
+     async for item in turn.run_approved():
+         if isinstance(item, dict):
++            if item.get("end"):          # the approved action was rejected: the turn ends here (as Odysseus's loop)
++                await emit(turn.metrics(backend="openai_agents", tool_calls=1, approved_action_rejected=True))
++                return
+             history.append({"role": "user", "content": item["text"]})
+         else:
+             await emit(item)
+--- src/titan_harness/pyd_ai.py	2026-12-26 05:57:52.455801720 +0000
++++ src/titan_harness/pyd_ai.py	2026-12-26 06:52:16.452769847 +0000
+@@ -90,6 +90,9 @@
+     msgs = list(turn.history)
+     async for item in turn.run_approved():
+         if isinstance(item, dict):
++            if item.get("end"):          # the approved action was rejected: the turn ends here (as Odysseus's loop)
++                await emit(turn.metrics(backend="pydantic_ai", tool_calls=1, approved_action_rejected=True))
++                return
+             msgs.append({"role": "user", "content": item["text"]})
+         else:
+             await emit(item)

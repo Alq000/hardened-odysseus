@@ -10,15 +10,18 @@ goes through sandboxes and an approval gate, and every change is tested and meas
   image pipeline) × 2 repeats, with paired bootstrap confidence intervals, resumable runs and a prefix-cache canary.
   Baselines: Qwen4-35B-A3B 94.6%, GLM-5.3-Flash 88.0% (93.1% excluding sandbox/harness artifacts).
 - **Agent-loop race:** Odysseus's own loop vs a thin minimal loop vs Pydantic AI vs the OpenAI Agents SDK, all
-  behind the same tools, gate and sandbox. The thin loop was best on both models: on GLM-5.3-Flash 93.5% vs 87.0%
-  success, 80 s vs 112 s per task and −25% prompt tokens; on Qwen4 96.7% vs 92.4%, −20% time, −19% tokens.
+  behind the same tools, gate and sandbox. The thin loop matched Odysseus's loop on success (once runs lost to a
+  dev-only approval bug are left out) and was clearly cheaper and faster: on GLM-5.3-Flash 80 s vs 112 s per task
+  and −25% prompt tokens; on Qwen4 −20% time, −19% tokens.
+- **Reasoning effort:** GLM-5.3-Flash at effort "high" instead of the template's "max": same success (88.0% both),
+  41 s vs 112 s per task, −77% generated tokens.
   The race also caught a harness bug (a fixed 4,096-token output cap) that was costing the alternative loops tasks.
 - **Defence in depth:** a hardened Chromium container that can only reach the public internet; one network-less
   container per chat for the agent's code; an approval gate for clicks, typing and outgoing mail; model-written
   HTML runs in a sandboxed iframe with no same-origin and no network; the model servers' admin endpoints are
   reachable only by the launcher; the web front end answers only to its own host names; phone access only over
   WireGuard.
-- **58 small, anchored patches** to a pinned upstream commit: each finds an exact anchor, carries a marker, is
+- **59 small, anchored patches** to a pinned upstream commit: each finds an exact anchor, carries a marker, is
   idempotent and fails loudly if upstream moved.
 - **A regression suite gates every install** (shellcheck, launcher golden files against fake podman/nginx, podman
   rule checks, a scripted fake model server, ~150 tests): `cc promote` refuses to install if it fails.
@@ -104,7 +107,8 @@ Odysseus's loop for tool results (web source chips, document editor, plan panel,
 the context Odysseus's chat route prepares (preset prompt, pinned standing instructions, workspace AGENTS.md, image-edit
 hint, research directive) · 57. they honour plan mode (read-only tools, no MCP tools, plan directive), an approved plan
 the document open in the editor and the uploaded-files manifest · 58. teacher takeover takes the user's request from
-the last real user message, not patch 6's per-turn context message.
+the last real user message, not patch 6's per-turn context message · 59. when dispatch rejects the exact action the
+user approved, the alternative loops end the turn (as Odysseus's loop does) instead of letting the model improvise.
 
 ## Change log (work done in the dev sandbox)
 
@@ -238,6 +242,13 @@ has been done).
   upstream test goes from 3 failing to 28/28. (`teacher-request-fix`)
 - **The thin loop needs no in-turn compaction**: largest real prompt 31K of glm53's 262K context; worst case ~172K.
   Odysseus's own loop sent no `tool_progress` events in the race either. (`thin-loop-context-size`)
+- **Correction to the race result:** ~6 runs per arm were lost to a dev-only bug (no login in dev, so approved
+  owner-bound actions fail). Odysseus's loop ends the turn there by design; the thin loop let the model recover and
+  ask the user. Leaving those runs out, thin and Odysseus's loop are **equal on success** (glm53 +5.4 → 0.0 pp).
+  Reports now show both rows. Thin stays the choice for tokens, speed and streaming. Patch 59 makes the alternative
+  loops end the turn on a rejected approved action, like upstream. (`dev-env-failures`)
+- **Effort high vs max on GLM-5.3-Flash:** same success, 41 vs 112 s per task, −77% generated tokens; two scorer
+  fixes on the way ("1,229" and "Please upload ..." count). (`effort-high-vs-max`)
 
 ## Known problems
 - **The preview can't tell chats apart.** The browser's preview socket reports the tab shown last, not which

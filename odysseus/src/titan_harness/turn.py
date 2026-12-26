@@ -360,6 +360,15 @@ class Turn:
             yield item
         for item in self._image_events(result):
             yield item
+        if not tool_result_is_successful(result) and (result.get("blocked") or result.get("approval_required")):
+            # As Odysseus's loop (agent_loop.py, approved continuation): when dispatch rejects the exact action the user
+            # approved, report that and end the turn - the model must not improvise a different action instead.
+            err = str(result.get("error") or result.get("output") or f"exit code {result.get('exit_code')}").strip()
+            msg = f"The approved {block.tool_type} action could not run: {err}"
+            yield sse({"delta": msg})
+            yield sse({"type": "final_response", "content": msg})
+            yield {"text": msg, "ok": False, "ask_user": None, "end": True}
+            return
         text = format_tool_result(desc, result)[:MAX_RESULT_CHARS]
         yield {"text": (f"The user approved {block.tool_type} {block.content}. Its result:\n{UNTRUSTED_CONTEXT_HEADER}\n"
                         f"{GUARD_OPEN}\n{_escape_guard_markers(text)}\n{GUARD_CLOSE}"),

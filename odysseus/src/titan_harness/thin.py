@@ -86,6 +86,9 @@ async def _loop(turn, emit):
     messages = [{"role": "system", "content": turn.system_prompt()}] + turn.history
     async for item in turn.run_approved():
         if isinstance(item, dict):
+            if item.get("end"):          # the approved action was rejected: the turn ends here (as Odysseus's loop)
+                yield turn.metrics(backend="thin", rounds=0, tool_calls=1, approved_action_rejected=True)
+                return
             messages.append({"role": "user", "content": item["text"]})
         else:
             yield item

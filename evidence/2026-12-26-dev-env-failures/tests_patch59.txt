@@ -1,0 +1,8 @@
+### BEFORE patch 59 (clean tree + patch set up to 58, new test copied in)
+FAILED tests/test_titan_harness_approved.py::test_rejected_approved_action_ends_the_turn[thin]
+1 failed, 1 passed, 1 warning in 2.47s
+
+### AFTER (full patch set incl. 59, applied over it = idempotent upgrade path)
+odysseus-patches: all applied
+134 passed, 1 warning in 12.69s
+(openai_agents / pydantic_ai variants are skipped: those packages aren't installed in this test environment)

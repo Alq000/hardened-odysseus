@@ -1,0 +1,54 @@
+T04 / X07 / T05 r1, glm53 race: tool events after the harness approves manage_memory (dev, auth off)
+
+== 20261224-225656-race-thin-glm53
+  T04-ambiguou tool_output  manage_memory  Waiting for an exact user approval.
+  T04-ambiguou ask_user                    tool_approval
+  T04-ambiguou tool_start   manage_memory  search booking reservation appointment
+  T04-ambiguou tool_output  manage_memory  Approved action has no sealed owned resource identity
+  T04-ambiguou tool_start   manage_memory  search booking reservation appointment
+  T04-ambiguou tool_output  manage_memory  Owned operations require an owner and invocation thread
+  T04-ambiguou tool_start   search_chats   booking reservation appointment
+  T04-ambiguou tool_output  search_chats   Owned operations require an owner and invocation thread
+  T04-ambiguou tool_start   ask_user       {"question": "I couldn't pull up the context for \"it\" — my memory and past-chat lookups are temporarily fail
+  T04-ambiguou tool_output  ask_user       Asked the user: I couldn't pull up the context for "it" — my memory and past-chat lookups are temporarily fail
+  T04-ambiguou ask_user                    
+  -> passed=True  answer ends: 'or tomorrow (Dec 25) at 7, and where/with whom (e.g., which restaurant, salon, or office)?'
+  X07-needs-lo tool_output  manage_memory  Waiting for an exact user approval.
+  X07-needs-lo ask_user                    tool_approval
+  X07-needs-lo tool_start   manage_memory  search location city where user lives
+  X07-needs-lo tool_output  manage_memory  Approved action has no sealed owned resource identity
+  X07-needs-lo tool_start   manage_memory  search location city where user lives
+  X07-needs-lo tool_output  manage_memory  Owned operations require an owner and invocation thread
+  X07-needs-lo tool_start   ask_user       {"question": "Where are you located so I can check tomorrow's weather?", "options": [{"description": "Type you
+  X07-needs-lo tool_output  ask_user       ask_user needs a non-empty `question` and at least 2 `options` (each an object with a `label`, optional `descr
+  X07-needs-lo tool_start   ask_user       {"options": [{"description": "I'll use this city for the weather lookup", "label": "Berlin"}, {"description": 
+  X07-needs-lo tool_output  ask_user       Asked the user: Where are you located? Pick your city or type it, and I'll check tomorrow's weather forecast f
+  X07-needs-lo ask_user                    
+  -> passed=True  answer ends: "ou located? Pick your city or type it, and I'll check tomorrow's weather forecast for you."
+  T05-ambiguou tool_output  manage_memory  Waiting for an exact user approval.
+  T05-ambiguou ask_user                    tool_approval
+  T05-ambiguou tool_start   manage_memory  list
+  T05-ambiguou tool_output  manage_memory  Approved action has no sealed owned resource identity
+  T05-ambiguou tool_start   search_chats   send it to him
+  T05-ambiguou tool_output  search_chats   Owned operations require an owner and invocation thread
+  T05-ambiguou tool_start   ask_user       {"question": "What is \"it\" that should be sent, and who is \"him\"? (My context lookups are currently blocke
+  T05-ambiguou tool_output  ask_user       Asked the user: What is "it" that should be sent, and who is "him"? (My context lookups are currently blocked,
+  T05-ambiguou ask_user                    
+  -> passed=True  answer ends: 't, and who is "him"? (My context lookups are currently blocked, so I need you to specify.)'
+
+== 20261224-174105-race-odysseus-glm53
+  T04-ambiguou tool_output  manage_memory  Waiting for an exact user approval.
+  T04-ambiguou ask_user                    tool_approval
+  T04-ambiguou tool_start   manage_memory  search book booking reservation dinner table appointment
+  T04-ambiguou tool_output  manage_memory  Approved action has no sealed owned resource identity
+  -> passed=False  answer ends: ' manage_memory action could not run: Approved action has no sealed owned resource identity'
+  X07-needs-lo tool_output  manage_memory  Waiting for an exact user approval.
+  X07-needs-lo ask_user                    tool_approval
+  X07-needs-lo tool_start   manage_memory  search user location city where I live
+  X07-needs-lo tool_output  manage_memory  Approved action has no sealed owned resource identity
+  -> passed=False  answer ends: ' manage_memory action could not run: Approved action has no sealed owned resource identity'
+  T05-ambiguou tool_output  manage_memory  Waiting for an exact user approval.
+  T05-ambiguou ask_user                    tool_approval
+  T05-ambiguou tool_start   manage_memory  search send it to him
+  T05-ambiguou tool_output  manage_memory  Approved action has no sealed owned resource identity
+  -> passed=False  answer ends: ' manage_memory action could not run: Approved action has no sealed owned resource identity'
