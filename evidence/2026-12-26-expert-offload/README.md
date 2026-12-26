@@ -107,3 +107,15 @@ Inputs: the code above, plus the full read of MoE-CORE, FreeToken and WiSP (evid
 - Every variant must pass the cache canary (cached vs bypassed).
 - Then a short eval subset (the concurrency-validation subset, serial) for the winner vs the current setup.
 - Changes that need titan's profile or image → NEEDS-KING with the numbers.
+
+## Prepared (not run yet): evals/offload/
+- `bench.py`: TTFT (8K and 24K uncached prompts), decode tok/s (3 fixed prompts × 512 forced tokens,
+  temperature 0), CPU pool busy %, and the cache canary.
+- `variants.sh` (resumable), on my sandbox server, serial, MAX_NUM_SEQS=1:
+  - base, base-diag (LRU hit-rate log);
+  - EXL3_HYBRID_GPU_FRAC 0 / 0.15 / 0.5;
+  - EXL3_PREFETCH_K 2 / 4;
+  - kvsmall-diag: KV 1.25 GiB, max context 96K, +1,700 MiB expert budget, plan scaled by `scale_plan.py`;
+  - base2 as a drift check.
+
+  Afterwards it restores the standard eval server.
