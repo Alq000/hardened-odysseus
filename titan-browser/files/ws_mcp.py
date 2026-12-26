@@ -8,8 +8,10 @@ Podman container to run and test code in.
   * An environment = a container from the shared base image (localhost/ws-base) plus its own layer, and a folder
     ~/odysseus-work/<env> mounted at /work, owned by you.
   * Runs: no network, all capabilities dropped, no-new-privileges, memory/process/CPU limits, a timeout per run.
-  * ws_install runs ONE command with network as root in a throwaway build container (/work read-only), then
-    saves the result as that environment's new image layer ("network only while building").
+  * ws_install runs ONE command as root in a throwaway build container (/work read-only), then saves the result as
+    that environment's new image layer. Its only way out is a public-internet-only proxy (br_proxy's rules, ports
+    80/443, resolved and checked here): the container itself has no network, so install scripts can't reach titan,
+    the LAN or localhost.
   * ws_make_images (pictures from titan's image model) asks via titan's gate, then queues a job for 'h3img auto',
     which renders it while GLM is stopped and puts the pictures into ~/Pictures/h3img/<job>/ and /work/images/<job>/.
   * Finished pictures and videos of chat jobs appear in that chat by themselves: a watcher here copies them into
@@ -67,6 +69,46 @@ NOTE = ("Each chat has its own environment: files persist in /work between calls
         "(Pillow) and open the crop with ws_view_image. When you tell the user about files you made, give their "
         "full path (/work/...).")
 INSTALL_MAX_S = 240     # Odysseus gives up on a tool call after ~300 s; install + saving it must finish before that
+PROXY_PORT_IN = 3128    # ws_install: the public-only proxy as seen inside the build container (127.0.0.1)
+PROXY_MNT = "/titan-proxy"
+# Inside the build container (no network): 127.0.0.1:PROXY_PORT_IN -> the proxy's socket file, mounted from here.
+PROXY_FWD = r"""import socket, sys, threading
+sock_path, port = sys.argv[1], int(sys.argv[2])
+def pump(a, b):
+    try:
+        while True:
+            d = a.recv(65536)
+            if not d:
+                break
+            b.sendall(d)
+    except OSError:
+        pass
+    try:
+        b.shutdown(socket.SHUT_WR)
+    except OSError:
+        pass
+srv = socket.socket()
+srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+srv.bind(("127.0.0.1", port))
+srv.listen(64)
+while True:
+    c, _ = srv.accept()
+    u = socket.socket(socket.AF_UNIX)
+    try:
+        u.connect(sock_path)
+    except OSError:
+        c.close()
+        continue
+    threading.Thread(target=pump, args=(c, u), daemon=True).start()
+    threading.Thread(target=pump, args=(u, c), daemon=True).start()
+"""
+# The install command runs with the proxy in the usual variables (apt, pip, npm, git, curl, cargo, go read them);
+# they are set in this shell only, so they are not saved into the environment's image.
+PROXY_WRAP = ('python3 {mnt}/fwd.py {mnt}/proxy.sock {port} & '
+              'for i in $(seq 100); do (exec 3<>/dev/tcp/127.0.0.1/{port}) 2>/dev/null && break; sleep 0.05; done; '
+              'export http_proxy=http://127.0.0.1:{port} https_proxy=http://127.0.0.1:{port} '
+              'HTTP_PROXY=http://127.0.0.1:{port} HTTPS_PROXY=http://127.0.0.1:{port} no_proxy= NO_PROXY=; '
+              'bash -c "$1"')
 H3 = os.environ.get("WS_H3") or os.path.join(HOME, ".local/share/h3img")             # titan's image model (h3img); 'h3img auto' renders the queue
 RATIOS = {"1:1": (1, 1), "4:3": (4, 3), "3:4": (3, 4), "3:2": (3, 2), "2:3": (2, 3), "16:9": (16, 9),
           "9:16": (9, 16), "21:9": (21, 9)}
@@ -124,7 +166,8 @@ TOOLS = [
                                                        "title": {"type": "string", "description": "optional title"}},
                      "required": ["path"]}},
     {"name": "ws_install", "description": "Install software into this chat's environment: ONE shell command run "
-     "as root WITH network (e.g. 'apt-get update && apt-get install -y ffmpeg' or 'pip install requests'); "
+     "as root WITH internet access (e.g. 'apt-get update && apt-get install -y ffmpeg' or 'pip install requests'; "
+     "public internet only, ports 80/443, through a proxy that apt, pip, npm, git and curl use by themselves); "
      "/work is read-only during it. The result becomes part of this environment. Normal runs stay offline. "
      "Put only install steps in it and check the result with ws_run_bash afterwards: if any part of the command "
      "fails, nothing from it is kept. "
@@ -648,13 +691,60 @@ def install_hint(command, out):
     if "Read-only file system" in (out or "") or "ERROR on write" in (out or ""):
         hints.append("/work is read-only during ws_install: install into the system (apt, pip, /usr/local), then "
                      "make or download files in /work with ws_run_bash.")
+    if any(x in (out or "") for x in ("Forbidden: not a public internet address", "Forbidden port",
+                                       "CONNECT tunnel failed, response 403", "Tunnel connection failed: 403")):
+        hints.append("ws_install reaches only the public internet on ports 80/443 (http/https through its proxy): "
+                     "local or private addresses and other ports are blocked by design.")
     hints.append("The whole command is one step: nothing from it was kept, not even parts that worked. Put only "
                  "install steps in ws_install and check the result with ws_run_bash afterwards.")
     return "\n[hint: " + " ".join(hints) + "]"
 
 
+_px = {"loop": None, "lock": threading.Lock()}
+
+
+def _proxy_loop():
+    with _px["lock"]:
+        if _px["loop"] is None:
+            import asyncio
+            loop = asyncio.new_event_loop()
+            threading.Thread(target=loop.run_forever, daemon=True, name="install-proxy").start()
+            _px["loop"] = loop
+        return _px["loop"]
+
+
+def start_install_proxy(dirpath):
+    """A public-internet-only proxy (br_proxy.handle: ports 80/443, every name resolved here and only global addresses
+    used) on a socket file in dirpath, plus the forwarder the build container runs; -> the server (stop it after)."""
+    import asyncio
+    import br_proxy
+    os.makedirs(dirpath, mode=0o700, exist_ok=True)
+    sock = os.path.join(dirpath, "proxy.sock")
+    if os.path.lexists(sock):
+        os.unlink(sock)
+    with open(os.path.join(dirpath, "fwd.py"), "w", encoding="utf-8") as f:
+        f.write(PROXY_FWD)
+
+    def log(msg):
+        print(f"ws_install proxy: {msg}", file=sys.stderr, flush=True)
+
+    async def start():
+        return await asyncio.start_unix_server(lambda r, w: br_proxy.handle(r, w, log), sock,
+                                               limit=br_proxy.MAX_HEAD + 1024)
+    loop = _proxy_loop()
+    return asyncio.run_coroutine_threadsafe(start(), loop).result(10)
+
+
+def stop_install_proxy(server, dirpath):
+    try:
+        _px["loop"].call_soon_threadsafe(server.close)
+    except Exception:  # noqa: BLE001
+        pass
+    shutil.rmtree(dirpath, ignore_errors=True)
+
+
 def install(env, command, timeout, session=None):
-    ok, why, waited = gate_ask(session, f"Install in this chat's workspace (with network):\n{command}")
+    ok, why, waited = gate_ask(session, f"Install in this chat's workspace (public internet only):\n{command}")
     if not ok:
         return f"[not installed: {why or 'denied'}]", True
     # Odysseus gives up on the whole call after ~300 s, the wait for approval included
@@ -665,11 +755,20 @@ def install(env, command, timeout, session=None):
     t = max(1, min(int(timeout or budget), budget))
     build = f"{NAME_PREFIX}build-{env}"
     pod("rm", "-f", build, timeout=60)
-    rc, out = pod("run", "--name", build, "--network", "pasta", "--user", "0",
-                  "--cap-drop", "ALL", "--cap-add", "CHOWN,DAC_OVERRIDE,FOWNER,SETUID,SETGID",
-                  "--security-opt", "no-new-privileges", "--pids-limit", "2048", "--memory", MEM,
-                  "-v", f"{os.path.join(WORK, env)}:/work:ro", "-w", "/work",
-                  image_of(env), "timeout", "-s", "KILL", str(t), "bash", "-c", command, timeout=t + 60)
+    pxdir = os.path.join(STATE, "install-proxy", env)
+    try:
+        server = start_install_proxy(pxdir)
+    except Exception as e:  # noqa: BLE001
+        return f"[not installed: the install proxy did not start ({e})]", True
+    try:
+        rc, out = pod("run", "--name", build, "--network", "none", "--user", "0",
+                      "--cap-drop", "ALL", "--cap-add", "CHOWN,DAC_OVERRIDE,FOWNER,SETUID,SETGID",
+                      "--security-opt", "no-new-privileges", "--pids-limit", "2048", "--memory", MEM,
+                      "-v", f"{os.path.join(WORK, env)}:/work:ro", "-v", f"{pxdir}:{PROXY_MNT}", "-w", "/work",
+                      image_of(env), "timeout", "-s", "KILL", str(t), "bash", "-c",
+                      PROXY_WRAP.format(mnt=PROXY_MNT, port=PROXY_PORT_IN), "install", command, timeout=t + 60)
+    finally:
+        stop_install_proxy(server, pxdir)
     if rc != 0:
         pod("rm", "-f", build, timeout=60)
         why = (f"stopped after {t} s - split it into smaller installs" if rc in (124, 137, 247, -9)
