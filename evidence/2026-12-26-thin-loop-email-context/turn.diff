@@ -1,0 +1,209 @@
+--- /tmp/h63/turn.py	2026-12-26 07:24:33.461465367 +0000
++++ turn.py	2026-12-26 07:35:46.587506403 +0000
+@@ -58,6 +58,7 @@
+         self.client_runtime_context = kw.get("client_runtime_context")
+         self.reasoning_effort = kw.get("reasoning_effort")
+         self.active_document = kw.get("active_document")
++        self.active_email = kw.get("active_email")      # titan patch 64
+         # titan patch 57: plan mode and an approved plan, like Odysseus's loop (src/agent_loop.py): plan mode = read-only
+         # built-in tools only, no MCP tools at all, and the plan-mode directive; an approved plan is pinned every turn.
+         self.plan_mode = bool(kw.get("plan_mode"))
+@@ -79,6 +80,8 @@
+         self._add_active_document()
+         self._add_uploads(kw.get("uploaded_files"))
+         self._add_skills_and_integrations()
++        self._add_active_email()
++        self._add_email_style()
+         self.t0 = time.monotonic()
+         self.first_token_at = None      # titan patch 62: time to first token for the message stats
+         self.tool_events = []
+@@ -117,6 +120,8 @@
+         parts.append(SYSTEM_PROMPT + "\nToday's date: " + time.strftime("%Y-%m-%d") + ".")
+         if self.route_context:
+             parts.append(self.route_context)
++        if getattr(self, "email_rules", False):
++            parts.append(self.EMAIL_RULES)
+         if getattr(self, "approved_plan", ""):
+             from src.agent_loop import build_active_plan_note
+             note = build_active_plan_note(self.approved_plan)
+@@ -209,34 +214,157 @@
+             logger.debug("titan harness: integrations skipped: %s", e)
+ 
+     def _add_active_document(self):
+-        """The document open in the editor, as Odysseus's loop gives it to the model (plain documents: full text with
+-        line numbers, inside the untrusted-data wrapper, next to the user's request). Email drafts and PDF forms have
+-        their own longer instructions in Odysseus's loop and are not ported (titan patch 57)."""
++        """The document open in the editor, as Odysseus's loop gives it to the model (src/agent_loop.py ~14616-14760),
++        inside the untrusted-data wrapper, next to the user's request: plain documents as full text with line numbers
++        (titan patch 57); email drafts (compacted by Odysseus's own helper) and form-backed PDFs with their own rules
++        (titan patch 64)."""
+         doc = self.active_document
+         raw = getattr(doc, "current_content", None) if doc is not None else None
+-        if raw is None or getattr(doc, "language", None) == "email":
++        if raw is None:
++            return
++        raw = raw or ""
++        from src.prompt_security import untrusted_context_message
++        title = getattr(doc, "title", "") or ""
++        if self.doc_is_email:
++            try:
++                from src.agent_loop import _compact_email_draft_context
++                shown = _compact_email_draft_context(raw)
++            except Exception:  # noqa: BLE001
++                shown = raw[:2400]
++            ctx = (f'ACTIVE EMAIL DRAFT (open in editor — the user is looking at this right now)\n'
++                   f'Title: "{title}"\n```\n{shown}\n```\n\n'
++                   f'This is the current email compose window. If the user says "write", "draft", "reply", "make it say" '
++                   f'or "write the email" without naming another target, edit THIS email draft:\n'
++                   f'1. Use `update_document` on this draft. Keep every header line (To, Subject, In-Reply-To, References, '
++                   f'X-Source-UID, X-Source-Folder, X-Attachments) and the `---` separator EXACTLY as they are.\n'
++                   f'2. Replace ONLY the reply text above `---------- Previous message ----------`; Odysseus keeps the '
++                   f'quoted history below that separator by itself.\n'
++                   f'3. Write as the user / mailbox owner only; never sign as the recipient, the original sender or any '
++                   f'third party. Use the saved email writing style when present.\n'
++                   f'4. Never use em dash/en dash (use --) or curly apostrophes.\n'
++                   f'5. Do NOT use create_document and do NOT call read_email/list_emails: the draft above is the source '
++                   f'of truth.\n'
++                   f'6. After a successful tool call, answer with a brief confirmation; do not paste the email back.\n'
++                   f'Do NOT ask the user to paste or share the email — you already have it above.')
++            label = "active editor email draft"
++        else:
++            form = False
++            try:
++                from src.pdf_form_doc import find_source_upload_id
++                form = bool(find_source_upload_id(raw))
++            except Exception:  # noqa: BLE001
++                pass
++            if form:
++                ctx = (f'ACTIVE PDF FORM (open in editor — the user is looking at this right now)\n'
++                       f'Title: "{title}"\n```\n{raw}\n```\n\n'
++                       f'The ENTIRE form is in the markdown above. Do NOT read the file or open the PDF with any tool and do '
++                       f'NOT ask the user to upload it again: edit the document above.\n'
++                       f'TO EDIT: call `edit_document` with FIND/REPLACE matching whole bullet lines; the trailing comment '
++                       f'`<!-- field=NAME type=TYPE -->` identifies the field.\n'
++                       f'RULES:\n'
++                       f'1. FIND the WHOLE bullet line including the trailing comment; REPLACE keeps the bullet and the '
++                       f'comment exactly, only the value changes.\n'
++                       f'2. Text bullets `- **label:** value <!--field=NAME-->`: replace `value`.\n'
++                       f'3. Choice bullets `- **label** [opt1 / opt2]: value <!--field=NAME-->`: use one listed option verbatim.\n'
++                       f'4. Checkbox bullets `- [ ] **label** <!--field=NAME-->`: toggle `[ ]` / `[x]`.\n'
++                       f'5. NEVER invent values; if the user gives none, ASK. No fake names, addresses or "N/A".\n'
++                       f'6. NEVER edit the `<!-- pdf_form_source ... -->` front matter or the `## Page N` headers.\n'
++                       f'7. NEVER touch signature fields (type=signature).\n'
++                       f'8. Bulk requests are scoped by field type ("all included" = choice fields with that option).\n'
++                       f'9. The user has an Export button — do not try to export.')
++                label = "active editor pdf form"
++            else:
++                numbered = "\n".join(f"{i}\t{ln}" for i, ln in enumerate(raw.split("\n"), 1))
++                ctx = (f'ACTIVE DOCUMENT (open in the editor — the user is looking at it right now)\n'
++                       f'Title: "{title}" | Language: {getattr(doc, "language", None) or "text"}\n'
++                       f'Below is the full text. Each line is prefixed with its line number and a TAB, purely so you can locate '
++                       f'references like "[Doc edit: L25]" — the number and tab are NOT part of the document.\n'
++                       f'```\n{numbered}\n```\n'
++                       f'You ALREADY HAVE this document. It lives in the editor, NOT on disk: do not fetch it with a tool. Every '
++                       f'request is about THIS document unless the user clearly says otherwise.\n'
++                       f'To edit: use edit_document with <<<FIND>>>...<<<REPLACE>>>...<<<END>>> (FIND must match the document '
++                       f'exactly, without the line numbers). To rewrite entirely: update_document.')
++                label = "active editor document"
++        self._insert_before_request(untrusted_context_message(label, ctx))
++
++    @property
++    def doc_is_email(self):
++        """Odysseus's test for an email draft in the editor (language email, a 'New email' title, or mail headers)."""
++        doc = self.active_document
++        if doc is None:
++            return False
++        raw = getattr(doc, "current_content", None) or ""
++        return (getattr(doc, "language", None) == "email"
++                or (getattr(doc, "title", "") or "").strip().lower() in {"new email", "new mail", "new message"}
++                or ("To:" in raw[:400] and "Subject:" in raw[:400] and "\n---\n" in raw))
++
++    def _add_active_email(self):
++        """The email open in the reader window (uid, folder, account, sender, subject, body preview from the route's
++        cache), so "reply to this" / "summarize it" target that email, as Odysseus's loop adds it (src/agent_loop.py
++        ~14763-14822); skipped when an email draft is open in the editor (titan patch 64)."""
++        em = self.active_email
++        if not (isinstance(em, dict) and em.get("uid")) or self.doc_is_email:
++            return
++        from src.prompt_security import untrusted_context_message
++        uid, folder, account = em.get("uid", ""), em.get("folder", "INBOX"), em.get("account", "")
++        preview = (em.get("body_preview", "") or "").strip()
++        pblock = f"\nBody preview:\n```\n{preview[:1800]}\n```" if preview else ""
++        acct = f', `account="{account}"`' if account else ""
++        ctx = (f"ACTIVE EMAIL OPEN (the user has this email open in a reader window right now)\n"
++               f"UID: {uid}\nFolder: {folder}\nAccount: {account or '(default)'}\n"
++               f"From: {em.get('from', '') or '(unknown sender)'}\nSubject: {em.get('subject', '') or '(no subject)'}{pblock}\n\n"
++               f"Every request about email this turn refers to THIS email unless the user names a different recipient or "
++               f"thread: 'reply', 'write/send email saying X', 'tell them X', 'thanks', 'summarize it', 'what does it say', "
++               f"'forward this'. Do not ask who to send to: it is the sender of this email unless the user named someone "
++               f"else.\n"
++               f"1. DRAFT a reply (default): call `draft_email_reply` with `uid=\"{uid}\"`, `folder=\"{folder}\"`{acct} and "
++               f"`body` = the reply text. Do NOT create_document a markdown file with hand-written To:/Subject: headers.\n"
++               f"2. SEND immediately with `reply_to_email` only when the user explicitly says send.\n"
++               f"3. READ the full body with `read_email` (the preview may be truncated).\n"
++               f"4. SUMMARIZE / answer questions: read it first, then answer in chat; no document unless asked.\n"
++               f"5. Never ask the user to paste the email — you can read it.")
++        self._insert_before_request(untrusted_context_message("active email reader", ctx))
++
++    _EMAIL_WORDS = ("email", "mail", "reply", "inbox")
++
++    def _add_email_style(self):
++        """The saved writing styles (per mail account, general email, documents) when this turn writes email, as
++        Odysseus's loop adds them (src/agent_loop.py ~14822-14893): the user-editable style text as untrusted data,
++        the fixed identity/mechanics rules in the system prompt (titan patch 64). Trigger: an email draft or an open
++        email, the words "writing style"/"reply style", or an email word in the request."""
++        self.email_rules = False
++        q = self.last_user().lower()
++        if not (self.doc_is_email or (isinstance(self.active_email, dict) and self.active_email.get("uid"))
++                or "writing style" in q or "reply style" in q or any(w in q for w in self._EMAIL_WORDS)):
+             return
+         try:
+-            from src.pdf_form_doc import find_source_upload_id
+-            if find_source_upload_id(raw or ""):
++            from src.settings import load_settings
++            st = load_settings()
++            acct = str(getattr(self.active_document, "source_email_account_id", "") or "").strip()
++            if not acct and isinstance(self.active_email, dict):
++                acct = str(self.active_email.get("account") or self.active_email.get("account_id") or "").strip()
++            by = st.get("email_writing_styles_by_account") or {}
++            style = str(by.get(acct) or "").strip() if acct and isinstance(by, dict) else ""
++            style = style or (st.get("email_writing_style", "") or "").strip()
++            general = (st.get("document_writing_style", "") or "").strip()
++            if not (style or general):
+                 return
+-        except Exception:  # noqa: BLE001
+-            pass
+-        from src.prompt_security import untrusted_context_message
+-        numbered = "\n".join(f"{i}\t{ln}" for i, ln in enumerate((raw or "").split("\n"), 1))
+-        ctx = (f'ACTIVE DOCUMENT (open in the editor — the user is looking at it right now)\n'
+-               f'Title: "{getattr(doc, "title", "")}" | Language: {getattr(doc, "language", None) or "text"}\n'
+-               f'Below is the full text. Each line is prefixed with its line number and a TAB, purely so you can locate '
+-               f'references like "[Doc edit: L25]" — the number and tab are NOT part of the document.\n'
+-               f'```\n{numbered}\n```\n'
+-               f'You ALREADY HAVE this document. It lives in the editor, NOT on disk: do not fetch it with a tool. Every '
+-               f'request is about THIS document unless the user clearly says otherwise.\n'
+-               f'To edit: use edit_document with <<<FIND>>>...<<<REPLACE>>>...<<<END>>> (FIND must match the document '
+-               f'exactly, without the line numbers). To rewrite entirely: update_document.')
+-        msg = untrusted_context_message("active editor document", ctx)
+-        msg = {"role": msg.get("role", "user"), "content": _text(msg.get("content"))}
+-        last_user = max((i for i, m in enumerate(self.history) if m.get("role") == "user"), default=len(self.history))
+-        self.history.insert(last_user, msg)
++            from src.prompt_security import untrusted_context_message
++            self._insert_before_request(untrusted_context_message(
++                "email writing style",
++                "GENERAL WRITING STYLE — APPLY TO PROSE:\n" + (general or "(none configured)")
++                + "\n\nEMAIL CONVENTIONS — APPLY ONLY TO EMAIL DRAFTS/SENDS:\n" + (style or "(none configured)")))
++            self.email_rules = True
++        except Exception as e:  # noqa: BLE001
++            logger.debug("titan harness: email style skipped: %s", e)
++
++    EMAIL_RULES = ("Hard identity rule: write as the user/mailbox owner only. Do not sign as, speak as, or imply you are "
++                   "the recipient, original sender, quoted sender, spouse, assistant, company, or any other third party. "
++                   "If a signature is needed, use only the name/signature from the saved writing style. Never copy a name "
++                   "from the quoted thread into the sign-off.\n"
++                   "Mechanical style rules: never use em dash/en dash; use --. Never use curly apostrophes. For English "
++                   "emails, default to Hi [Name] or Hiya from the saved style rather than Hey. If the saved style specifies "
++                   "Best/newline/name, use that sign-off when a sign-off is natural.")
+ 
+     @staticmethod
+     def _history(msgs):

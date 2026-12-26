@@ -1,0 +1,4 @@
+$ (clean tree, patches 1-63, old turn.py)  python3 -m pytest -q tests/test_titan_harness_email.py
+5 failed, 2 passed
+$ (clean tree, with patch 64)  python3 -m pytest -q tests/test_titan_*.py tests/test_nested_invocation_ownership.py
+153 passed   (was 146; +7 new tests; patch 57's email-draft test updated)

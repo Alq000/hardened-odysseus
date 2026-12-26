@@ -65,9 +65,10 @@ def test_open_document_goes_next_to_the_request_with_line_numbers():
     assert t.history[3]["content"] == "Fix the typo in line 2."
 
 
-def test_email_drafts_are_left_to_odysseus():
+def test_email_drafts_get_the_draft_block_not_line_numbers():   # titan patch 64 (was: left to Odysseus)
     doc = SimpleNamespace(id="e1", title="Re: hi", language="email", current_content="To: a@b.c\n---\nhi")
-    assert mk(active_document=doc).history == T.Turn._history(MSGS)
+    ctx = mk(active_document=doc).history[2]["content"]
+    assert "ACTIVE EMAIL DRAFT" in ctx and "1\tTo:" not in ctx
 
 
 def test_uploaded_files_manifest_goes_next_to_the_request():
