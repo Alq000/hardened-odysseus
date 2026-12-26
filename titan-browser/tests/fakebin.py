@@ -61,7 +61,13 @@ if tool == "podman":
     if a[:1] == ["unshare"]:                                  # run the command for real (its fakes record themselves)
         os.execvp(a[1], a[1:])
     if a[:2] == ["pod", "inspect"]:
+        if "{{.InfraContainerID}}" in a:
+            if E.get("FAKE_POD_EXISTS") != "1":
+                sys.exit(125)
+            print("infra123"); sys.exit(0)
         print(E.get("FAKE_POD_STATE", "Exited")); sys.exit(0)
+    if a[:1] == ["inspect"] and "{{.NetworkSettings.SandboxKey}}" in a:
+        print("/run/user/1000/netns/netns-test"); sys.exit(0)
     if a[:2] == ["volume", "exists"]:
         sys.exit(0 if E.get("FAKE_VOLUME_EXISTS") == "1" else 1)
     if a[:2] == ["volume", "export"] and "-o" in a:
@@ -86,6 +92,8 @@ if tool == "podman":
                            PATH=E.get("FAKE_REAL_PATH", "/usr/bin:/bin"))
                 sys.exit(subprocess.run(["bash", os.path.join(vol(a, "/pkg"), "tests/run")], env=env).returncode)
             sys.exit(int(E.get("FAKE_SUITE_RC", "0")))
+        if "--name" in a and a[a.index("--name") + 1] == "dev-fw":
+            sys.exit(int(E.get("FAKE_FW_RC", "0")))           # the dev pod's firewall
         if "--entrypoint" in a and a[a.index("--entrypoint") + 1] == "id":
             print("1001"); sys.exit(0)                        # the browser image's pwuser
         brs = vol(a, "/run/br")

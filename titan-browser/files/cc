@@ -448,7 +448,11 @@ case "${1:-}" in
                on) touch "$DEVD/login-on" ;; off) rm -f "$DEVD/login-on" ;; *) die "cc dev-login on|off" ;; esac
              dev_down; dev_up; say "dev Odysseus restarted, login ${2}" ;;
   dev-rebuild) say "building localhost/odysseus-dev from $WORK/odysseus"
-               podman build --build-arg INSTALL_OPTIONAL=true -t localhost/odysseus-dev:latest "$WORK/odysseus"
+               # the build runs Claude Code's Dockerfile: give it the dev pod's firewalled network (internet, no titan/LAN)
+               infra=$(podman pod inspect --format '{{.InfraContainerID}}' ody-dev 2>/dev/null) || infra=""
+               ns=$([ -n "$infra" ] && podman inspect --format '{{.NetworkSettings.SandboxKey}}' "$infra" 2>/dev/null) || ns=""
+               [ -n "$ns" ] || die "the dev Odysseus must be running (the build uses its firewalled network): cc dev-restart"
+               podman build --network "ns:$ns" --build-arg INSTALL_OPTIONAL=true -t localhost/odysseus-dev:latest "$WORK/odysseus"
                echo localhost/odysseus-dev:latest > "$DEVD/image"
                dev_down; ODY_DEV=1 odysseus recreate >/dev/null; dev_up; say "dev image rebuilt, dev Odysseus restarted" ;;
   *) sed -n '2,25p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;

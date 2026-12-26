@@ -407,6 +407,8 @@ NGINX
     trap 'echo; echo "odysseus: stopping"; podman pod stop -t 10 "$POD" >/dev/null 2>&1; kill "$NG" "$WS" "$GT" "$SD" $MA 2>/dev/null || true; br_stop' EXIT INT TERM   # || true: under set -e a service that already exited (Ctrl+C reaches them too) skipped br_stop
     br_launch        # the browser loads while the pod starts; br_wait below
 
+    # dev: always a fresh pod, so its firewall (dev_fw.py) is in place before any of its containers starts
+    if [ $DEV = 1 ]; then podman pod rm -f "$POD" >/dev/null 2>&1 || true; fi
     if podman pod exists "$POD"; then
       podman pod start "$POD" >/dev/null
     else
@@ -417,6 +419,13 @@ NGINX
       APP_CMD="uvicorn app:app --host 0.0.0.0 --port 7000 --reload --reload-dir /app/src --reload-dir /app/routes --reload-dir /app/core --reload-dir /app/services --reload-dir /app/integrations --reload-dir /app/mcp_servers"
     fi
     podman pod create --name "$POD" --network pasta -p "127.0.0.1:$APP_PORT:7000" >/dev/null
+    if [ $DEV = 1 ]; then   # the dev pod runs Claude Code's live code: internet yes, titan/LAN/private ranges no
+      podman image exists localhost/ody-devfw:1 \
+        || podman build -t localhost/ody-devfw:1 -f "$SHARE/dev-fw.Containerfile" "$SHARE" >/dev/null
+      podman run --rm --pod "$POD" --name dev-fw --cap-drop ALL --cap-add NET_ADMIN --security-opt no-new-privileges \
+        --read-only --pids-limit 64 -v "$SHARE/dev_fw.py:/dev_fw.py:ro" localhost/ody-devfw:1 python3 -I /dev_fw.py \
+        || { podman pod rm -f "$POD" >/dev/null 2>&1; die "the dev pod's firewall did not load - dev not started"; }
+    fi
     podman run -d --pod "$POD" --name "$CN-chroma" $HARD --pids-limit 1024 \
       -v "$CN-chroma-data":/data -e ANONYMIZED_TELEMETRY=FALSE "$CHROMA" >/dev/null
     podman run -d --pod "$POD" --name "$CN-searxng" $HARD --cap-add CHOWN,SETGID,SETUID,DAC_OVERRIDE \

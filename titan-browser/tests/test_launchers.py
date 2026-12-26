@@ -173,6 +173,50 @@ def test_cc_dev_login_rejects_other_words(env):
     assert not (env["home"] / "cc/dev/login-on").exists()
 
 
+def test_dev_pod_firewall_runs_first_with_net_admin_only_and_app_containers_cannot_change_it(env):
+    p, calls = run(env, ["start"], {"ODY_DEV": "1"})
+    assert p.returncode == 0, p.stderr
+    pod = [c["argv"] for c in calls if c["tool"] == "podman"]
+    names = [name_of(a) for a in pod if a[:1] == ["run"] and "--pod" in a]
+    assert names[0] == "dev-fw"                                   # before chroma, searxng, bridges, the app
+    assert ["pod", "rm", "-f", "ody-dev"] in [a[:4] for a in pod]   # always a fresh pod (rules die with the old one)
+    assert ["pod", "create"] in [a[:2] for a in pod] and ["pod", "start"] not in [a[:2] for a in pod]
+    fw = next(a for a in pod if name_of(a) == "dev-fw")
+    assert fw[fw.index("--cap-drop") + 1] == "ALL" and fw[fw.index("--cap-add") + 1] == "NET_ADMIN"
+    assert "--rm" in fw and "--read-only" in fw and fw[-1] == "/dev_fw.py"
+    for a in pod:
+        if a[:1] == ["run"] and name_of(a) != "dev-fw":
+            caps = " ".join(a[i + 1] for i, x in enumerate(a) if x == "--cap-add")
+            assert "NET_ADMIN" not in caps and "NET_RAW" not in caps, name_of(a)
+
+
+def test_dev_does_not_start_when_the_firewall_fails(env):
+    p, calls = run(env, ["start"], {"ODY_DEV": "1", "FAKE_FW_RC": "1"})
+    assert p.returncode != 0 and "firewall did not load" in p.stderr
+    runs = [name_of(c["argv"]) for c in calls if c["tool"] == "podman" and c["argv"][:1] == ["run"] and "--pod" in c["argv"]]
+    assert runs == ["dev-fw"]                                      # nothing else of the pod started
+
+
+def test_real_instance_has_no_dev_firewall_and_keeps_its_pod(env):
+    _, calls = run(env, ["start"], {"FAKE_POD_EXISTS": "1"})
+    pod = [c["argv"] for c in calls if c["tool"] == "podman"]
+    assert not any(name_of(a) == "dev-fw" for a in pod) and ["pod", "rm"] not in [a[:2] for a in pod]
+
+
+def test_cc_dev_rebuild_uses_the_dev_pods_firewalled_network(env):
+    (env["home"] / "cc/dev").mkdir(parents=True, exist_ok=True)
+    p, calls = run(env, ["dev-rebuild"], {"FAKE_POD_EXISTS": "1"}, script="cc")
+    assert p.returncode == 0, p.stderr
+    b = next(c["argv"] for c in calls if c["tool"] == "podman" and c["argv"][:1] == ["build"])
+    assert b[b.index("--network") + 1] == "ns:/run/user/1000/netns/netns-test"
+
+
+def test_cc_dev_rebuild_refuses_without_the_dev_pod(env):
+    p, calls = run(env, ["dev-rebuild"], script="cc")
+    assert p.returncode != 0 and "must be running" in p.stderr
+    assert not any(c["tool"] == "podman" and c["argv"][:1] == ["build"] for c in calls)
+
+
 def test_dev_instance_never_touches_real_data(env):
     _, calls = run(env, ["start"], {"ODY_DEV": "1"})
     real = str(env["home"] / ".local/share/odysseus")
