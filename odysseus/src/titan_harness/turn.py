@@ -78,6 +78,7 @@ class Turn:
         self.route_context = self._route_context(msgs)
         self._add_active_document()
         self._add_uploads(kw.get("uploaded_files"))
+        self._add_skills_and_integrations()
         self.t0 = time.monotonic()
         self.first_token_at = None      # titan patch 62: time to first token for the message stats
         self.tool_events = []
@@ -136,6 +137,76 @@ class Turn:
         if msg:
             last_user = max((i for i, m in enumerate(self.history) if m.get("role") == "user"), default=len(self.history))
             self.history.insert(last_user, {"role": msg.get("role", "user"), "content": _text(msg.get("content"))})
+
+    def _insert_before_request(self, msg):
+        last_user = max((i for i, m in enumerate(self.history) if m.get("role") == "user"), default=len(self.history))
+        self.history.insert(last_user, {"role": msg.get("role", "user"), "content": _text(msg.get("content"))})
+
+    def _add_skills_and_integrations(self):
+        """The user's skills matched to this request and the enabled API integrations, as Odysseus's loop adds them
+        (src/agent_loop.py ~14940-15112): same selection rules and preferences (Brain > Skills: on/off, auto-approve,
+        minimum confidence, how many), same untrusted-data wrapper (skills and integrations are user-editable), next
+        to the request. Odysseus's one-line skill index and the MCP prose catalogue (the tool schemas already carry
+        it) are not added (titan patch 63)."""
+        from src.prompt_security import untrusted_context_message
+        query = self.last_user()
+        try:
+            prefs = {}
+            try:
+                from routes.prefs_routes import _load_for_user
+                prefs = _load_for_user(self.owner) or {}
+            except Exception:  # noqa: BLE001
+                pass
+            if query.strip() and prefs.get("skills_enabled", True):
+                from services.memory.skills import SkillsManager
+                from src.constants import DATA_DIR
+                from src.settings import get_setting
+                sm = SkillsManager(DATA_DIR)
+                published_only = not prefs.get("auto_approve_skills", True)
+                try:
+                    min_conf = 0.0 if published_only else float(
+                        prefs.get("skill_min_confidence", get_setting("skill_autosave_min_confidence", 0.85)))
+                except (TypeError, ValueError):
+                    min_conf = 0.85
+                try:
+                    max_n = max(0, min(12, int(prefs.get("skill_max_injected", get_setting("skill_max_injected", 3)))))
+                except (TypeError, ValueError):
+                    max_n = 3
+                skills = sm.get_relevant_skills(query, skills=sm.load(owner=self.owner), threshold=0.25, max_items=max_n,
+                                                min_confidence=min_conf, published_only=published_only) if max_n else []
+                if skills:
+                    lines = ["## Relevant skills for this request",
+                             "These skills are candidate procedures matched to your current request. Use one only when "
+                             "its prerequisites and steps fit the actual environment. Their usable procedure, pitfalls, "
+                             "and verification steps are already included below. Apply a matching procedure directly: do "
+                             "not call `manage_skills` to re-read it, do not quote the skill text as your answer, and do "
+                             "not announce that you are using a skill."]
+                    for sk in skills:
+                        try:
+                            sm.record_use(sk.get("name", ""), owner=self.owner)
+                        except Exception:  # noqa: BLE001
+                            pass
+                        lines.append(f"\n### {sk.get('name', '?')}")
+                        if sk.get("description"):
+                            lines.append(sk["description"])
+                        if sk.get("when_to_use"):
+                            lines.append(f"_When to use:_ {sk['when_to_use']}")
+                        for i, step in enumerate(sk.get("procedure") or [], 1):
+                            lines.append(("Procedure:\n" if i == 1 else "") + f"  {i}. {step}")
+                        if sk.get("pitfalls"):
+                            lines.append("Pitfalls: " + "; ".join(sk["pitfalls"]))
+                        if sk.get("verification"):
+                            lines.append("Verification: " + "; ".join(sk["verification"]))
+                    self._insert_before_request(untrusted_context_message("skills", "\n".join(lines)))
+        except Exception as e:  # noqa: BLE001
+            logger.debug("titan harness: skills skipped: %s", e)
+        try:
+            from src.integrations import get_integrations_prompt
+            integ = get_integrations_prompt()
+            if integ:
+                self._insert_before_request(untrusted_context_message("integrations", integ))
+        except Exception as e:  # noqa: BLE001
+            logger.debug("titan harness: integrations skipped: %s", e)
 
     def _add_active_document(self):
         """The document open in the editor, as Odysseus's loop gives it to the model (plain documents: full text with

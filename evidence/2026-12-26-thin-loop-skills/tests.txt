@@ -1,0 +1,16 @@
+### BEFORE patch 63 (clean tree + patch set before 63, new test copied in)
+odysseus-patches: all applied
+FAILED tests/test_titan_harness_skills.py::test_matching_skill_goes_next_to_the_request_as_untrusted_data
+FAILED tests/test_titan_harness_skills.py::test_preferences_are_respected - I...
+FAILED tests/test_titan_harness_skills.py::test_integrations_are_added_and_failures_are_harmless
+3 failed, 1 warning in 0.72s
+
+### AFTER (full patch set applied over it)
+odysseus-patches: all applied
+146 passed, 1 warning in 17.33s
+
+### 30 upstream test files that mention 'skill': with patch 63 vs without
+910 passed, 11 failed both ways; the failure list is identical (upstream_skill_tests_failures.txt):
+  test_tool_policy x4 (documented expected), test_chat_route_tool_policy x1 + test_agent_rounds_exhausted x1 (titan by design,
+  evidence/2026-12-24-full-upstream-suite), test_codeql_security_js x2 (environment), test_markdown_rendering_js x3
+  (fail on clean upstream too: 'Cannot find module playwright' in this sandbox)
