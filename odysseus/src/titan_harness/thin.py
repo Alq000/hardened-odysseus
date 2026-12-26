@@ -38,6 +38,8 @@ async def _complete(turn, messages, tools, emit):
                 for c in d.get("choices") or []:
                     dl = c.get("delta") or {}
                     th = dl.get("reasoning_content") or dl.get("reasoning")
+                    if th or dl.get("content") or dl.get("tool_calls"):
+                        turn.token_seen()
                     if th:
                         await emit(sse({"delta": th, "thinking": True}))
                     if dl.get("content"):
@@ -92,16 +94,17 @@ async def _loop(turn, emit):
             messages.append({"role": "user", "content": item["text"]})
         else:
             yield item
-    tokens_in = tokens_out = calls_n = 0
+    tokens_in = tokens_out = calls_n = last_in = 0
     for rnd in range(1, turn.max_rounds + 1):
         if rnd > 1:
             yield sse({"type": "agent_step", "round": rnd})
         text, calls, usage = await _complete(turn, messages, tools, emit)
         tokens_in += usage.get("prompt_tokens") or 0
         tokens_out += usage.get("completion_tokens") or 0
+        last_in = usage.get("prompt_tokens") or last_in
         if not calls:
             yield turn.metrics(backend="thin", rounds=rnd, tool_calls=calls_n, input_tokens=tokens_in,
-                               output_tokens=tokens_out)
+                               output_tokens=tokens_out, last_input_tokens=last_in)
             return
         messages.append({"role": "assistant", "content": text or None, "tool_calls": [
             {"id": c["id"] or f"call_{rnd}_{i}", "type": "function", "function": {"name": c["name"], "arguments": c["args"] or "{}"}}
@@ -122,10 +125,14 @@ async def _loop(turn, emit):
                     yield sse({"delta": ("\n\n" if text.strip() else "") + q})
                     yield sse({"type": "final_response", "content": q})
                 yield sse({"type": "ask_user", "data": outcome["ask_user"]})
-                yield turn.metrics(backend="thin", rounds=rnd, tool_calls=calls_n, awaiting_user=True)
+                yield turn.metrics(backend="thin", rounds=rnd, tool_calls=calls_n, awaiting_user=True,
+                                   input_tokens=tokens_in, output_tokens=tokens_out, last_input_tokens=last_in)
                 return
     # out of rounds: one last call without tools
     messages.append({"role": "user", "content": "You have used all tool rounds for this turn. Answer now from what "
                                                 "you have; say plainly what is still missing."})
-    await _complete(turn, messages, None, emit)
-    yield turn.metrics(backend="thin", rounds=turn.max_rounds, tool_calls=calls_n, exhausted=True)
+    _, _, usage = await _complete(turn, messages, None, emit)
+    yield turn.metrics(backend="thin", rounds=turn.max_rounds, tool_calls=calls_n, exhausted=True,
+                       input_tokens=tokens_in + (usage.get("prompt_tokens") or 0),
+                       output_tokens=tokens_out + (usage.get("completion_tokens") or 0),
+                       last_input_tokens=usage.get("prompt_tokens") or last_in)

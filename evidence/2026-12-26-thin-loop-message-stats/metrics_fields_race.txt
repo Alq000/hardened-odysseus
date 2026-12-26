@@ -1,0 +1,7 @@
+metrics event fields in the glm53 race (first 30 tasks, r1), before patch 62
+
+20261224-225656-race-thin-glm53: 40 metrics events
+  agent_backend, awaiting_user, input_tokens, model, output_tokens, render_owner, replacement_scope, requested_model, response_time, rounds, thinking_time_s, thinking_tokens_est, tool_calls, tool_events, tool_time_s
+
+20261224-174105-race-odysseus-glm53: 40 metrics events
+  action_receipts, agent_model_wait_time, agent_prep_breakdown, agent_prep_time, completion_decision, completion_gate, completion_gate_reason, completion_requirements, context_length, context_percent, effect_assessments, endpoint_cost_tracked, endpoint_id, endpoint_label, evidence_events, input_tokens, model, output_tokens, parent_run_id, render_owner, replacement_scope, request_context_tokens, requested_endpoint_id, requested_endpoint_label, requested_model, response_time, round_endpoint_ids, round_endpoint_labels, round_models, round_texts, run_id, thinking_time_s, thinking_tokens_est, time_to_first_token, tokens_per_second, tool_events, tool_time_s, total_tokens, tps_source, usage_buckets, usage_source

@@ -79,6 +79,7 @@ class Turn:
         self._add_active_document()
         self._add_uploads(kw.get("uploaded_files"))
         self.t0 = time.monotonic()
+        self.first_token_at = None      # titan patch 62: time to first token for the message stats
         self.tool_events = []
 
     @classmethod
@@ -382,13 +383,46 @@ class Turn:
                 return _text(m["content"])
         return ""
 
+    def token_seen(self):
+        """The loop calls this for every streamed token; the first one sets the time to first token (titan patch 62)."""
+        if self.first_token_at is None:
+            self.first_token_at = time.monotonic()
+
+    def _stats(self, extra, elapsed):
+        """The message-stats fields Odysseus's loop sends (footer tok/s, popup speed/TTFT/context), from what the loop
+        passes: input_tokens/output_tokens (summed over rounds), last_input_tokens (the last round's prompt), rounds."""
+        out_tok = int(extra.get("output_tokens") or 0)
+        in_tok = int(extra.get("input_tokens") or 0)
+        last_in = int(extra.pop("last_input_tokens", 0) or 0)
+        stats = {"total_tokens": in_tok + out_tok, "usage_source": "real" if (in_tok or out_tok) else "estimated"}
+        if "rounds" in extra:
+            stats["agent_rounds"] = extra["rounds"]
+        if out_tok and elapsed > 0:
+            stats["tokens_per_second"] = round(out_tok / elapsed, 2)
+            stats["tps_source"] = "computed"     # tokens / wall time, as Odysseus's loop without backend timings
+        if self.first_token_at is not None:
+            stats["time_to_first_token"] = round(self.first_token_at - self.t0, 2)
+        try:
+            from src.model_context import budget_context_for_model
+            ctx = int(budget_context_for_model(self.endpoint_url, self.model, fallback=0) or 0)
+        except Exception:  # noqa: BLE001
+            ctx = 0
+        if ctx > 0:
+            stats["context_length"] = ctx
+            if last_in:
+                stats["request_context_tokens"] = last_in
+                stats["context_percent"] = min(round(last_in / ctx * 100, 1), 100.0)
+        return stats
+
     def metrics(self, **extra):
         # round_texts: one empty slot per tool round, so a reloaded chat puts the saved answer AFTER the tool cards
         # (the history renderer fills the next slot with the reply text; without it the answer lands in round 1).
         last = max((int(e.get("round") or 0) for e in self.tool_events), default=0)
         if last and "round_texts" not in extra:
             extra["round_texts"] = [""] * last
-        return sse({"type": "metrics", "data": {"response_time": round(time.monotonic() - self.t0, 2),
+        elapsed = time.monotonic() - self.t0
+        extra = {**self._stats(extra, elapsed), **extra}
+        return sse({"type": "metrics", "data": {"response_time": round(elapsed, 2),
                                                 "agent_backend": extra.pop("backend", None),
                                                 "tool_events": [{k: v for k, v in e.items() if k != "screenshot"}   # saved with the reply
                                                                 for e in self.tool_events], **extra}})

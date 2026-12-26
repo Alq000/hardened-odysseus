@@ -1,0 +1,11 @@
+### BEFORE patch 62 (clean tree + patch set up to the plan-mode card fix, new test copied in)
+odysseus-patches: all applied
+FAILED tests/test_titan_harness_stats.py::test_plain_answer_has_the_footer_and_popup_fields
+FAILED tests/test_titan_harness_stats.py::test_tool_round_sums_tokens_and_uses_the_last_prompt_for_context
+FAILED tests/test_titan_harness_stats.py::test_question_to_the_user_keeps_the_counts
+FAILED tests/test_titan_harness_stats.py::test_unknown_context_window_leaves_context_out
+4 failed, 1 warning in 3.55s
+
+### AFTER (full patch set applied over it)
+odysseus-patches: all applied
+142 passed, 1 warning in 16.60s

@@ -1,0 +1,107 @@
+--- src/titan_harness/turn.py	2026-12-26 07:05:29.861107083 +0000
++++ src/titan_harness/turn.py	2026-12-26 07:15:15.486222949 +0000
+@@ -79,6 +79,7 @@
+         self._add_active_document()
+         self._add_uploads(kw.get("uploaded_files"))
+         self.t0 = time.monotonic()
++        self.first_token_at = None      # titan patch 62: time to first token for the message stats
+         self.tool_events = []
+ 
+     @classmethod
+@@ -382,13 +383,46 @@
+                 return _text(m["content"])
+         return ""
+ 
++    def token_seen(self):
++        """The loop calls this for every streamed token; the first one sets the time to first token (titan patch 62)."""
++        if self.first_token_at is None:
++            self.first_token_at = time.monotonic()
++
++    def _stats(self, extra, elapsed):
++        """The message-stats fields Odysseus's loop sends (footer tok/s, popup speed/TTFT/context), from what the loop
++        passes: input_tokens/output_tokens (summed over rounds), last_input_tokens (the last round's prompt), rounds."""
++        out_tok = int(extra.get("output_tokens") or 0)
++        in_tok = int(extra.get("input_tokens") or 0)
++        last_in = int(extra.pop("last_input_tokens", 0) or 0)
++        stats = {"total_tokens": in_tok + out_tok, "usage_source": "real" if (in_tok or out_tok) else "estimated"}
++        if "rounds" in extra:
++            stats["agent_rounds"] = extra["rounds"]
++        if out_tok and elapsed > 0:
++            stats["tokens_per_second"] = round(out_tok / elapsed, 2)
++            stats["tps_source"] = "computed"     # tokens / wall time, as Odysseus's loop without backend timings
++        if self.first_token_at is not None:
++            stats["time_to_first_token"] = round(self.first_token_at - self.t0, 2)
++        try:
++            from src.model_context import budget_context_for_model
++            ctx = int(budget_context_for_model(self.endpoint_url, self.model, fallback=0) or 0)
++        except Exception:  # noqa: BLE001
++            ctx = 0
++        if ctx > 0:
++            stats["context_length"] = ctx
++            if last_in:
++                stats["request_context_tokens"] = last_in
++                stats["context_percent"] = min(round(last_in / ctx * 100, 1), 100.0)
++        return stats
++
+     def metrics(self, **extra):
+         # round_texts: one empty slot per tool round, so a reloaded chat puts the saved answer AFTER the tool cards
+         # (the history renderer fills the next slot with the reply text; without it the answer lands in round 1).
+         last = max((int(e.get("round") or 0) for e in self.tool_events), default=0)
+         if last and "round_texts" not in extra:
+             extra["round_texts"] = [""] * last
+-        return sse({"type": "metrics", "data": {"response_time": round(time.monotonic() - self.t0, 2),
++        elapsed = time.monotonic() - self.t0
++        extra = {**self._stats(extra, elapsed), **extra}
++        return sse({"type": "metrics", "data": {"response_time": round(elapsed, 2),
+                                                 "agent_backend": extra.pop("backend", None),
+                                                 "tool_events": [{k: v for k, v in e.items() if k != "screenshot"}   # saved with the reply
+                                                                 for e in self.tool_events], **extra}})
+--- src/titan_harness/thin.py	2026-12-26 06:52:16.452499749 +0000
++++ src/titan_harness/thin.py	2026-12-26 07:15:15.486836120 +0000
+@@ -38,6 +38,8 @@
+                 for c in d.get("choices") or []:
+                     dl = c.get("delta") or {}
+                     th = dl.get("reasoning_content") or dl.get("reasoning")
++                    if th or dl.get("content") or dl.get("tool_calls"):
++                        turn.token_seen()
+                     if th:
+                         await emit(sse({"delta": th, "thinking": True}))
+                     if dl.get("content"):
+@@ -92,16 +94,17 @@
+             messages.append({"role": "user", "content": item["text"]})
+         else:
+             yield item
+-    tokens_in = tokens_out = calls_n = 0
++    tokens_in = tokens_out = calls_n = last_in = 0
+     for rnd in range(1, turn.max_rounds + 1):
+         if rnd > 1:
+             yield sse({"type": "agent_step", "round": rnd})
+         text, calls, usage = await _complete(turn, messages, tools, emit)
+         tokens_in += usage.get("prompt_tokens") or 0
+         tokens_out += usage.get("completion_tokens") or 0
++        last_in = usage.get("prompt_tokens") or last_in
+         if not calls:
+             yield turn.metrics(backend="thin", rounds=rnd, tool_calls=calls_n, input_tokens=tokens_in,
+-                               output_tokens=tokens_out)
++                               output_tokens=tokens_out, last_input_tokens=last_in)
+             return
+         messages.append({"role": "assistant", "content": text or None, "tool_calls": [
+             {"id": c["id"] or f"call_{rnd}_{i}", "type": "function", "function": {"name": c["name"], "arguments": c["args"] or "{}"}}
+@@ -122,10 +125,14 @@
+                     yield sse({"delta": ("\n\n" if text.strip() else "") + q})
+                     yield sse({"type": "final_response", "content": q})
+                 yield sse({"type": "ask_user", "data": outcome["ask_user"]})
+-                yield turn.metrics(backend="thin", rounds=rnd, tool_calls=calls_n, awaiting_user=True)
++                yield turn.metrics(backend="thin", rounds=rnd, tool_calls=calls_n, awaiting_user=True,
++                                   input_tokens=tokens_in, output_tokens=tokens_out, last_input_tokens=last_in)
+                 return
+     # out of rounds: one last call without tools
+     messages.append({"role": "user", "content": "You have used all tool rounds for this turn. Answer now from what "
+                                                 "you have; say plainly what is still missing."})
+-    await _complete(turn, messages, None, emit)
+-    yield turn.metrics(backend="thin", rounds=turn.max_rounds, tool_calls=calls_n, exhausted=True)
++    _, _, usage = await _complete(turn, messages, None, emit)
++    yield turn.metrics(backend="thin", rounds=turn.max_rounds, tool_calls=calls_n, exhausted=True,
++                       input_tokens=tokens_in + (usage.get("prompt_tokens") or 0),
++                       output_tokens=tokens_out + (usage.get("completion_tokens") or 0),
++                       last_input_tokens=usage.get("prompt_tokens") or last_in)
