@@ -1,0 +1,82 @@
+--- /work/.gpu-home/glm53src/gdn_attn.py	2026-12-26 14:24:23.468214828 +0000
++++ /work/.gpu-home/kda-overlay/gdn_attn.py	2026-12-26 14:27:50.441301542 +0000
+@@ -494,6 +494,14 @@
+             non_spec_query_start_loc = self.non_spec_query_start_loc[: batch_size + 1]
+             non_spec_query_start_loc[num_decodes + 1 :].fill_(non_spec_num_query_tokens)
+ 
++        _titan_ckpt = None
++        if (
++            num_prefills > 0
++            and spec_sequence_masks is None
++            and getattr(self.kv_cache_spec, "num_prefill_checkpoint_blocks", 0) > 0
++            and self.vllm_config.cache_config.mamba_cache_mode == "align"
++        ):
++            _titan_ckpt = _titan_kda_checkpoints(m, self.kv_cache_spec.block_size, query_start_loc.device)
+         attn_metadata = GDNAttentionMetadata(
+             num_prefills=num_prefills,
+             num_prefill_tokens=num_prefill_tokens,
+@@ -520,6 +528,7 @@
+             batch_ptr=batch_ptr,
+             token_chunk_offset_ptr=token_chunk_offset_ptr,
+         )
++        attn_metadata.titan_ckpt = _titan_ckpt  # titan: KDA internal prefill checkpoint (or None)
+         return attn_metadata
+ 
+     def build_for_cudagraph_capture(
+@@ -546,3 +555,56 @@
+         num_decode_draft_tokens_cpu = (num_accepted_tokens - 1).cpu()
+ 
+         return self.build(0, m, num_accepted_tokens, num_decode_draft_tokens_cpu)
++
++
++class _TitanKdaCkpt:
++    """Per step: token index lists of the two kernel passes, their cu_seqlens, the batch rows that have a
++    checkpoint, their checkpoint slots and the token positions of the 3 conv inputs before each boundary."""
++
++    __slots__ = ("a_idx", "a_cu", "b_idx", "b_cu", "b_rows", "slots", "conv_pos")
++
++
++def _titan_kda_checkpoints(m, block_size, device):
++    import torch
++
++    qsl = m.query_start_loc_cpu.tolist()
++    sl = getattr(m, "seq_lens_cpu_upper_bound", None)
++    seq_lens = (sl if sl is not None else m.seq_lens.cpu()).tolist()
++    a_idx, b_idx, a_cu, b_cu, b_rows, cols, conv_pos = [], [], [0], [0], [], [], []
++    for row in range(len(qsl) - 1):
++        qs, qe = qsl[row], qsl[row + 1]
++        qlen = qe - qs
++        if qlen <= 0:
++            a_cu.append(a_cu[-1])
++            continue
++        seq_len = int(seq_lens[row])
++        start = seq_len - qlen
++        boundary = seq_len // block_size * block_size
++        off = boundary - start
++        # same conditions as the cache manager's _needs_internal_checkpoint: the step starts on a block boundary
++        # and ends inside a later block; the boundary must leave room for the conv history (3 tokens)
++        valid = qlen > 1 and start % block_size == 0 and seq_len % block_size != 0 and 3 <= off < qlen
++        if valid:
++            a_idx.extend(range(qs, qs + off))
++            b_idx.extend(range(qs + off, qe))
++            a_cu.append(a_cu[-1] + off)
++            b_cu.append(b_cu[-1] + qlen - off)
++            b_rows.append(row)
++            cols.append(seq_len // block_size - 1)
++            conv_pos.append([qs + off - 3, qs + off - 2, qs + off - 1])
++        else:
++            a_idx.extend(range(qs, qe))
++            a_cu.append(a_cu[-1] + qlen)
++    if not b_rows:
++        return None
++    c = _TitanKdaCkpt()
++    c.a_idx = torch.tensor(a_idx, dtype=torch.long).to(device, non_blocking=True)
++    c.b_idx = torch.tensor(b_idx, dtype=torch.long).to(device, non_blocking=True)
++    c.a_cu = torch.tensor(a_cu, dtype=torch.int32).to(device, non_blocking=True)
++    c.b_cu = torch.tensor(b_cu, dtype=torch.int32).to(device, non_blocking=True)
++    c.b_rows = torch.tensor(b_rows, dtype=torch.long).to(device, non_blocking=True)
++    rows_t = torch.tensor(b_rows, dtype=torch.long, device=m.block_table_tensor.device)
++    cols_t = torch.tensor(cols, dtype=torch.long, device=m.block_table_tensor.device)
++    c.slots = m.block_table_tensor[rows_t, cols_t].to(torch.long)
++    c.conv_pos = torch.tensor(conv_pos, dtype=torch.long).to(device, non_blocking=True)
++    return c

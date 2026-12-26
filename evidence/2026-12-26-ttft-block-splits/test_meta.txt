@@ -1,0 +1,3 @@
+test_meta: 5 cases OK
+
+[exit code 0]

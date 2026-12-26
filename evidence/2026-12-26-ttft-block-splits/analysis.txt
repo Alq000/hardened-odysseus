@@ -1,0 +1,6 @@
+20261226-094249-confirm-thin-glm53: 219 pairs | recomputed median 2092 | prev tail past block 1670 | new tokens 396 | floor-hits 0 | earlier message changed 3/219
+   ttfb ≈ 3.12 s/step + 0.57 ms/token (median |res| 0.41s, n=219); steps=1: 4.45s(n=119) steps=2: 8.38s(n=88) steps=3: 9.51s(n=12); without block splits: 1350s -> 963s (29% less, 1.8s/round)
+20261225-045615-effort-high-glm53: 152 pairs | recomputed median 1808 | prev tail past block 674 | new tokens 288 | floor-hits 0 | earlier message changed 57/152
+   ttfb ≈ 4.09 s/step + -0.47 ms/token (median |res| 0.64s, n=152); steps=1: 3.75s(n=92) steps=2: 8.13s(n=34) steps=3: 9.35s(n=21); without block splits: 924s -> 470s (49% less, 3.0s/round)
+20261226-054455-effort-adaptive-glm53: 195 pairs | recomputed median 2561 | prev tail past block 809 | new tokens 690 | floor-hits 0 | earlier message changed 128/195
+   ttfb ≈ 4.93 s/step + -0.84 ms/token (median |res| 0.92s, n=195); steps=1: 4.11s(n=79) steps=2: 8.49s(n=60) steps=3: 10.30s(n=24); without block splits: 1614s -> 489s (70% less, 5.8s/round)
