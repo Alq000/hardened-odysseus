@@ -1,0 +1,30 @@
+--- /tmp/h64/turn.py	2026-12-26 07:35:46.587506403 +0000
++++ /tmp/h65/turn.py	2026-12-26 07:39:30.192562504 +0000
+@@ -82,6 +82,7 @@
+         self._add_skills_and_integrations()
+         self._add_active_email()
+         self._add_email_style()
++        self._add_datetime()
+         self.t0 = time.monotonic()
+         self.first_token_at = None      # titan patch 62: time to first token for the message stats
+         self.tool_events = []
+@@ -129,6 +130,19 @@
+                 parts.append(note)
+         return "\n\n".join(parts)
+ 
++    def _add_datetime(self):
++        """The current date and time in the user's timezone (the browser's, as the chat route recorded it), as
++        Odysseus's loop adds it: a user-role message next to the request, so the system prompt stays byte-identical
++        for the model server's prefix cache (titan patch 65). The system prompt's date line is the server's date."""
++        try:
++            from src.user_time import current_datetime_context_message
++            msg = current_datetime_context_message()
++        except Exception as e:  # noqa: BLE001
++            logger.debug("titan harness: date/time skipped: %s", e)
++            return
++        if msg:
++            self._insert_before_request(msg)
++
+     def _add_uploads(self, uploaded_files):
+         """The manifest of files attached to the latest message (ids, names, paths; "read them with read_file"), built by
+         Odysseus's own helper and placed before the latest user message as its loop does (titan patch 57)."""

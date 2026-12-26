@@ -111,7 +111,7 @@ the last real user message, not patch 6's per-turn context message · 59. when d
 user approved, the alternative loops end the turn (as Odysseus's loop does) instead of letting the model improvise
 · 60. setting `titan_default_effort`: the reasoning effort for chats that haven't picked one (empty = model default).
 · 62. the alternative loops send the message-stats fields (footer tok/s, popup speed, time to first token, context %) and
-the round-limit Continue event · 63. they use your matching skills and the enabled API integrations, like Odysseus's loop · 64. they see the email open in the reader, an email draft or PDF form in the editor, and your saved writing styles on email turns.
+the round-limit Continue event · 63. they use your matching skills and the enabled API integrations, like Odysseus's loop · 64. they see the email open in the reader, an email draft or PDF form in the editor, and your saved writing styles on email turns · 65. they get the current date and time in your timezone.
 
 ## Change log (work done in the dev sandbox)
 
@@ -263,6 +263,8 @@ has been done).
   thin loop, and email drafts and PDF forms in the editor were not shown to the model at all. Now ported from
   Odysseus's loop: mail content and style text as untrusted data, fixed identity rules in the system prompt.
   (`thin-loop-email-context`)
+- **Date and time on the thin loop** (patch 65): the thin loop knew only the server's date; now it gets the current
+  time in your timezone next to the request, as Odysseus's loop does. (`thin-loop-clock`)
 
 ## Known problems
 - **The preview can't tell chats apart.** The browser's preview socket reports the tab shown last, not which

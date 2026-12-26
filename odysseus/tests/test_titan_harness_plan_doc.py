@@ -10,6 +10,11 @@ import pytest
 from src.agent_loop import PLAN_MODE_DIRECTIVE
 from src.titan_harness import turn as T
 
+
+@pytest.fixture(autouse=True)
+def _no_clock(monkeypatch):     # titan patch 65 adds a date/time message; these tests count the other context messages
+    monkeypatch.setattr("src.user_time.current_datetime_context_message", lambda now_utc=None: None)
+
 MSGS = [{"role": "user", "content": "earlier question"}, {"role": "assistant", "content": "earlier answer"},
         {"role": "user", "content": "Fix the typo in line 2."}]
 

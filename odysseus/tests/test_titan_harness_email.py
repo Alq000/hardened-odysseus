@@ -8,6 +8,11 @@ import pytest
 
 from src.titan_harness import turn as T
 
+
+@pytest.fixture(autouse=True)
+def _no_clock(monkeypatch):     # titan patch 65 adds a date/time message; these tests count the other context messages
+    monkeypatch.setattr("src.user_time.current_datetime_context_message", lambda now_utc=None: None)
+
 PDF = "<!-- pdf_form_source upload_id=u9 -->\n## Page 1\n- **Name:**  <!-- field=name type=text -->"
 
 
