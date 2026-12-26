@@ -26,6 +26,17 @@ goes through sandboxes and an approval gate, and every change is tested and meas
   *dev* copy of the whole stack, then reviewed and promoted by hand. Every change ships with an `evidence/` folder:
   what changed, the exact commands and their real output, screenshots.
 
+## Hardware, and why GLM-5.3-Flash generates at ~10 tok/s
+titan is an EPYC 7443 with **2 × RTX 3090 (24 GB each)** and **192 GB DDR4-3200 as 3 × 64 GB sticks**.
+- **GLM-5.3-Flash** (ExLlamaV3, 3.05 bpw) doesn't fit in the GPUs' 48 GB: about **51 GB of its experts run from
+  system RAM** (CPU expert offload). Every generated token reads those experts over DDR4, and with 3 sticks only
+  **3 of the CPU's 8 memory channels** are populated (76.8 GB/s peak instead of 204.8). Generation runs at about
+  **10 tok/s**, and that is a hardware limit, not a software one.
+- So the software work here goes after **fewer tokens and less waiting** rather than faster decoding: thinking-effort
+  control, a lighter agent loop (−25% prompt tokens), keeping the prompt cache valid across agent rounds.
+- **Qwen4-35B-A3B** (FP8) fits entirely in VRAM and is several times faster; it is the quick model, GLM the stronger one.
+- The cheapest real speed-up for GLM would be filling all 8 memory channels (or more VRAM).
+
 ## What it adds to Odysseus
 - **an agent browser** the model can drive (`br_*` tools): its own hardened Chromium container that can only
   reach the public internet. A live preview of it is shown inside the chat.

@@ -2,8 +2,8 @@
 
 **Verdict:**
 - **Now: NO-GO as a glm53 replacement.**
-- **With 512 GB RAM: GO for a measured trial.**
-- **With 256 GB: a conditional trial** (2-bit, llama.cpp).
+- **With 512 GB RAM (8 × 64 GB, all 8 channels): GO for a measured trial.**
+- **With 256 GB (8 × 32 GB, all 8 channels): a conditional trial** (2-bit, llama.cpp). The speed estimates depend on filling all 8 channels; titan has 3 today.
 
 The only engine that runs it on 3090s today is llama.cpp, a new tool for this setup. On the current RAM, only a
 ~2-bit quant fits, and that throws away the model's trained 4-bit format.
@@ -52,10 +52,15 @@ These are vendor-reported numbers, at full precision, at max effort.
 ## Expected speed vs glm53
 These are estimates, not measured.
 - **Decode is bound by reading the active experts from RAM:** 7.93 B active routed params per token = 4.21 GB at MXFP4, 2.28 GB at ~2.3 bpw.
-  - The EPYC 7443 has 8-channel DDR4-3200: 204.8 GB/s peak, about 110–140 GB/s in practice.
-  - Ceiling: ~30 tok/s at MXFP4 and ~55 at 2-bit. With per-layer GPU↔CPU hops, realistic is **~8–14 tok/s MXFP4,
+  - The EPYC 7443 has 8 DDR4-3200 channels, but titan has **3 × 64 GB sticks, so only 3 channels are populated**:
+    76.8 GB/s peak, about 50–60 GB/s in practice. (Corrected 2026-12-26: the first version assumed all 8 channels.)
+  - **Today (3 channels):** ceiling ~18 tok/s at MXFP4 and ~34 at 2-bit; with per-layer GPU↔CPU hops, realistic is
+    **~4–6 tok/s 2-bit** (MXFP4 doesn't fit in 192 GB anyway). Slower than glm53.
+  - **After a RAM upgrade with all 8 channels filled** (e.g. 8 × 32 GB = 256 GB or 8 × 64 GB = 512 GB): 204.8 GB/s peak,
+    about 110–140 GB/s in practice; ceiling ~30 tok/s MXFP4 and ~55 2-bit; realistic **~8–14 tok/s MXFP4,
     ~12–20 tok/s 2-bit**, more with the MTP head.
-  - glm53 today: ~10 tok/s. **Decode would be similar to somewhat faster.**
+  - glm53 today: ~10 tok/s, on the same 3 channels (it offloads 51 GB of experts to RAM, so it would speed up with
+    8 channels too). **With 8 channels, Mistral's decode would be similar to somewhat faster than today's glm53.**
 - **Prefill is the risk.**
   - With experts in RAM, llama.cpp streams them over PCIe for large batches: roughly ~500 tok/s per pass, much slower than GPU-resident prefill.
   - Our agent calls send 13–42 K prompt tokens, and glm53 reuses 70–80% from the prefix cache.
