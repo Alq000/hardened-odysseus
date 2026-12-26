@@ -27,6 +27,11 @@ Plan mode is the important one: a user in plan mode expects nothing to change.
   latest message.
 - New test file (patch 57): `test_titan_harness_plan_doc.py`.
 
+## Review fix (later on 12-26)
+A call blocked in plan mode sent only a `tool_output` event; it now sends `tool_start` first, so the UI shows a normal
+tool card with the plan-mode message as its result. The plan-mode test now checks the event order (fails without the fix,
+passes with it); full patch set on a clean tree: 110 titan + 28 upstream ownership tests pass.
+
 ## Tests (`tests.txt`)
 - Before patch 57: 5 of the 7 new tests fail (the 2 that pass check that normal mode and email drafts are unchanged).
 - After, on a clean upstream tree with the full patch set: **all 104 titan tests pass** (`tests/test_titan_*.py`),

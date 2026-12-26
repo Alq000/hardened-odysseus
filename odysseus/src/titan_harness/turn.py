@@ -234,6 +234,8 @@ class Turn:
             ev = {"tool": block.tool_type, "command": block.content, "exit_code": 1,
                   "output": "Plan mode: only read-only tools are available until the user approves the plan."}
             self.tool_events.append(ev)
+            yield sse({"type": "tool_start", "tool": block.tool_type, "command": block.content,
+                       "full_command": block.content, "round": round_no, **ids})   # so the UI shows a normal tool card
             yield sse({"type": "tool_output", **ev, **ids})
             yield {"text": ev["output"], "ok": False, "ask_user": None}
             return

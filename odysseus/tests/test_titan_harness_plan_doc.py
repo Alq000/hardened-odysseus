@@ -1,6 +1,7 @@
 """titan patch 57: the alternative agent loops honour plan mode, an approved plan, the document open in the editor and the uploaded-files manifest,
 like Odysseus's own loop (src/agent_loop.py: PLAN_MODE_DIRECTIVE, plan_mode_disabled_tools, build_active_plan_note,
 the ACTIVE DOCUMENT block)."""
+import json
 import asyncio
 from types import SimpleNamespace
 
@@ -39,6 +40,8 @@ def test_plan_mode_refuses_mcp_and_disabled_tools_without_running_them(monkeypat
     for name in ("mcp__4d841633__br_click", sorted({"bash", "create_document", "write_file"} & t.disabled)[0]):
         out = run(t.run_tool(name, {}, 1))
         assert out[-1]["ok"] is False and out[-1]["text"].startswith("Plan mode:"), name
+        types = [json.loads(c[6:])["type"] for c in out[:-1]]
+        assert types == ["tool_start", "tool_output"], (name, types)   # a normal tool card with the plan-mode message as result
 
 
 def test_normal_mode_is_unchanged():
