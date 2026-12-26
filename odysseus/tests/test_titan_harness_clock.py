@@ -2,10 +2,17 @@
 does: a user-role message next to the request (the system prompt stays the same for the server's prefix cache)."""
 from datetime import datetime, timezone
 
+import pytest
+
 from src.titan_harness import turn as T
 
 MSGS = [{"role": "user", "content": "earlier"}, {"role": "assistant", "content": "ok"},
         {"role": "user", "content": "What time is it?"}]
+
+
+@pytest.fixture(autouse=True)
+def _no_runtime(monkeypatch):   # titan patch 66 adds the backend runtime context in containers
+    monkeypatch.setattr("src.agent_loop._backend_runtime_context_message", lambda: None)
 
 
 def mk():

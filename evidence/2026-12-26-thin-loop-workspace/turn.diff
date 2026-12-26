@@ -1,0 +1,92 @@
+--- /tmp/h65/turn.py	2026-12-26 07:39:30.192562504 +0000
++++ /tmp/h66/turn.py	2026-12-26 07:43:05.168713919 +0000
+@@ -59,6 +59,11 @@
+         self.reasoning_effort = kw.get("reasoning_effort")
+         self.active_document = kw.get("active_document")
+         self.active_email = kw.get("active_email")      # titan patch 64
++        # titan patch 66: suppress_local_context (Odysseus's flag for turns without local context) drops the open
++        # document/email, the writing styles, the workspace rules and the runtime/AGENTS.md context, as in its loop
++        self.suppress_local = bool(kw.get("suppress_local_context"))
++        if self.suppress_local:
++            self.active_document = self.active_email = None
+         # titan patch 57: plan mode and an approved plan, like Odysseus's loop (src/agent_loop.py): plan mode = read-only
+         # built-in tools only, no MCP tools at all, and the plan-mode directive; an approved plan is pinned every turn.
+         self.plan_mode = bool(kw.get("plan_mode"))
+@@ -82,6 +87,7 @@
+         self._add_skills_and_integrations()
+         self._add_active_email()
+         self._add_email_style()
++        self._add_runtime_context()
+         self._add_datetime()
+         self.t0 = time.monotonic()
+         self.first_token_at = None      # titan patch 62: time to first token for the message stats
+@@ -99,10 +105,10 @@
+     @staticmethod
+     def _route_context(msgs):
+         """The system messages Odysseus's chat route prepared for this turn, in order: the user's preset prompt, the
+-        untrusted-content policy, pinned standing instructions (titan patch 13), workspace instructions (AGENTS.md)
+-        and client directives, the image-edit hint, the deep-research directive, ... Odysseus's own agent rules are
+-        added later inside its loop, so they are not among them. _history() keeps only user/assistant turns, so
+-        without this the alternative loops silently dropped all of the above."""
++        untrusted-content policy, pinned standing instructions (titan patch 13), client directives, the image-edit
++        hint, the deep-research directive, ... Odysseus's own agent rules (and AGENTS.md, patch 66) are added
++        later inside its loop, so they are not among them. _history() keeps only user/assistant turns, so without
++        this the alternative loops silently dropped all of the above."""
+         out = []
+         for m in msgs:
+             if isinstance(m, dict) and m.get("role") == "system":
+@@ -123,6 +129,16 @@
+             parts.append(self.route_context)
+         if getattr(self, "email_rules", False):
+             parts.append(self.EMAIL_RULES)
++        if getattr(self, "workspace", None) and not getattr(self, "suppress_local", False):
++            # titan patch 66: Odysseus's workspace coding rules (path, inspect first, edit tools, verify). The alternative
++            # loops run only without a native host bridge, so the plain (backend tools) variant applies.
++            try:
++                from src.agent_loop import _workspace_coding_rules
++                rules = _workspace_coding_rules(self.workspace).strip()
++                if rules:
++                    parts.append(rules)
++            except Exception as e:  # noqa: BLE001
++                logger.debug("titan harness: workspace rules skipped: %s", e)
+         if getattr(self, "approved_plan", ""):
+             from src.agent_loop import build_active_plan_note
+             note = build_active_plan_note(self.approved_plan)
+@@ -130,6 +146,28 @@
+                 parts.append(note)
+         return "\n\n".join(parts)
+ 
++    def _add_runtime_context(self):
++        """The runtime context Odysseus's loop adds itself (src/agent_loop.py ~14491-14502), built by its own helpers, as
++        untrusted data next to the request: the backend container's capabilities, the client's runtime facts, and the
++        workspace's AGENTS.md files (titan patch 66). The chat route hands the turn to the alternative loop before
++        Odysseus's loop runs, so without this a workspace chat lost its AGENTS.md."""
++        if self.suppress_local:
++            return
++        try:
++            from src import agent_loop as A
++        except Exception:  # noqa: BLE001
++            return
++        for build in (A._backend_runtime_context_message,
++                      lambda: A._client_runtime_context_message(self.client_runtime_context),
++                      lambda: A._workspace_agents_context_message(self.workspace)):
++            try:
++                msg = build()
++            except Exception as e:  # noqa: BLE001
++                logger.debug("titan harness: runtime context skipped: %s", e)
++                continue
++            if msg:
++                self._insert_before_request(msg)
++
+     def _add_datetime(self):
+         """The current date and time in the user's timezone (the browser's, as the chat route recorded it), as
+         Odysseus's loop adds it: a user-role message next to the request, so the system prompt stays byte-identical
+@@ -347,6 +385,8 @@
+         the fixed identity/mechanics rules in the system prompt (titan patch 64). Trigger: an email draft or an open
+         email, the words "writing style"/"reply style", or an email word in the request."""
+         self.email_rules = False
++        if self.suppress_local:
++            return
+         q = self.last_user().lower()
+         if not (self.doc_is_email or (isinstance(self.active_email, dict) and self.active_email.get("uid"))
+                 or "writing style" in q or "reply style" in q or any(w in q for w in self._EMAIL_WORDS)):
