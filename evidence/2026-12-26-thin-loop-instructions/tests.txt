@@ -1,0 +1,5 @@
+$ pytest tests/test_titan_harness_instructions.py   # BEFORE patch 56 (patch set up to 55)
+3 failed, 1 passed, 1 warning in 0.72s
+
+$ pytest harness tests incl. the new file   # AFTER, clean tree + full patch set
+28 passed, 1 warning in 6.03s

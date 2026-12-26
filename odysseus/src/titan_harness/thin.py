@@ -3,15 +3,12 @@
 Plain OpenAI-compatible chat completions with native tool calls, streamed; no intent routing, no rewriting of the
 model's calls, no finalizers. Tools, approvals and sandbox come from turn.py (exactly Odysseus's)."""
 import json
-import time
 
 import httpx
 
-from src.titan_harness.turn import SYSTEM_PROMPT, sse
+from src.titan_harness.turn import sse
 
 
-def _system():
-    return SYSTEM_PROMPT + "\nToday's date: " + time.strftime("%Y-%m-%d") + "."
 
 
 async def _complete(turn, messages, tools, emit):
@@ -86,7 +83,7 @@ async def stream(turn):
 
 async def _loop(turn, emit):
     tools = turn.schemas()
-    messages = [{"role": "system", "content": _system()}] + turn.history
+    messages = [{"role": "system", "content": turn.system_prompt()}] + turn.history
     async for item in turn.run_approved():
         if isinstance(item, dict):
             messages.append({"role": "user", "content": item["text"]})

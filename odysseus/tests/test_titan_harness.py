@@ -81,7 +81,9 @@ def test_plain_answer_streams_text_and_thinking(llm, monkeypatch, backend):
     assert "".join(e["delta"] for e in evs if "delta" in e and not e.get("thinking")).strip() == "It is 42."
     assert any(e.get("thinking") for e in evs) and raw[-1] == "data: [DONE]\n\n"
     sent = FakeLLM.seen[0]
-    assert sent["messages"][0]["role"] == "system" and "odysseus prompt" not in json.dumps(sent["messages"])
+    sys0 = sent["messages"][0]   # titan's prompt first; the route's system messages follow it (patch 56); one system message
+    assert sys0["role"] == "system" and sys0["content"].startswith(T.SYSTEM_PROMPT) and sys0["content"].endswith("odysseus prompt")
+    assert [m["role"] for m in sent["messages"]].count("system") == 1
     assert sent["tools"][0]["function"]["name"] == "web_search" and sent["stream"] is True
 
 

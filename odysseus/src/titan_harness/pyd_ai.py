@@ -5,7 +5,6 @@ tool is a Tool.from_schema whose call goes through turn.run_tool (Odysseus's gat
 configured, so nothing leaves the machine."""
 import asyncio
 import os
-import time
 
 from openai import AsyncOpenAI
 from pydantic_ai import Agent, Tool
@@ -15,7 +14,7 @@ from pydantic_ai.models.openai import OpenAIChatModel
 from pydantic_ai.providers.openai import OpenAIProvider
 from pydantic_ai.usage import UsageLimits
 
-from src.titan_harness.turn import SYSTEM_PROMPT, sse
+from src.titan_harness.turn import sse
 
 
 class _AwaitUser(Exception):
@@ -104,7 +103,7 @@ async def _run(turn, emit):
     if turn.reasoning_effort:
         settings["extra_body"] = {"reasoning_effort": turn.reasoning_effort}
     agent = Agent(OpenAIChatModel(turn.model, provider=provider),
-                  system_prompt=SYSTEM_PROMPT + "\nToday's date: " + time.strftime("%Y-%m-%d") + ".",
+                  system_prompt=turn.system_prompt(),
                   tools=_tools(turn, emit, state), model_settings=settings)
     usage = None
     try:

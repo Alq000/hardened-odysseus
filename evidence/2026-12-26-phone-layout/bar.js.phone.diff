@@ -1,0 +1,45 @@
+--- /tmp/bar.pre-phone.js	2026-12-26 05:51:06.517348138 +0000
++++ /work/titan-browser/files/bar.js	2026-12-26 05:56:15.899910316 +0000
+@@ -402,6 +402,13 @@
+   const stack = document.createElement('div');
+   Object.assign(stack.style, { position: 'fixed', left: '50%', transform: 'translateX(-50%)', bottom: '90px',
+     zIndex: '2147483647', display: 'flex', flexDirection: 'column', gap: '8px', width: 'min(560px, 92vw)' });
++  const placeStack = () => {   // just above the message box: it is taller on phones (the bar wraps) and centred in a new chat
++    const r = document.querySelector('.chat-input-bar')?.getBoundingClientRect();
++    const ok = r && r.top > 0 && r.width > 0;
++    stack.style.bottom = (ok ? Math.max(90, Math.round(innerHeight - r.top + 8)) : 90) + 'px';
++    stack.style.left = ok ? Math.round(r.left + r.width / 2) + 'px' : '50%';   // centred on the box, not the window
++  };
++  addEventListener('resize', placeStack);
+   const shown = new Map();
+   function card(r) {
+     const el = document.createElement('div');
+@@ -428,6 +435,7 @@
+     return el;
+   }
+   async function poll() {
++    placeStack();
+     try {
+       const res = await fetch('/__overlay/gate/pending', { cache: 'no-store', credentials: 'omit' });
+       if (res.ok) {
+@@ -780,3 +788,20 @@
+   const start = () => { document.body.appendChild(panel); placeBtn(); probe(); };
+   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
+ })();
++
++// 8. Phone-sized screens: titan's extra message-bar buttons (Files, Browser, Auto, ...) wrap onto a second row
++//    instead of pushing Odysseus's Agent/Chat switch and Send button off the screen, the effort button drops its
++//    "Effort:" label, and the speed bar moves from over the message box to the free top-left corner.
++(() => {
++  const css = document.createElement('style');
++  css.textContent = `
++    @media (max-width: 640px) {
++      .chat-input-bottom { flex-wrap: wrap; row-gap: 6px; }
++      .chat-input-right { flex-wrap: wrap; justify-content: flex-end; row-gap: 6px; min-width: 0; max-width: 100%; }
++      .chat-input-right #reasoning-effort-wrap .reasoning-effort-btn::before { content: none; }
++      #maya-overlay-bar { top: 6px !important; left: 8px !important; right: auto !important; bottom: auto !important;
++        max-width: calc(50vw - 80px) !important; text-overflow: ellipsis; font-size: 11px !important;
++        z-index: 300 !important; }   /* under Odysseus's sidebar (400) and dialogs, above the chat */
++    }`;
++  (document.head || document.documentElement).appendChild(css);
++})();

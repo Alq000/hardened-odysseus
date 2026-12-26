@@ -18,7 +18,7 @@ goes through sandboxes and an approval gate, and every change is tested and meas
   HTML runs in a sandboxed iframe with no same-origin and no network; the model servers' admin endpoints are
   reachable only by the launcher; the web front end answers only to its own host names; phone access only over
   WireGuard.
-- **55 small, anchored patches** to a pinned upstream commit: each finds an exact anchor, carries a marker, is
+- **57 small, anchored patches** to a pinned upstream commit: each finds an exact anchor, carries a marker, is
   idempotent and fails loudly if upstream moved.
 - **A regression suite gates every install** (shellcheck, launcher golden files against fake podman/nginx, podman
   rule checks, a scripted fake model server, ~150 tests): `cc promote` refuses to install if it fails.
@@ -100,7 +100,10 @@ reasoning effort and a longer timeout (the 30 s limit abandoned every extraction
 52. the `app_api` tool refuses vault, export/import and mutating MCP routes, and normalises the path first (backport
 of an upstream fix on its dev branch; `../` and percent-encoding no longer slip past the blocklist) · 53. adaptive
 thinking (patch 41) can be switched on from Odysseus's settings instead of an environment variable. · 54. the same for in-place harness notes (patch 42) · 55. the alternative agent loops send the same chat-UI events as
-Odysseus's loop for tool results (web source chips, document editor, plan panel, UI changes, image cards).
+Odysseus's loop for tool results (web source chips, document editor, plan panel, UI changes, image cards) · 56. they keep
+the context Odysseus's chat route prepares (preset prompt, pinned standing instructions, workspace AGENTS.md, image-edit
+hint, research directive) · 57. they honour plan mode (read-only tools, no MCP tools, plan directive), an approved plan
+and the document open in the editor.
 
 ## Change log (work done in the dev sandbox)
 
@@ -207,13 +210,22 @@ has been done).
 - **Mistral 5 Flash feasibility** (research only): not a replacement on the current RAM; a measured trial would need
   512 GB. (`mistral5-flash-feasibility`)
 
-### 2026-12-26: speed check, thin loop ready for the UI
+### 2026-12-26: speed check, getting the thin loop ready to be the default, phone layout
 - **GLM-5.3-Flash decodes at ~18–19 tok/s on the eval server**, measured from the eval proxy's request log (no extra
   GPU run), matching titan's real setup. An earlier "~10 tok/s" was wrong (it counted prompt processing as
   generation) and is corrected where it was used. (`glm53-decode-speed`)
 - **The thin loop now drives the same chat UI as Odysseus's loop** (patch 55): an audit found that the race scored
   answers and tool calls but not the UI, and the thin loop sent no events for the document editor, plan panel, web
   source chips, UI changes or image cards. 7 new tests fail before and pass after. (`thin-loop-ui-events`)
+- **…and keeps the user's context** (patch 56): it had dropped every system message Odysseus's chat route prepares,
+  including the user's preset prompt, pinned standing instructions, a project's AGENTS.md and the image-edit hint.
+  The eval set couldn't see this (its chats start empty). (`thin-loop-instructions`)
+- **…and honours plan mode** (patch 57): in plan mode it could still use mutating tools; now it gets the same
+  read-only tool set, no MCP tools and the plan directive, plus the approved-plan note and the open document.
+  (`thin-loop-plan-mode-document`)
+- **Phone layout** (`bar.js`): titan's extra buttons pushed the Agent/Chat switch and Send off a phone screen, and
+  approval cards covered the message box. The bar now wraps on narrow screens, the cards sit above the box, and the
+  speed bar moves out of the way. Before/after screenshots. (`phone-layout`)
 
 ## Known problems
 - **The preview can't tell chats apart.** The browser's preview socket reports the tab shown last, not which

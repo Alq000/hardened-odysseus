@@ -6,7 +6,6 @@ tool is a FunctionTool whose call goes through turn.run_tool (Odysseus's gate + 
 import asyncio
 import json
 import os
-import time
 
 os.environ.setdefault("OPENAI_AGENTS_DISABLE_TRACING", "1")
 from agents import (Agent, FunctionTool, ModelSettings, OpenAIChatCompletionsModel, Runner,  # noqa: E402
@@ -14,7 +13,7 @@ from agents import (Agent, FunctionTool, ModelSettings, OpenAIChatCompletionsMod
 from agents.exceptions import MaxTurnsExceeded  # noqa: E402
 from openai import AsyncOpenAI  # noqa: E402
 
-from src.titan_harness.turn import SYSTEM_PROMPT, sse  # noqa: E402
+from src.titan_harness.turn import sse  # noqa: E402
 
 set_tracing_disabled(True)
 
@@ -87,7 +86,7 @@ async def _run(turn, emit):
     client = AsyncOpenAI(base_url=turn.base_url(), api_key=os.environ.get("TITAN_LOCAL_API_KEY", "local"),
                          default_headers=turn.headers or None, timeout=1200, max_retries=0)
     extra = {"reasoning_effort": turn.reasoning_effort} if turn.reasoning_effort else None
-    agent = Agent(name="assistant", instructions=SYSTEM_PROMPT + "\nToday's date: " + time.strftime("%Y-%m-%d") + ".",
+    agent = Agent(name="assistant", instructions=turn.system_prompt(),
                   model=OpenAIChatCompletionsModel(model=turn.model, openai_client=client),
                   model_settings=ModelSettings(max_tokens=turn.max_tokens, temperature=turn.temperature,
                                                extra_body=extra),

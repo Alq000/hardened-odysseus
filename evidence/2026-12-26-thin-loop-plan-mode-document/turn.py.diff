@@ -1,0 +1,103 @@
+--- /tmp/h56/turn.py	2026-12-26 06:06:45.409677341 +0000
++++ /tmp/h57/turn.py	2026-12-26 06:11:07.036293561 +0000
+@@ -58,6 +58,13 @@
+         self.client_runtime_context = kw.get("client_runtime_context")
+         self.reasoning_effort = kw.get("reasoning_effort")
+         self.active_document = kw.get("active_document")
++        # titan patch 57: plan mode and an approved plan, like Odysseus's loop (src/agent_loop.py): plan mode = read-only
++        # built-in tools only, no MCP tools at all, and the plan-mode directive; an approved plan is pinned every turn.
++        self.plan_mode = bool(kw.get("plan_mode"))
++        self.approved_plan = str(kw.get("approved_plan") or "")
++        if self.plan_mode:
++            from src.tool_security import plan_mode_disabled_tools
++            self.disabled |= set(plan_mode_disabled_tools())
+         msgs = list(kw.get("messages") or [])
+         self.security = ToolRunSecurityContext(
+             external_untrusted_context_seen=bool(kw.get("external_untrusted_context_seen"))
+@@ -69,6 +76,7 @@
+         self.security.observe_messages(msgs)
+         self.history = self._history(msgs)
+         self.route_context = self._route_context(msgs)
++        self._add_active_document()
+         self.t0 = time.monotonic()
+         self.tool_events = []
+ 
+@@ -97,9 +105,51 @@
+         return "\n\n".join(out)
+ 
+     def system_prompt(self):
+-        """The alternative loops' system prompt: titan's short prompt, today's date, then Odysseus's route context."""
+-        s = SYSTEM_PROMPT + "\nToday's date: " + time.strftime("%Y-%m-%d") + "."
+-        return s + ("\n\n" + self.route_context if self.route_context else "")
++        """The alternative loops' system prompt: [plan-mode directive], titan's short prompt, today's date, Odysseus's route
++        context, [the approved plan]."""
++        parts = []
++        if getattr(self, "plan_mode", False):
++            from src.agent_loop import PLAN_MODE_DIRECTIVE
++            parts.append(PLAN_MODE_DIRECTIVE)
++        parts.append(SYSTEM_PROMPT + "\nToday's date: " + time.strftime("%Y-%m-%d") + ".")
++        if self.route_context:
++            parts.append(self.route_context)
++        if getattr(self, "approved_plan", ""):
++            from src.agent_loop import build_active_plan_note
++            note = build_active_plan_note(self.approved_plan)
++            if note:
++                parts.append(note)
++        return "\n\n".join(parts)
++
++    def _add_active_document(self):
++        """The document open in the editor, as Odysseus's loop gives it to the model (plain documents: full text with
++        line numbers, inside the untrusted-data wrapper, next to the user's request). Email drafts and PDF forms have
++        their own longer instructions in Odysseus's loop and are not ported (titan patch 57)."""
++        doc = self.active_document
++        raw = getattr(doc, "current_content", None) if doc is not None else None
++        if raw is None or getattr(doc, "language", None) == "email":
++            return
++        try:
++            from src.pdf_form_doc import find_source_upload_id
++            if find_source_upload_id(raw or ""):
++                return
++        except Exception:  # noqa: BLE001
++            pass
++        from src.prompt_security import untrusted_context_message
++        numbered = "\n".join(f"{i}\t{ln}" for i, ln in enumerate((raw or "").split("\n"), 1))
++        ctx = (f'ACTIVE DOCUMENT (open in the editor — the user is looking at it right now)\n'
++               f'Title: "{getattr(doc, "title", "")}" | Language: {getattr(doc, "language", None) or "text"}\n'
++               f'Below is the full text. Each line is prefixed with its line number and a TAB, purely so you can locate '
++               f'references like "[Doc edit: L25]" — the number and tab are NOT part of the document.\n'
++               f'```\n{numbered}\n```\n'
++               f'You ALREADY HAVE this document. It lives in the editor, NOT on disk: do not fetch it with a tool. Every '
++               f'request is about THIS document unless the user clearly says otherwise.\n'
++               f'To edit: use edit_document with <<<FIND>>>...<<<REPLACE>>>...<<<END>>> (FIND must match the document '
++               f'exactly, without the line numbers). To rewrite entirely: update_document.')
++        msg = untrusted_context_message("active editor document", ctx)
++        msg = {"role": msg.get("role", "user"), "content": _text(msg.get("content"))}
++        last_user = max((i for i, m in enumerate(self.history) if m.get("role") == "user"), default=len(self.history))
++        self.history.insert(last_user, msg)
+ 
+     @staticmethod
+     def _history(msgs):
+@@ -140,7 +190,8 @@
+         out, seen = [], set()
+         for s in all_schemas:
+             name = (s.get("function") or {}).get("name")
+-            if not name or name in seen or name in self.disabled or name.split("__")[-1] in self.disabled:
++            if not name or name in seen or name in self.disabled or name.split("__")[-1] in self.disabled \
++                    or (getattr(self, "plan_mode", False) and name.startswith("mcp__")):
+                 continue
+             if fixed and not _titan_tool_fixed(name, fixed):
+                 continue
+@@ -164,6 +215,13 @@
+         from src.tool_approvals import tool_approval_store
+         block = self._block(name, arguments)
+         ids = {"call_id": call_id, "tool_call_id": call_id} if call_id else {}
++        if getattr(self, "plan_mode", False) and (block.tool_type.startswith("mcp__") or block.tool_type in self.disabled):
++            ev = {"tool": block.tool_type, "command": block.content, "exit_code": 1,
++                  "output": "Plan mode: only read-only tools are available until the user approves the plan."}
++            self.tool_events.append(ev)
++            yield sse({"type": "tool_output", **ev, **ids})
++            yield {"text": ev["output"], "ok": False, "ask_user": None}
++            return
+         decision = self.security.decision_for(block.tool_type, block.content)
+         if not decision.allowed and "not available to API-token callers" not in (decision.reason or ""):
+             pending = tool_approval_store.create(

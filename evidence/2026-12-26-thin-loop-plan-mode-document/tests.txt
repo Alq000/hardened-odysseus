@@ -1,0 +1,9 @@
+$ pytest tests/test_titan_harness_plan_doc.py   # BEFORE patch 57
+FAILED tests/test_titan_harness_plan_doc.py::test_plan_mode_is_read_only_with_the_directive_first
+FAILED tests/test_titan_harness_plan_doc.py::test_plan_mode_refuses_mcp_and_disabled_tools_without_running_them
+FAILED tests/test_titan_harness_plan_doc.py::test_approved_plan_is_pinned - a...
+FAILED tests/test_titan_harness_plan_doc.py::test_open_document_goes_next_to_the_request_with_line_numbers
+4 failed, 2 passed, 1 warning in 1.65s
+
+$ pytest tests/test_titan_*.py   # AFTER: clean tree + full patch set
+103 passed, 1 warning in 10.30s

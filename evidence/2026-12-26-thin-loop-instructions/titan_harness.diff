@@ -1,0 +1,138 @@
+diff -ru -x __pycache__ c56o/src/titan_harness/oai_agents.py c56/src/titan_harness/oai_agents.py
+--- c56o/src/titan_harness/oai_agents.py	2026-12-26 06:09:22.997117943 +0000
++++ c56/src/titan_harness/oai_agents.py	2026-12-26 06:09:05.160091174 +0000
+@@ -6,7 +6,6 @@
+ import asyncio
+ import json
+ import os
+-import time
+ 
+ os.environ.setdefault("OPENAI_AGENTS_DISABLE_TRACING", "1")
+ from agents import (Agent, FunctionTool, ModelSettings, OpenAIChatCompletionsModel, Runner,  # noqa: E402
+@@ -14,7 +13,7 @@
+ from agents.exceptions import MaxTurnsExceeded  # noqa: E402
+ from openai import AsyncOpenAI  # noqa: E402
+ 
+-from src.titan_harness.turn import SYSTEM_PROMPT, sse  # noqa: E402
++from src.titan_harness.turn import sse  # noqa: E402
+ 
+ set_tracing_disabled(True)
+ 
+@@ -87,7 +86,7 @@
+     client = AsyncOpenAI(base_url=turn.base_url(), api_key=os.environ.get("TITAN_LOCAL_API_KEY", "local"),
+                          default_headers=turn.headers or None, timeout=1200, max_retries=0)
+     extra = {"reasoning_effort": turn.reasoning_effort} if turn.reasoning_effort else None
+-    agent = Agent(name="assistant", instructions=SYSTEM_PROMPT + "\nToday's date: " + time.strftime("%Y-%m-%d") + ".",
++    agent = Agent(name="assistant", instructions=turn.system_prompt(),
+                   model=OpenAIChatCompletionsModel(model=turn.model, openai_client=client),
+                   model_settings=ModelSettings(max_tokens=turn.max_tokens, temperature=turn.temperature,
+                                                extra_body=extra),
+diff -ru -x __pycache__ c56o/src/titan_harness/pyd_ai.py c56/src/titan_harness/pyd_ai.py
+--- c56o/src/titan_harness/pyd_ai.py	2026-12-26 06:09:22.997281158 +0000
++++ c56/src/titan_harness/pyd_ai.py	2026-12-26 06:09:05.160197808 +0000
+@@ -5,7 +5,6 @@
+ configured, so nothing leaves the machine."""
+ import asyncio
+ import os
+-import time
+ 
+ from openai import AsyncOpenAI
+ from pydantic_ai import Agent, Tool
+@@ -15,7 +14,7 @@
+ from pydantic_ai.providers.openai import OpenAIProvider
+ from pydantic_ai.usage import UsageLimits
+ 
+-from src.titan_harness.turn import SYSTEM_PROMPT, sse
++from src.titan_harness.turn import sse
+ 
+ 
+ class _AwaitUser(Exception):
+@@ -104,7 +103,7 @@
+     if turn.reasoning_effort:
+         settings["extra_body"] = {"reasoning_effort": turn.reasoning_effort}
+     agent = Agent(OpenAIChatModel(turn.model, provider=provider),
+-                  system_prompt=SYSTEM_PROMPT + "\nToday's date: " + time.strftime("%Y-%m-%d") + ".",
++                  system_prompt=turn.system_prompt(),
+                   tools=_tools(turn, emit, state), model_settings=settings)
+     usage = None
+     try:
+diff -ru -x __pycache__ c56o/src/titan_harness/thin.py c56/src/titan_harness/thin.py
+--- c56o/src/titan_harness/thin.py	2026-12-26 06:09:22.996958898 +0000
++++ c56/src/titan_harness/thin.py	2026-12-26 06:09:05.159978641 +0000
+@@ -3,15 +3,12 @@
+ Plain OpenAI-compatible chat completions with native tool calls, streamed; no intent routing, no rewriting of the
+ model's calls, no finalizers. Tools, approvals and sandbox come from turn.py (exactly Odysseus's)."""
+ import json
+-import time
+ 
+ import httpx
+ 
+-from src.titan_harness.turn import SYSTEM_PROMPT, sse
++from src.titan_harness.turn import sse
+ 
+ 
+-def _system():
+-    return SYSTEM_PROMPT + "\nToday's date: " + time.strftime("%Y-%m-%d") + "."
+ 
+ 
+ async def _complete(turn, messages, tools, emit):
+@@ -86,7 +83,7 @@
+ 
+ async def _loop(turn, emit):
+     tools = turn.schemas()
+-    messages = [{"role": "system", "content": _system()}] + turn.history
++    messages = [{"role": "system", "content": turn.system_prompt()}] + turn.history
+     async for item in turn.run_approved():
+         if isinstance(item, dict):
+             messages.append({"role": "user", "content": item["text"]})
+diff -ru -x __pycache__ c56o/src/titan_harness/turn.py c56/src/titan_harness/turn.py
+--- c56o/src/titan_harness/turn.py	2026-12-26 06:09:22.996718531 +0000
++++ c56/src/titan_harness/turn.py	2026-12-26 06:09:05.159704393 +0000
+@@ -68,6 +68,7 @@
+         )
+         self.security.observe_messages(msgs)
+         self.history = self._history(msgs)
++        self.route_context = self._route_context(msgs)
+         self.t0 = time.monotonic()
+         self.tool_events = []
+ 
+@@ -81,6 +82,26 @@
+ 
+     # -- conversation ----------------------------------------------------------------------------------------
+     @staticmethod
++    def _route_context(msgs):
++        """The system messages Odysseus's chat route prepared for this turn, in order: the user's preset prompt, the
++        untrusted-content policy, pinned standing instructions (titan patch 13), workspace instructions (AGENTS.md)
++        and client directives, the image-edit hint, the deep-research directive, ... Odysseus's own agent rules are
++        added later inside its loop, so they are not among them. _history() keeps only user/assistant turns, so
++        without this the alternative loops silently dropped all of the above."""
++        out = []
++        for m in msgs:
++            if isinstance(m, dict) and m.get("role") == "system":
++                t = _text(m.get("content")).strip()
++                if t:
++                    out.append(t)
++        return "\n\n".join(out)
++
++    def system_prompt(self):
++        """The alternative loops' system prompt: titan's short prompt, today's date, then Odysseus's route context."""
++        s = SYSTEM_PROMPT + "\nToday's date: " + time.strftime("%Y-%m-%d") + "."
++        return s + ("\n\n" + self.route_context if self.route_context else "")
++
++    @staticmethod
+     def _history(msgs):
+         """User/assistant turns as plain chat messages (Odysseus's own system/context messages are its loop's
+         business; untrusted context it passes as user-role messages stays, guarded as it is)."""
+--- c56o/tests/test_titan_harness.py	2026-12-26 06:09:22.997446883 +0000
++++ c56/tests/test_titan_harness.py	2026-12-26 06:09:05.160318371 +0000
+@@ -81,7 +81,9 @@
+     assert "".join(e["delta"] for e in evs if "delta" in e and not e.get("thinking")).strip() == "It is 42."
+     assert any(e.get("thinking") for e in evs) and raw[-1] == "data: [DONE]\n\n"
+     sent = FakeLLM.seen[0]
+-    assert sent["messages"][0]["role"] == "system" and "odysseus prompt" not in json.dumps(sent["messages"])
++    sys0 = sent["messages"][0]   # titan's prompt first; the route's system messages follow it (patch 56); one system message
++    assert sys0["role"] == "system" and sys0["content"].startswith(T.SYSTEM_PROMPT) and sys0["content"].endswith("odysseus prompt")
++    assert [m["role"] for m in sent["messages"]].count("system") == 1
+     assert sent["tools"][0]["function"]["name"] == "web_search" and sent["stream"] is True
+ 
+ 
