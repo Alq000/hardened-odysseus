@@ -57,7 +57,7 @@
                                                  "tool_events": [{k: v for k, v in e.items() if k != "screenshot"}   # saved with the reply
                                                                  for e in self.tool_events], **extra}})
 --- src/titan_harness/thin.py	2026-12-26 06:52:16.452499749 +0000
-+++ src/titan_harness/thin.py	2026-12-26 07:15:15.486836120 +0000
++++ src/titan_harness/thin.py	2026-12-26 07:20:17.414040349 +0000
 @@ -38,6 +38,8 @@
                  for c in d.get("choices") or []:
                      dl = c.get("delta") or {}
@@ -87,7 +87,7 @@
              return
          messages.append({"role": "assistant", "content": text or None, "tool_calls": [
              {"id": c["id"] or f"call_{rnd}_{i}", "type": "function", "function": {"name": c["name"], "arguments": c["args"] or "{}"}}
-@@ -122,10 +125,14 @@
+@@ -122,10 +125,15 @@
                      yield sse({"delta": ("\n\n" if text.strip() else "") + q})
                      yield sse({"type": "final_response", "content": q})
                  yield sse({"type": "ask_user", "data": outcome["ask_user"]})
@@ -101,6 +101,7 @@
 -    await _complete(turn, messages, None, emit)
 -    yield turn.metrics(backend="thin", rounds=turn.max_rounds, tool_calls=calls_n, exhausted=True)
 +    _, _, usage = await _complete(turn, messages, None, emit)
++    yield sse({"type": "rounds_exhausted", "rounds": turn.max_rounds})   # the UI offers "Continue" (as Odysseus's loop)
 +    yield turn.metrics(backend="thin", rounds=turn.max_rounds, tool_calls=calls_n, exhausted=True,
 +                       input_tokens=tokens_in + (usage.get("prompt_tokens") or 0),
 +                       output_tokens=tokens_out + (usage.get("completion_tokens") or 0),

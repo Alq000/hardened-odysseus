@@ -132,6 +132,7 @@ async def _loop(turn, emit):
     messages.append({"role": "user", "content": "You have used all tool rounds for this turn. Answer now from what "
                                                 "you have; say plainly what is still missing."})
     _, _, usage = await _complete(turn, messages, None, emit)
+    yield sse({"type": "rounds_exhausted", "rounds": turn.max_rounds})   # the UI offers "Continue" (as Odysseus's loop)
     yield turn.metrics(backend="thin", rounds=turn.max_rounds, tool_calls=calls_n, exhausted=True,
                        input_tokens=tokens_in + (usage.get("prompt_tokens") or 0),
                        output_tokens=tokens_out + (usage.get("completion_tokens") or 0),

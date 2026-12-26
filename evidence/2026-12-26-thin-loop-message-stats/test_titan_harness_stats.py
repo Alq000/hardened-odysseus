@@ -1,5 +1,6 @@
 """titan patch 62: the thin loop's metrics carry the message-stats fields Odysseus's loop sends (footer tok/s, popup
-speed, time to first token, context %, rounds, real token counts), so switching loops doesn't empty the stats."""
+speed, time to first token, context %, rounds, real token counts), so switching loops doesn't empty the stats; and
+at the round limit it sends rounds_exhausted, so the UI offers "Continue" as with Odysseus's loop."""
 import pytest
 
 from tests.test_titan_harness import FakeLLM, llm, collect, make_turn   # noqa: F401  (fixtures)
@@ -53,3 +54,12 @@ def test_unknown_context_window_leaves_context_out(llm, monkeypatch):
     FakeLLM.script = [{"content": "ok"}]
     d = metrics(collect(make_turn(llm, monkeypatch, []), thin)[0])
     assert "context_percent" not in d and d["tokens_per_second"] > 0
+
+
+def test_round_limit_offers_continue(llm, monkeypatch, ctx):
+    FakeLLM.script = [{"calls": [("web_search", {"query": str(i)})]} for i in range(3)] + [{"content": "Best effort."}]
+    evs, _ = collect(make_turn(llm, monkeypatch, []), thin)            # make_turn: max_rounds=3
+    ex = [e for e in evs if e.get("type") == "rounds_exhausted"]
+    assert ex and ex[0]["rounds"] == 3
+    d = metrics(evs)
+    assert d["exhausted"] is True and d["input_tokens"] == 40 and d["output_tokens"] == 20   # 4 calls x (10 + 5)

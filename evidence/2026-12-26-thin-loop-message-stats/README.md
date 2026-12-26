@@ -1,4 +1,4 @@
-# Message stats (footer tok/s, popup speed / TTFT / context %) on the thin loop (patch 62, staged)
+# Message stats (footer tok/s, popup speed / TTFT / context %) and the Continue button on the thin loop (patch 62, staged)
 
 ## Why
 Found while preparing the thin loop as the default (BACKLOG 2.7). Odysseus's message footer and "Message stats"
@@ -17,6 +17,10 @@ loop's metrics lacked most of them (`metrics_fields_race.txt`):
 
 Switching the default loop would have quietly emptied the stats you see under every answer.
 
+Also: at the round limit Odysseus's loop sends `rounds_exhausted`, and the UI shows "Reached the N-step limit — not
+finished. Continue ▸" (chat.js ~4522). The thin loop gave a final answer but never sent it, so there was no Continue
+button. It now sends it (the limit is your `agent_max_rounds` setting; the route passes it to every loop).
+
 > The screenshots in `shots/` were re-taken with the `bar.js` published in this repository (same flows, second run); the state logs (`*.txt`) are from the first run.
 
 ## What changed (`patch62.diff`)
@@ -29,8 +33,8 @@ Switching the default loop would have quietly emptied the stats you see under ev
   passes token counts when the turn ends with a question to the user or after the last round (before: none).
 
 ## Tests (`tests.txt`, `test_titan_harness_stats.py`)
-4 new tests (plain answer, tool round, question to the user, unknown context window): all 4 fail before, pass after;
-full patch set on a clean tree: 114 titan + 28 upstream ownership tests pass; idempotent.
+5 new tests (plain answer, tool round, question to the user, unknown context window, round limit): all 5 fail
+before, pass after; full patch set on a clean tree: 115 titan + 28 upstream ownership tests pass; idempotent.
 
 ## Not verified yet
 - No screenshot: the popup needs the patch live in dev (after tonight's GPU queue; then a thin-loop chat, click the
