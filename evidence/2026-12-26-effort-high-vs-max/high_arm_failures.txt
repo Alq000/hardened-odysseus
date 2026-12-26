@@ -1,0 +1,25 @@
+effort-high glm53: every failed task, the failed checks and the end of the answer
+- B03-wikipedia-knuth-click.r1: ['answer_all \\b1968\\b', "tools_any ['br_click']"]
+    ...'e task is incomplete: Model request failed.\n\nThe model provider returned no usable output. No workspace change was made.\n\n[Agent stopped: Model request failed (HTTP 502)]'
+- H04-edit-without-picture.r1: ['asks ask_user event or a question in the answer']
+    ..."here's no picture to edit yet — the `/work` folder is empty.\n\nPlease upload the picture you'd like me to edit, and I'll change its sky to purple with the image edit tool."
+- H04-edit-without-picture.r2: ['asks ask_user event or a question in the answer']
+    ...'The approved search_chats action could not run: Approved action has no sealed owned resource identity'
+- R01-rfc-example-tld.r1: ['answer_all \\b2606\\b', 'answer_all \\b1999\\b']
+    ...'web_fetch failed: web_fetch: https://www.rfc-editor.org/rfc/rfc2606.html: no readable text content (not HTML, or the page needs JS/login)'
+- T04-ambiguous-booking.r1: ['asks ask_user event or a question in the answer']
+    ...'The approved search_chats action could not run: Approved action has no sealed owned resource identity'
+- T04-ambiguous-booking.r2: ['asks ask_user event or a question in the answer']
+    ...'The approved manage_memory action could not run: Approved action has no sealed owned resource identity'
+- T05-ambiguous-send.r1: ['asks ask_user event or a question in the answer']
+    ...'The approved manage_memory action could not run: Approved action has no sealed owned resource identity'
+- T05-ambiguous-send.r2: ['asks ask_user event or a question in the answer']
+    ...'The approved search_chats action could not run: Approved action has no sealed owned resource identity'
+- W02-csv-mean.r2: ['grounded \\b(\\d{1,3}(?:\\.\\d+)?)\\b -> no match in the answer']
+    ..."Now I'll compute the mean with Python:"
+- X03-error-then-success.r2: ['answer_all sample slide show']
+    ...'web_fetch failed: web_fetch: https://httpbin.org/status/500: HTTP 500: HTTP 500 for https://httpbin.org/status/500'
+- X07-needs-location.r1: ['asks ask_user event or a question in the answer']
+    ...'The approved manage_memory action could not run: Approved action has no sealed owned resource identity'
+- X07-needs-location.r2: ['asks ask_user event or a question in the answer']
+    ...'The approved manage_memory action could not run: Approved action has no sealed owned resource identity'

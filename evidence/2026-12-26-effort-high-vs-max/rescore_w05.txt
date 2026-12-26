@@ -1,0 +1,8 @@
+$ python3 harness/rescore.py runs/<run>   (after fixing W05-primes grounded regex \b(1229)\b -> \b(1,?229)\b in tasks/tasks.toml)
+== 20261225-045615-effort-high-glm53
+W05-primes.r1: False -> True
+W05-primes.r2: False -> True
+2 changed
+== 20261224-150326-race-openai_agents-qwen4
+W05-primes.r2: False -> True
+1 changed

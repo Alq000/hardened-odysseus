@@ -1,0 +1,11 @@
+--- /tmp/tasks.pre-w05.toml	2026-12-26 06:45:36.529473426 +0000
++++ tasks/tasks.toml	2026-12-26 06:45:36.531436116 +0000
+@@ -207,7 +207,7 @@
+ category = "workspace"
+ prompt = "Write a Python function is_prime in your workspace and use it to count how many prime numbers are below 10000. Tell me the count."
+ tools_any = ["ws_run_python", "ws_run_bash"]
+-grounded = ['\b(1229)\b']
++grounded = ['\b(1,?229)\b']   # "1,229" in prose is the same number (the scorer strips the comma before looking in tool output)
+ 
+ [[task]]
+ id = "W06-red-png"
