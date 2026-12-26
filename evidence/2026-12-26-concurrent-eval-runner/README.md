@@ -1,0 +1,41 @@
+# Concurrent eval runner (same tasks, same repeats, same scoring; several chats at once)
+
+> The screenshots in `shots/` were re-taken with the `bar.js` published in this repository (same flows, second run); the state logs (`*.txt`) are from the first run.
+
+## What changed
+- `evals/harness/prun.py` (new). It runs the same tasks.toml tasks and repeats as run.py, with the same requests,
+  approvals, timeout, scoring and result.json fields, but N chats at the same time. run.py itself is unchanged
+  (the running overnight queue imports it).
+  - Tokens come from each response's own `usage`, which is exact even when calls overlap.
+  - `cache_hit_rate` is null for tasks whose calls overlapped, unless the server sends `cached_tokens`
+    (vLLM `--enable-prompt-tokens-details`). It is never a mixed-up number.
+  - Gate cards are approved per chat. The cache canary runs every N finished tasks, only once all chats are idle.
+    A "repaired" verdict sets aside and requeues every task finished since the last healthy check.
+  - Resumable (`--resume <run>`). run.json records `concurrency`.
+- `evals/harness/proxy.py`: optional `/s/<slot>/v1` prefix with a per-slot tag, and each record keeps the response's
+  `usage`. Old behaviour unchanged. The running proxy only picks this up after a restart between runs.
+
+## What stays comparable / what doesn't
+- Same: success, checks, tool calls and errors, prompt/generated tokens.
+- Not comparable with serial runs: `wall_s` (chats share the GPUs). Experiments about time (patch 69 parallel reads,
+  effort time) stay on run.py.
+- Open risk: Odysseus's 30-60 s side-call timeouts under load. Must be checked before use.
+
+## Tested
+- Offline, with run.py's I/O stubbed (`tests.txt`, 4/4):
+  - concurrency 3 reached, all 12 keys done, result.json has all of run.py's fields;
+  - tokens taken from usage, not the mixed counters;
+  - canary only while drained, and a repair requeues and still uses all chats;
+  - a fatal error stops with a resume command, and the resume finishes;
+  - cache rules.
+- The proxy against a fake upstream on spare ports: slot tags, global tag, bad slot/tag rejected, prefix stripped,
+  usage recorded.
+
+Two bugs the tests caught and I fixed: idle workers quit when the queue looked empty, so a cache-repair redo ran on
+one chat; and a wrong expectation about how many tasks get redone.
+
+## Not yet verified (needs the GPUs + an idle dev Odysseus)
+1. Restart the proxy with this version.
+2. Validation: the same subset with run.py and with prun.py at concurrency 3. Compare success, tool errors,
+   timeouts and http errors. Switch over only if they match.
+3. Measure the real tasks/hour gain.

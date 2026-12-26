@@ -1,0 +1,17 @@
+tests/test_prun.py::test_concurrent_all_tasks_same_fields PASSED         [ 25%]
+tests/test_prun.py::test_canary_runs_drained_and_repair_requeues FAILED  [ 50%]
+tests/test_prun.py::test_fatal_stops_and_resume_finishes PASSED          [ 75%]
+tests/test_prun.py::test_summarize_cache_rules PASSED                    [100%]
+=================================== FAILURES ===================================
+  PASS [s1] T1.r1                                 0.3s  calls  1  tok     100/    7  cache None  tools 0 err 0
+  PASS [s2] T2.r1                                 0.3s  calls  1  tok     100/    7  cache None  tools 0 err 0  PASS [s0] T0.r1                                 0.3s  calls  1  tok     100/    7  cache None  tools 0 err 0
+  PASS [s1] T3.r1                                 0.3s  calls  1  tok     100/    7  cache None  tools 0 err 0
+  PASS [s2] T4.r1                                 0.3s  calls  1  tok     100/    7  cache None  tools 0 err 0
+  PASS [s2] T5.r1                                 0.3s  calls  1  tok     100/    7  cache None  tools 0 err 0
+  PASS [s2] T1.r1                                 0.3s  calls  1  tok     100/    7  cache None  tools 0 err 0
+  PASS [s2] T2.r1                                 0.3s  calls  1  tok     100/    7  cache None  tools 0 err 0
+  PASS [s2] T0.r1                                 0.3s  calls  1  tok     100/    7  cache None  tools 0 err 0
+  PASS [s2] T3.r1                                 0.3s  calls  1  tok     100/    7  cache None  tools 0 err 0
+  PASS [s2] T4.r1                                 0.3s  calls  1  tok     100/    7  cache None  tools 0 err 0
+FAILED tests/test_prun.py::test_canary_runs_drained_and_repair_requeues - ass...
+========================= 1 failed, 3 passed in 28.91s =========================
