@@ -1480,8 +1480,15 @@ def handle(msg):
     elif method == "tools/list":
         result = {"tools": TOOLS}
     elif method == "tools/call":
+        args = dict(params.get("arguments") or {})
+        schema = next((t.get("inputSchema") or {} for t in TOOLS if t.get("name") == params.get("name")), {})
+        missing = [k for k in schema.get("required") or () if k not in args]
         try:
-            res = call(params.get("name"), dict(params.get("arguments") or {}))
+            if missing:   # 12-27: ws_write_file without "path" used to answer only "error: 'path'" (twice, then gave up)
+                res = (f"error: {params.get('name')} needs the argument(s) {', '.join(missing)}; call it again with all "
+                       f"of them", True)
+            else:
+                res = call(params.get("name"), args)
         except Exception as e:
             res = (f"error: {e}", True)
         text, failed = res[0], res[1]

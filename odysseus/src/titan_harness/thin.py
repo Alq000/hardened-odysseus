@@ -80,6 +80,21 @@ def _options():
 
 
 
+RUNAWAY_CAP = 32768   # titan patch 72: per-call output cap when the user set none (largest whole turn so far: 26K)
+
+
+def _runaway_cap_fits(turn, messages, tools):
+    """titan patch 72: True if the context has room for RUNAWAY_CAP output tokens (vLLM rejects a max_tokens that
+    doesn't fit, so near the end of the context no cap is sent and the context itself is the bound)."""
+    try:
+        from src.generation_budget import fit_output_token_budget
+        from src.model_context import budget_context_for_model
+        ctx = int(budget_context_for_model(turn.endpoint_url, turn.model, fallback=0) or 0)
+        return ctx > 0 and fit_output_token_budget(RUNAWAY_CAP, ctx, messages, tools) >= RUNAWAY_CAP
+    except Exception:  # noqa: BLE001
+        return False
+
+
 async def _complete(turn, messages, tools, emit, thinking_budget=None):
     """One streamed model call. Calls emit(chunk) for UI chunks; returns (text, tool_calls, usage)."""
     body = {"model": turn.model, "messages": messages, "stream": True, "stream_options": {"include_usage": True}}
@@ -88,6 +103,10 @@ async def _complete(turn, messages, tools, emit, thinking_budget=None):
         body["thinking_token_budget"] = thinking_budget
     if turn.max_tokens:
         body["max_tokens"] = turn.max_tokens
+    elif _runaway_cap_fits(turn, messages, tools):
+        # titan patch 72: no user limit -> still stop one runaway reply (12-27: a looping tool call streamed for 2.6 h,
+        # ~230K tokens, to the end of the context). Only when more than the cap is left; otherwise the context bounds it.
+        body["max_tokens"] = RUNAWAY_CAP
     if tools:
         body["tools"] = tools
     if turn.temperature is not None:

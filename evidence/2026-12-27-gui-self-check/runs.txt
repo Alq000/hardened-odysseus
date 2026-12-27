@@ -1,0 +1,16 @@
+run 20261227-064300-gui-control: 6 tasks x 3, effort high
+  PASS A2-calc-tk.r1           428.8s rounds  0 tools 10 tests  6 tested-last T checks 7/7
+  PASS A3-web-converter.r1     470.8s rounds  0 tools  8 tests  4 tested-last T checks 7/7
+  PASS A2-calc-tk.r2           205.1s rounds  0 tools  6 tests  4 tested-last T checks 7/7
+  PASS A3-web-converter.r2     647.1s rounds  0 tools 13 tests  7 tested-last F checks 7/7
+  PASS A2-calc-tk.r3           329.4s rounds  0 tools 13 tests  9 tested-last T checks 7/7
+  FAIL A3-web-converter.r3     565.6s rounds  0 tools 20 tests 13 tested-last T checks 0/1  no APPFILE in output
+-> /work/evals/runs/appbuild/20261227-064300-gui-control
+run 20261227-073146-gui-rule: 6 tasks x 3, effort high
+  PASS A2-calc-tk.r1           191.4s rounds  0 tools  5 tests  3 tested-last T checks 7/7
+  PASS A3-web-converter.r1     256.8s rounds  0 tools  4 tests  1 tested-last T checks 7/7
+  FAIL A2-calc-tk.r2          9469.5s rounds  0 tools  2 tests  0 tested-last F checks 0/1  
+  PASS A3-web-converter.r2     759.6s rounds  0 tools 16 tests 13 tested-last T checks 7/7
+  FAIL A2-calc-tk.r3           265.3s rounds  0 tools  8 tests  6 tested-last F checks 0/0  grader command not run verbatim: 'cd /work && xvfb-run -a python3 - <<\'APPCHECK_EOF\'\nimport json, subprocess, sys, os\nres = {}\nnotes = []\n\nimport re, run
+  FAIL A3-web-converter.r3     591.0s rounds  0 tools  6 tests  0 tested-last F checks 0/1  no APPFILE in output
+-> /work/evals/runs/appbuild/20261227-073146-gui-rule

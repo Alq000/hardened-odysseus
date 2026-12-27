@@ -1,0 +1,8 @@
+{
+ "response_time": 9469.01,
+ "time_to_first_token": 3.58,
+ "input_tokens": 18566,
+ "output_tokens": 69,
+ "context_length": 262144
+}
+streamed text: I'll build and test the calculator. First let me check the workspace notes.Empty workspace. Writing the calculator now.

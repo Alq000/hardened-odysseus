@@ -1,0 +1,4 @@
+setup: button="Create Admin Account" autocomplete="new-password"
+login: button="Sign In" autocomplete="current-password"
+  after clicking the sign-up link: button="Create Account" autocomplete="new-password"
+  and back to sign-in: autocomplete="current-password"

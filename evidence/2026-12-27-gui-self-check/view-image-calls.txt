@@ -1,0 +1,13 @@
+arm task view_image_calls view_image_failures
+gui-control A2-calc-tk.r1 2 0 
+gui-control A2-calc-tk.r2 0 0 
+gui-control A2-calc-tk.r3 2 0 
+gui-control A3-web-converter.r1 0 0 
+gui-control A3-web-converter.r2 1 0 
+gui-control A3-web-converter.r3 1 0 
+gui-rule A2-calc-tk.r1 1 0 
+gui-rule A2-calc-tk.r2 0 0 
+gui-rule A2-calc-tk.r3 2 2 [could not read /work/work/calc_window.png as an image: exit code 1]; [could not read /work/work/calc_window.png as an image: exit code 1]
+gui-rule A3-web-converter.r1 0 0 
+gui-rule A3-web-converter.r2 1 1 [could not read /work/work/converter_initial.png as an image: exit code 1]
+gui-rule A3-web-converter.r3 0 0 

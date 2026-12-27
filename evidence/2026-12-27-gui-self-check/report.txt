@@ -1,0 +1,4 @@
+| run | runs | pass % | checks % | time s | rounds | test runs | tested after last write % | output tok |
+|---|---|---|---|---|---|---|---|---|
+| 20261227-064300-gui-control | 6 | 83.3 | 83.3 | 441.1 | 0 | 7.2 | 83.3 | 4830.8 |
+| 20261227-073146-gui-rule | 6 | 50 | 50.0 | 1922.3 | 0 | 3.8 | 50 | 4112.2 |
