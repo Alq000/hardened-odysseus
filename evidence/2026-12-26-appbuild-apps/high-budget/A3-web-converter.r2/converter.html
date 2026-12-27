@@ -1,0 +1,274 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Length Unit Converter</title>
+<style>
+  :root {
+    --bg1: #0f172a;
+    --bg2: #1e293b;
+    --accent: #38bdf8;
+    --accent2: #818cf8;
+    --card: rgba(255, 255, 255, 0.06);
+    --border: rgba(255, 255, 255, 0.14);
+    --text: #e2e8f0;
+    --muted: #94a3b8;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; }
+  body {
+    font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    background: radial-gradient(1200px 800px at 15% 0%, #1e3a5f 0%, transparent 60%),
+                radial-gradient(1000px 700px at 90% 100%, #312e81 0%, transparent 55%),
+                linear-gradient(160deg, var(--bg1), var(--bg2));
+    color: var(--text);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 24px;
+  }
+  .card {
+    width: 100%;
+    max-width: 440px;
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 20px;
+    padding: 32px 28px;
+    box-shadow: 0 24px 60px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+    backdrop-filter: blur(12px);
+  }
+  h1 {
+    font-size: 1.35rem;
+    font-weight: 700;
+    letter-spacing: 0.02em;
+    margin-bottom: 4px;
+    background: linear-gradient(90deg, var(--accent), var(--accent2));
+    -webkit-background-clip: text;
+    background-clip: text;
+    -webkit-text-fill-color: transparent;
+  }
+  .subtitle {
+    color: var(--muted);
+    font-size: 0.85rem;
+    margin-bottom: 24px;
+  }
+  .row {
+    display: flex;
+    gap: 10px;
+    margin-bottom: 14px;
+  }
+  .field {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  label {
+    font-size: 0.72rem;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    color: var(--muted);
+    font-weight: 600;
+  }
+  input[type="number"], select {
+    width: 100%;
+    padding: 12px 14px;
+    font-size: 1rem;
+    color: var(--text);
+    background: rgba(15, 23, 42, 0.55);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    outline: none;
+    transition: border-color 0.15s, box-shadow 0.15s;
+    appearance: none;
+    -webkit-appearance: none;
+  }
+  select {
+    cursor: pointer;
+    background-image: url("data:image/svg+xml;charset=UTF-8,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1l5 5 5-5' stroke='%2394a3b8' stroke-width='2' fill='none' stroke-linecap='round'/%3E%3C/svg%3E");
+    background-repeat: no-repeat;
+    background-position: right 14px center;
+    padding-right: 34px;
+  }
+  select option { background-color: #1e293b; color: var(--text); }
+  input[type="number"]:focus, select:focus {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.22);
+  }
+  input[type="number"]::-webkit-outer-spin-button,
+  input[type="number"]::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+  input[type="number"] { -moz-appearance: textfield; appearance: textfield; }
+  .swap-row {
+    display: flex;
+    justify-content: center;
+    margin: 2px 0 18px;
+  }
+  #swap {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 9px 18px;
+    font-size: 0.85rem;
+    font-weight: 600;
+    color: var(--text);
+    background: rgba(56, 189, 248, 0.14);
+    border: 1px solid rgba(56, 189, 248, 0.45);
+    border-radius: 999px;
+    cursor: pointer;
+    transition: background 0.15s, transform 0.15s, box-shadow 0.15s;
+  }
+  #swap:hover {
+    background: rgba(56, 189, 248, 0.28);
+    box-shadow: 0 4px 16px rgba(56, 189, 248, 0.25);
+  }
+  #swap:active { transform: scale(0.96); }
+  #swap svg { display: block; }
+  .result-box {
+    background: linear-gradient(135deg, rgba(56, 189, 248, 0.12), rgba(129, 140, 248, 0.12));
+    border: 1px solid rgba(56, 189, 248, 0.35);
+    border-radius: 14px;
+    padding: 18px 20px;
+    text-align: center;
+  }
+  .result-label {
+    font-size: 0.72rem;
+    text-transform: uppercase;
+    letter-spacing: 0.1em;
+    color: var(--muted);
+    font-weight: 600;
+    margin-bottom: 6px;
+  }
+  #result {
+    font-size: 1.9rem;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    background: linear-gradient(90deg, var(--accent), var(--accent2));
+    -webkit-background-clip: text;
+    background-clip: text;
+    -webkit-text-fill-color: transparent;
+    word-break: break-all;
+  }
+  #result .unit {
+    font-size: 1.1rem;
+    font-weight: 600;
+    color: var(--muted);
+    -webkit-text-fill-color: var(--muted);
+    margin-left: 6px;
+  }
+  .error { color: #f87171; font-size: 0.95rem; -webkit-text-fill-color: #f87171; }
+  footer {
+    margin-top: 18px;
+    text-align: center;
+    color: var(--muted);
+    font-size: 0.72rem;
+  }
+</style>
+</head>
+<body>
+  <main class="card">
+    <h1>Length Converter</h1>
+    <p class="subtitle">Convert between meters, kilometers, miles and feet.</p>
+
+    <div class="row">
+      <div class="field">
+        <label for="amount">Amount</label>
+        <input type="number" id="amount" value="1" min="0" step="any" inputmode="decimal" placeholder="Enter a value">
+      </div>
+      <div class="field">
+        <label for="from">From</label>
+        <select id="from">
+          <option value="m" selected>m &mdash; meter</option>
+          <option value="km">km &mdash; kilometer</option>
+          <option value="mi">mi &mdash; mile</option>
+          <option value="ft">ft &mdash; foot</option>
+        </select>
+      </div>
+      <div class="field">
+        <label for="to">To</label>
+        <select id="to">
+          <option value="m">m &mdash; meter</option>
+          <option value="km" selected>km &mdash; kilometer</option>
+          <option value="mi">mi &mdash; mile</option>
+          <option value="ft">ft &mdash; foot</option>
+        </select>
+      </div>
+    </div>
+
+    <div class="swap-row">
+      <button id="swap" type="button" title="Swap units">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M7 4v13"/><path d="M3 8l4-4 4 4"/>
+          <path d="M17 20V7"/><path d="M13 16l4 4 4-4"/>
+        </svg>
+        Swap units
+      </button>
+    </div>
+
+    <div class="result-box">
+      <div class="result-label">Result</div>
+      <div id="result">0.06214 <span class="unit">mi</span></div>
+    </div>
+
+    <footer>1 mi = 1609.344 m &middot; 1 ft = 0.3048 m &middot; 1 km = 1000 m</footer>
+  </main>
+
+<script>
+(function () {
+  "use strict";
+
+  // Factors in meters per unit
+  var FACTORS = { m: 1, km: 1000, mi: 1609.344, ft: 0.3048 };
+
+  var amountEl = document.getElementById("amount");
+  var fromEl = document.getElementById("from");
+  var toEl = document.getElementById("to");
+  var resultEl = document.getElementById("result");
+  var swapEl = document.getElementById("swap");
+
+  // Format to 4 significant digits, trimming unnecessary trailing zeros
+  function format4(value) {
+    if (!isFinite(value)) return "\u221e";
+    var str = Number(value.toPrecision(4)).toString();
+    return str;
+  }
+
+  function convert() {
+    var raw = amountEl.value.trim();
+    var amount = parseFloat(raw);
+
+    if (raw === "" || isNaN(amount)) {
+      resultEl.innerHTML = '<span class="error">Enter a number</span>';
+      return;
+    }
+    if (amount < 0) {
+      resultEl.innerHTML = '<span class="error">Length can\u2019t be negative</span>';
+      return;
+    }
+
+    var meters = amount * FACTORS[fromEl.value];
+    var converted = meters / FACTORS[toEl.value];
+    var unitSpan = document.createElement("span");
+    unitSpan.className = "unit";
+    unitSpan.textContent = toEl.value;
+    resultEl.textContent = format4(converted);
+    resultEl.appendChild(unitSpan);
+  }
+
+  function swap() {
+    var tmp = fromEl.value;
+    fromEl.value = toEl.value;
+    toEl.value = tmp;
+    convert();
+  }
+
+  amountEl.addEventListener("input", convert);
+  fromEl.addEventListener("change", convert);
+  toEl.addEventListener("change", convert);
+  swapEl.addEventListener("click", swap);
+
+  convert();
+})();
+</script>
+</body>
+</html>

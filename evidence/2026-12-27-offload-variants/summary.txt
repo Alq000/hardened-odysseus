@@ -1,0 +1,27 @@
+SUMMARY base-diag decode 19.6 code 16.91 ttft [7.84, 10.052] canary True
+SUMMARY base decode 20.04 code 17.12 ttft [7.876, 10.059] canary True
+replay runs/offload/base.replay.jsonl: rounds 48, later-round ttfb median 4.37s mean 5.53s, sum 243s; hits/prompt 0.878
+SUMMARY base2 decode 21.67 code 17.64 ttft [7.14, 9.447] canary True
+replay runs/offload/base2.replay.jsonl: rounds 48, later-round ttfb median 4.09s mean 5.12s, sum 225s; hits/prompt 0.878
+SUMMARY base3 decode 20.83 code 17.64 ttft [7.632, 9.8] canary True
+replay runs/offload/base3.replay.jsonl: rounds 48, later-round ttfb median 4.29s mean 5.38s, sum 237s; hits/prompt 0.878
+SUMMARY base4 decode 17.16 code 15.32 ttft [7.853, 10.108] canary True
+SUMMARY frac0 decode 13.48 code 10.5 ttft [7.689, 9.829] canary True
+SUMMARY frac100 decode 22.88 code 18.9 ttft [7.63, 9.795] canary True
+SUMMARY frac15 decode 15.34 code 13.83 ttft [7.745, 9.87] canary True
+SUMMARY frac50 decode 22.72 code 19.46 ttft [7.779, 9.846] canary True
+SUMMARY frac50b decode 20.52 code 17.12 ttft [7.786, 9.995] canary True
+SUMMARY frac50pf4 decode 22.06 code 17.4 ttft [7.632, 9.787] canary True
+SUMMARY frac70 decode 23.86 code 19.93 ttft [7.463, 9.693] canary True
+SUMMARY frac70b decode 23.14 code 19.35 ttft [7.649, 9.863] canary True
+SUMMARY frac70c decode 21.38 code 17.66 ttft [7.908, 10.195] canary True
+SUMMARY kdackptb decode 17.72 code 15.13 ttft [4.463, 6.848] canary True
+replay runs/offload/kdackptb.replay.jsonl: rounds 48, later-round ttfb median 4.29s mean 4.36s, sum 192s; hits/prompt 0.878
+SUMMARY kvsmall-stock decode 18.14 code 15.88 ttft [7.701, 9.908] canary True
+SUMMARY kvsmall2 decode 22.34 code 17.3 ttft [7.217, 9.393] canary True
+SUMMARY mtp1c decode 20.42 code 17.9 ttft [7.719, 9.973] canary True
+SUMMARY mtp1d decode 20.31 code 18.64 ttft [4.482, 9.926] canary True
+SUMMARY mtp2d decode 19.23 code 19.67 ttft [4.472, 9.985] canary True
+SUMMARY ngram3b decode 11.5 code 14.02 ttft [7.882, 8.176] canary True
+SUMMARY pf2 decode 20.78 code 17.02 ttft [7.739, 9.961] canary True
+SUMMARY pf4 decode 22.43 code 17.14 ttft [7.725, 9.888] canary True

@@ -1,0 +1,22 @@
+{
+ "task": "A6-calc-followup",
+ "graded_pass": true,
+ "checks": {
+  "ans works": true,
+  "history lists both": true,
+  "no traceback": true,
+  "old behaviour kept": true
+ },
+ "files": [
+  "calc.py"
+ ],
+ "notes": [
+  "replayed a ws_run_bash call that changed the app (rc 0)"
+ ],
+ "regraded": {
+  "ans works": true,
+  "history lists both": true,
+  "no traceback": true,
+  "old behaviour kept": true
+ }
+}

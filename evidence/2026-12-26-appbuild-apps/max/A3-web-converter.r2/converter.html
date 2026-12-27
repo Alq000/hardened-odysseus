@@ -1,0 +1,424 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Length Converter</title>
+<style>
+  :root {
+    --bg1: #e8ecf5;
+    --bg2: #f6f8fc;
+    --card: #ffffff;
+    --text: #1c2333;
+    --muted: #6b7280;
+    --accent: #4f6df5;
+    --accent-soft: #eef1fe;
+    --line: #e3e7ef;
+    --result: #24304a;
+    --shadow: 0 18px 45px rgba(31, 42, 68, .16), 0 4px 12px rgba(31, 42, 68, .08);
+  }
+  html[data-theme="dark"] {
+    --bg1: #10141f;
+    --bg2: #1a2032;
+    --card: #1d2436;
+    --text: #eef1f8;
+    --muted: #9aa3b8;
+    --accent: #7b93ff;
+    --accent-soft: #262e4d;
+    --line: #2c3450;
+    --result: #f4f6ff;
+    --shadow: 0 18px 45px rgba(0, 0, 0, .5), 0 4px 12px rgba(0, 0, 0, .35);
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    min-height: 100vh;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 24px 16px;
+    font-family: ui-sans-serif, system-ui, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    color: var(--text);
+    background:
+      radial-gradient(1100px 600px at 85% -10%, var(--accent-soft), transparent 60%),
+      radial-gradient(900px 500px at -10% 110%, var(--accent-soft), transparent 55%),
+      linear-gradient(160deg, var(--bg1), var(--bg2));
+    transition: background .3s ease, color .3s ease;
+  }
+  .card {
+    width: 100%;
+    max-width: 480px;
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: 22px;
+    box-shadow: var(--shadow);
+    padding: 30px 30px 26px;
+    position: relative;
+  }
+  .theme-toggle {
+    position: absolute;
+    top: 16px;
+    right: 16px;
+    width: 38px;
+    height: 38px;
+    border-radius: 50%;
+    border: 1px solid var(--line);
+    background: var(--card);
+    color: var(--text);
+    font-size: 17px;
+    line-height: 1;
+    cursor: pointer;
+    transition: transform .15s ease, background .2s ease;
+  }
+  .theme-toggle:hover { transform: rotate(15deg) scale(1.06); }
+  h1 {
+    font-size: 24px;
+    font-weight: 700;
+    letter-spacing: -.02em;
+  }
+  .subtitle {
+    margin-top: 6px;
+    color: var(--muted);
+    font-size: 13.5px;
+  }
+  label {
+    display: block;
+    font-size: 12px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: .08em;
+    color: var(--muted);
+    margin-bottom: 8px;
+  }
+  .field { margin-top: 22px; }
+  input#amount, select {
+    width: 100%;
+    font: inherit;
+    font-size: 17px;
+    color: var(--text);
+    background: var(--bg2);
+    border: 1.5px solid var(--line);
+    border-radius: 12px;
+    padding: 13px 14px;
+    outline: none;
+    transition: border-color .15s ease, box-shadow .15s ease;
+    -webkit-appearance: none;
+    appearance: none;
+  }
+  select {
+    background-image: linear-gradient(45deg, transparent 50%, var(--muted) 50%), linear-gradient(135deg, var(--muted) 50%, transparent 50%);
+    background-position: calc(100% - 20px) 50%, calc(100% - 14px) 50%;
+    background-size: 6px 6px;
+    background-repeat: no-repeat;
+    padding-right: 38px;
+    cursor: pointer;
+  }
+  input#amount:focus, select:focus {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 4px var(--accent-soft);
+  }
+  input#amount::placeholder { color: var(--muted); opacity: .7; }
+  .row {
+    display: flex;
+    align-items: flex-end;
+    gap: 12px;
+    margin-top: 22px;
+  }
+  .row .unit { flex: 1; min-width: 0; }
+  #swap {
+    flex: 0 0 auto;
+    width: 46px;
+    height: 46px;
+    margin-bottom: 3px;
+    border: 1.5px solid var(--line);
+    border-radius: 50%;
+    background: var(--accent-soft);
+    color: var(--accent);
+    font-size: 19px;
+    cursor: pointer;
+    transition: transform .35s cubic-bezier(.34,1.56,.64,1), background .2s ease, box-shadow .2s ease;
+  }
+  #swap:hover { box-shadow: 0 6px 16px rgba(79, 109, 245, .35); }
+  #swap.spin { transform: rotate(180deg); }
+  .result-box {
+    margin-top: 26px;
+    padding: 22px;
+    border-radius: 16px;
+    background: var(--accent-soft);
+    border: 1px solid var(--line);
+    text-align: center;
+  }
+  #result {
+    font-size: clamp(30px, 8vw, 42px);
+    font-weight: 700;
+    letter-spacing: -.01em;
+    color: var(--result);
+    word-break: break-word;
+    font-variant-numeric: tabular-nums;
+  }
+  .inverse {
+    margin-top: 8px;
+    font-size: 13px;
+    color: var(--muted);
+    font-variant-numeric: tabular-nums;
+  }
+  .chips {
+    display: flex;
+    gap: 8px;
+    margin-top: 20px;
+  }
+  .chip {
+    flex: 1;
+    padding: 8px 0;
+    font: inherit;
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--accent);
+    background: transparent;
+    border: 1.5px solid var(--line);
+    border-radius: 10px;
+    cursor: pointer;
+    transition: background .15s ease, border-color .15s ease;
+  }
+  .chip:hover { background: var(--accent-soft); border-color: var(--accent); }
+  .footnote {
+    margin-top: 20px;
+    padding-top: 16px;
+    border-top: 1px solid var(--line);
+    font-size: 11.5px;
+    color: var(--muted);
+    line-height: 1.6;
+  }
+  #selftest {
+    display: none;
+    margin-top: 16px;
+    font-size: 12px;
+    text-align: left;
+    white-space: pre-wrap;
+    color: var(--muted);
+  }
+</style>
+</head>
+<body>
+  <main class="card">
+    <button type="button" class="theme-toggle" id="theme" title="Toggle dark mode" aria-label="Toggle dark mode">☾</button>
+    <h1>Length Converter</h1>
+    <p class="subtitle">Meters, kilometers, miles and feet — converted live as you type.</p>
+
+    <div class="field">
+      <label for="amount">Amount</label>
+      <input id="amount" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" placeholder="Enter a length…">
+    </div>
+
+    <div class="row">
+      <div class="unit">
+        <label for="from">From</label>
+        <select id="from" aria-label="Convert from">
+          <option value="m">meters (m)</option>
+          <option value="km">kilometers (km)</option>
+          <option value="mi">miles (mi)</option>
+          <option value="ft">feet (ft)</option>
+        </select>
+      </div>
+      <button type="button" id="swap" title="Swap units" aria-label="Swap units">⇄</button>
+      <div class="unit">
+        <label for="to">To</label>
+        <select id="to" aria-label="Convert to">
+          <option value="m">meters (m)</option>
+          <option value="km">kilometers (km)</option>
+          <option value="mi">miles (mi)</option>
+          <option value="ft">feet (ft)</option>
+        </select>
+      </div>
+    </div>
+
+    <div class="result-box">
+      <div id="result" role="status" aria-live="polite">—</div>
+      <div class="inverse" id="inverse"></div>
+    </div>
+
+    <div class="chips" id="chips">
+      <button type="button" class="chip" data-v="1">1</button>
+      <button type="button" class="chip" data-v="10">10</button>
+      <button type="button" class="chip" data-v="100">100</button>
+      <button type="button" class="chip" data-v="1000">1000</button>
+    </div>
+
+    <p class="footnote">
+      Exact factors: 1 mi = 1609.344 m · 1 ft = 0.3048 m · 1 km = 1000 m. Results are rounded to 4 significant digits.
+    </p>
+    <pre id="selftest"></pre>
+  </main>
+
+<script>
+(function () {
+  "use strict";
+
+  var FACTORS = { m: 1, km: 1000, mi: 1609.344, ft: 0.3048 };
+  var ABBR = { m: "m", km: "km", mi: "mi", ft: "ft" };
+  var PLURAL = { m: "meters", km: "kilometers", mi: "miles", ft: "feet" };
+
+  var amountEl = document.getElementById("amount");
+  var fromEl = document.getElementById("from");
+  var toEl = document.getElementById("to");
+  var resultEl = document.getElementById("result");
+  var inverseEl = document.getElementById("inverse");
+  var swapEl = document.getElementById("swap");
+  var themeEl = document.getElementById("theme");
+  var chipsEl = document.getElementById("chips");
+  var selftestEl = document.getElementById("selftest");
+
+  function sup(n) {
+    var map = { "-": "⁻", "0": "⁰", "1": "¹", "2": "²", "3": "³", "4": "⁴", "5": "⁵", "6": "⁶", "7": "⁷", "8": "⁸", "9": "⁹" };
+    return String(n).split("").map(function (c) { return map[c] || c; }).join("");
+  }
+
+  function fmt(x) {
+    if (typeof x !== "number" || !isFinite(x)) return "—";
+    if (x === 0) return "0";
+    var a = Math.abs(x);
+    if (a >= 1e9 || a < 1e-4) {
+      var parts = x.toExponential(3).split("e"); // 4 significant digits
+      var mant = String(parseFloat(parts[0]));
+      return mant + " × 10" + sup(parseInt(parts[1], 10));
+    }
+    try {
+      return x.toLocaleString("en-US", { maximumSignificantDigits: 4 });
+    } catch (e) {
+      return String(parseFloat(x.toPrecision(4)));
+    }
+  }
+
+  function convert(value, from, to) {
+    var f = FACTORS[from], t = FACTORS[to];
+    if (!isFinite(value) || !f || !t) return NaN;
+    return value * f / t;
+  }
+
+  function parseAmount(str) {
+    var s = String(str).trim().replace(/,/g, ".");
+    if (!s) return NaN;
+    return Number(s);
+  }
+
+  function update() {
+    var v = parseAmount(amountEl.value);
+    var f = fromEl.value, t = toEl.value;
+    if (String(amountEl.value).trim() === "" || isNaN(v)) {
+      resultEl.textContent = "—";
+      inverseEl.textContent = "1 " + ABBR[f] + " = " + fmt(convert(1, f, t)) + " " + ABBR[t];
+      return;
+    }
+    var out = convert(v, f, t);
+    resultEl.textContent = fmt(out) + " " + ABBR[t];
+    inverseEl.textContent =
+      "1 " + ABBR[f] + " = " + fmt(convert(1, f, t)) + " " + ABBR[t] +
+      " · 1 " + ABBR[t] + " = " + fmt(convert(1, t, f)) + " " + ABBR[f];
+  }
+
+  function swapUnits() {
+    var a = fromEl.value;
+    fromEl.value = toEl.value;
+    toEl.value = a;
+    swapEl.classList.add("spin");
+    setTimeout(function () { swapEl.classList.remove("spin"); }, 360);
+    update();
+  }
+
+  amountEl.addEventListener("input", update);
+  fromEl.addEventListener("change", update);
+  toEl.addEventListener("change", update);
+  swapEl.addEventListener("click", swapUnits);
+
+  chipsEl.addEventListener("click", function (ev) {
+    var btn = ev.target.closest("button.chip");
+    if (!btn) return;
+    amountEl.value = btn.getAttribute("data-v");
+    update();
+    amountEl.focus();
+  });
+
+  function applyTheme(t) {
+    document.documentElement.setAttribute("data-theme", t);
+    themeEl.textContent = t === "dark" ? "☀" : "☾";
+  }
+  themeEl.addEventListener("click", function () {
+    applyTheme(document.documentElement.getAttribute("data-theme") === "dark" ? "light" : "dark");
+  });
+  if (window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches) {
+    applyTheme("dark");
+  }
+
+  update();
+
+  /* ---- self-test (runs when page is opened with ?selftest=1) ---- */
+  if (/[?&]selftest=1/.test(location.search)) {
+    var lines = [];
+    function assert(name, cond) {
+      lines.push((cond ? "PASS" : "FAIL") + " — " + name);
+    }
+    function opts(sel) {
+      return Array.prototype.map.call(sel.options, function (o) { return o.value; }).join(",");
+    }
+    var o1 = opts(fromEl), o2 = opts(toEl);
+    assert("from options are m,km,mi,ft", o1 === "m,km,mi,ft");
+    assert("to options are m,km,mi,ft", o2 === "m,km,mi,ft");
+
+    assert("convert(1 m -> ft) = 3.280839895…", Math.abs(convert(1, "m", "ft") - 1 / 0.3048) < 1e-12);
+    assert("convert(1 mi -> km) = 1.609344", convert(1, "mi", "km") === 1.609344);
+    assert("convert(5 km -> mi) = 3.106856…", Math.abs(convert(5, "km", "mi") - 5 / 1.609344) < 1e-9);
+
+    assert("fmt 3.280839895… -> '3.281'", fmt(1 / 0.3048) === "3.281");
+    assert("fmt 12345 -> '12,350' (4 sig digits)", fmt(12345) === "12,350");
+    assert("fmt 0 -> '0'", fmt(0) === "0");
+    assert("fmt 1e9 -> exponential", fmt(1e9).indexOf("× 10") !== -1);
+
+    fromEl.value = "m"; toEl.value = "ft"; amountEl.value = "1";
+    amountEl.dispatchEvent(new Event("input"));
+    assert("live update: 1 m -> '3.281 ft'", resultEl.textContent === "3.281 ft");
+
+    amountEl.value = "2.5";
+    amountEl.dispatchEvent(new Event("input"));
+    assert("live update: 2.5 m -> '8.202 ft'", resultEl.textContent === "8.202 ft");
+
+    toEl.value = "km";
+    toEl.dispatchEvent(new Event("change"));
+    assert("unit change: 2.5 m -> '0.0025 km'", resultEl.textContent === "0.0025 km");
+
+    amountEl.value = "12345";
+    amountEl.dispatchEvent(new Event("input"));
+    assert("4 sig digits on 12345 m -> km", resultEl.textContent === "12.35 km");
+
+    fromEl.value = "mi"; toEl.value = "ft"; amountEl.value = "1";
+    amountEl.dispatchEvent(new Event("input"));
+    assert("1 mi -> '5,280 ft'", resultEl.textContent === "5,280 ft");
+
+    swapEl.click();
+    assert("swap: from=ft to=mi", fromEl.value === "ft" && toEl.value === "mi");
+    assert("swap updates result to '0.0001894 mi'", resultEl.textContent === "0.0001894 mi");
+    amountEl.value = "5280";
+    amountEl.dispatchEvent(new Event("input"));
+    assert("5280 ft (after swap) -> '1 mi'", resultEl.textContent === "1 mi");
+
+    amountEl.value = "";
+    amountEl.dispatchEvent(new Event("input"));
+    assert("empty input -> '—'", resultEl.textContent === "—");
+    amountEl.value = "abc";
+    amountEl.dispatchEvent(new Event("input"));
+    assert("invalid input -> '—'", resultEl.textContent === "—");
+    fromEl.value = "m"; toEl.value = "ft";
+    fromEl.dispatchEvent(new Event("change"));
+    toEl.dispatchEvent(new Event("change"));
+    amountEl.value = "1,5";
+    amountEl.dispatchEvent(new Event("input"));
+    assert("comma decimal: 1,5 m -> '4.921 ft'", resultEl.textContent === "4.921 ft");
+
+    var passed = lines.every(function (l) { return l.indexOf("PASS") === 0; });
+    lines.unshift(passed ? "SELFTEST PASS" : "SELFTEST FAIL");
+    selftestEl.textContent = lines.join("\n");
+    selftestEl.style.display = "block";
+    document.title = passed ? "SELFTEST PASS" : "SELFTEST FAIL";
+  }
+})();
+</script>
+</body>
+</html>

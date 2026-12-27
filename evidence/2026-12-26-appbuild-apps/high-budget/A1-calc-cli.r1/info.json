@@ -1,0 +1,32 @@
+{
+ "task": "A1-calc-cli",
+ "graded_pass": false,
+ "checks": {
+  "exists": true,
+  "no_raw_eval": false,
+  "calc 2+3*4": true,
+  "calc (1+2)/4": true,
+  "calc 10/4": true,
+  "calc -3+5": true,
+  "calc 2.5*2": true,
+  "error 1/0": true,
+  "error 2*(3": true,
+  "error abc": true
+ },
+ "files": [
+  "calc.py"
+ ],
+ "notes": [],
+ "regraded": {
+  "exists": true,
+  "no_raw_eval": true,
+  "calc 2+3*4": true,
+  "calc (1+2)/4": true,
+  "calc 10/4": true,
+  "calc -3+5": true,
+  "calc 2.5*2": true,
+  "error 1/0": true,
+  "error 2*(3": true,
+  "error abc": true
+ }
+}

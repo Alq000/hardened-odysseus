@@ -1,0 +1,52 @@
+{
+ "label": "pf2",
+ "model": "GLM-5.3-Flash",
+ "at": 1798328855.1721625,
+ "ttft": [
+  {
+   "prompt_tokens": 2350,
+   "ttft_s": 7.739
+  },
+  {
+   "prompt_tokens": 6970,
+   "ttft_s": 9.961
+  }
+ ],
+ "decode": [
+  {
+   "prompt": 0,
+   "gen": 512,
+   "tok_s": 22.79,
+   "wall_s": 23.36,
+   "pool_busy": 0.934
+  },
+  {
+   "prompt": 1,
+   "gen": 512,
+   "tok_s": 19.9,
+   "wall_s": 26.59,
+   "pool_busy": 0.937
+  },
+  {
+   "prompt": 2,
+   "gen": 512,
+   "tok_s": 20.78,
+   "wall_s": 25.59,
+   "pool_busy": 0.937
+  },
+  {
+   "prompt": 3,
+   "gen": 512,
+   "tok_s": 17.02,
+   "wall_s": 34.39,
+   "pool_busy": 0.853
+  }
+ ],
+ "canary": {
+  "healthy": true,
+  "cached_ok": "2/3",
+  "salted_ok": "3/3"
+ },
+ "decode_tok_s_median": 20.78,
+ "decode_tok_s_code": 17.02
+}

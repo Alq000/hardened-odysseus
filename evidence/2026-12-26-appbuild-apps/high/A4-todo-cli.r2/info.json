@@ -1,0 +1,21 @@
+{
+ "task": "A4-todo-cli",
+ "graded_pass": false,
+ "checks": {
+  "exists": false
+ },
+ "files": [
+  "todo/todo.py"
+ ],
+ "notes": [
+  "replayed a ws_run_bash call that changed the app (rc 0)"
+ ],
+ "regraded": {
+  "exists": true,
+  "lists all three": true,
+  "done marked": true,
+  "persisted file": true,
+  "remove works": true,
+  "no traceback": true
+ }
+}

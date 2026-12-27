@@ -1,0 +1,65 @@
+{
+ "label": "mtp1c",
+ "model": "GLM-5.3-Flash",
+ "at": 1798339964.0123792,
+ "ttft": [
+  {
+   "prompt_tokens": 2351,
+   "ttft_s": 7.719
+  },
+  {
+   "prompt_tokens": 6971,
+   "ttft_s": 9.973
+  }
+ ],
+ "decode": [
+  {
+   "prompt": 0,
+   "gen": 512,
+   "tok_s": 18.38,
+   "wall_s": 28.72,
+   "pool_busy": 0.887
+  },
+  {
+   "prompt": 1,
+   "gen": 512,
+   "tok_s": 20.42,
+   "wall_s": 25.92,
+   "pool_busy": 0.957
+  },
+  {
+   "prompt": 2,
+   "gen": 512,
+   "tok_s": 20.89,
+   "wall_s": 25.43,
+   "pool_busy": 0.955
+  },
+  {
+   "prompt": 3,
+   "gen": 512,
+   "tok_s": 17.9,
+   "wall_s": 32.83,
+   "pool_busy": 0.868
+  }
+ ],
+ "canary": {
+  "healthy": true,
+  "cached_ok": "3/3",
+  "salted_ok": "3/3"
+ },
+ "canary_detail": {
+  "expect": "tool:update_document",
+  "cached": [
+   "tool:update_document",
+   "tool:update_document",
+   "tool:update_document"
+  ],
+  "salted": [
+   "tool:update_document",
+   "tool:update_document",
+   "tool:update_document"
+  ]
+ },
+ "decode_tok_s_median": 20.42,
+ "decode_tok_s_code": 17.9
+}

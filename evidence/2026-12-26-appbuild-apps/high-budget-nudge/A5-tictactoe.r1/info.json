@@ -1,0 +1,26 @@
+{
+ "task": "A5-tictactoe",
+ "graded_pass": true,
+ "checks": {
+  "exists": true,
+  "row win": true,
+  "col win": true,
+  "diag win": true,
+  "draw": true,
+  "unfinished": true,
+  "scripted game: X wins": true
+ },
+ "files": [
+  "tictactoe.py"
+ ],
+ "notes": [],
+ "regraded": {
+  "exists": true,
+  "row win": true,
+  "col win": true,
+  "diag win": true,
+  "draw": true,
+  "unfinished": true,
+  "scripted game: X wins": true
+ }
+}

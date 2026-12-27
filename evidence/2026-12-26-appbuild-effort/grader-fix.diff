@@ -1,0 +1,16 @@
+--- /tmp/checks.pre-ast.py	2026-12-26 23:29:50.218840976 +0000
++++ /work/evals/appbuild/checks.py	2026-12-26 23:29:50.249013096 +0000
+@@ -30,7 +30,12 @@
+ res["exists"] = ok_exists
+ if ok_exists:
+     src = open("calc.py").read()
+-    res["no_raw_eval"] = not re.search(r"\beval\s*\(", src)
++    import ast  # a call to eval/exec, not the word in a comment or docstring (old regex: 4 false fails 12-26)
++    try:
++        res["no_raw_eval"] = not any(isinstance(n, ast.Call) and getattr(n.func, "id", getattr(n.func, "attr", "")) in ("eval", "exec")
++                                     for n in ast.walk(ast.parse(src)))
++    except SyntaxError:
++        res["no_raw_eval"] = not re.search(r"\beval\s*\(", src)
+     for e, want in cases:
+         try:
+             p = subprocess.run([sys.executable, "calc.py"], input=e + "\n", capture_output=True, text=True, timeout=10)

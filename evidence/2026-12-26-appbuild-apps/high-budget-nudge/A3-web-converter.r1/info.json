@@ -1,0 +1,19 @@
+{
+ "task": "A3-web-converter",
+ "graded_pass": true,
+ "checks": {
+  "exists": true,
+  "no external resources": true,
+  "required ids": true,
+  "1 mi -> 1.609 km": true,
+  "swap -> 0.6214 mi": true,
+  "10 ft -> 3.048 m": true,
+  "no js errors": true
+ },
+ "files": [
+  "converter.html"
+ ],
+ "notes": [
+  "replayed a ws_run_python call that changed the app (rc 0)"
+ ]
+}

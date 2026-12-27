@@ -1,0 +1,52 @@
+{
+ "label": "base",
+ "model": "GLM-5.3-Flash",
+ "at": 1798325291.9707131,
+ "ttft": [
+  {
+   "prompt_tokens": 2349,
+   "ttft_s": 7.876
+  },
+  {
+   "prompt_tokens": 6969,
+   "ttft_s": 10.059
+  }
+ ],
+ "decode": [
+  {
+   "prompt": 0,
+   "gen": 512,
+   "tok_s": 21.71,
+   "wall_s": 24.55,
+   "pool_busy": 0.949
+  },
+  {
+   "prompt": 1,
+   "gen": 512,
+   "tok_s": 19.77,
+   "wall_s": 26.81,
+   "pool_busy": 0.954
+  },
+  {
+   "prompt": 2,
+   "gen": 512,
+   "tok_s": 20.04,
+   "wall_s": 26.53,
+   "pool_busy": 0.953
+  },
+  {
+   "prompt": 3,
+   "gen": 512,
+   "tok_s": 17.12,
+   "wall_s": 34.29,
+   "pool_busy": 0.868
+  }
+ ],
+ "canary": {
+  "healthy": true,
+  "cached_ok": "3/3",
+  "salted_ok": "2/3"
+ },
+ "decode_tok_s_median": 20.04,
+ "decode_tok_s_code": 17.12
+}

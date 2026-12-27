@@ -1,0 +1,19 @@
+{
+ "task": "A2-calc-tk",
+ "graded_pass": true,
+ "checks": {
+  "exists": true,
+  "starts": true,
+  "all buttons": true,
+  "press 7+3=": true,
+  "press C9/3=": true,
+  "press C12*12=": true,
+  "press C2-5=": true
+ },
+ "files": [
+  "calc_gui.py"
+ ],
+ "notes": [
+  "replayed a ws_run_python call that changed the app (rc 0)"
+ ]
+}

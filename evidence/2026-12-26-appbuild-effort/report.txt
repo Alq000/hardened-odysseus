@@ -1,0 +1,12 @@
+  PASS A5-tictactoe.r2         215.6s rounds  6 tools  5 tests  4 tested-last T checks 7/7
+  PASS A6-calc-followup.r2     341.0s rounds 15 tools 13 tests  8 tested-last T checks 4/4
+-> /work/evals/runs/appbuild/20261226-212859-high-budget-nudge
+== step appbuild-high-budget-nudge done (2026-12-26 22:30:34)
+| run | runs | pass % | checks % | time s | rounds | test runs | tested after last write % | output tok |
+|---|---|---|---|---|---|---|---|---|
+| 20261226-163750-max | 12 | 91.7 | 99.2 | 766.9 | 10 | 6.1 | 83.3 | 11532.5 |
+| 20261226-192057-high | 12 | 83.3 | 90.8 | 299.4 | 9.6 | 5.5 | 83.3 | 3983.1 |
+| 20261226-203002-high-budget | 12 | 91.7 | 99.2 | 250.0 | 8.2 | 5 | 100 | 3402.6 |
+| 20261226-212859-high-budget-nudge | 12 | 83.3 | 98.3 | 262.4 | 8.3 | 4.7 | 100 | 3503.3 |
+== step appbuild-report done (2026-12-26 22:30:34)
+== postqueue finished (2026-12-26 22:30:34)

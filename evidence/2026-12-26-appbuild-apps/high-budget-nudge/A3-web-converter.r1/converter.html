@@ -1,0 +1,374 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Length Converter</title>
+<style>
+  :root {
+    --bg1: #0f172a;
+    --bg2: #1e293b;
+    --card-bg: rgba(255, 255, 255, 0.07);
+    --card-border: rgba(255, 255, 255, 0.14);
+    --accent: #38bdf8;
+    --accent2: #a78bfa;
+    --text: #e2e8f0;
+    --muted: #94a3b8;
+    --field-bg: rgba(2, 6, 23, 0.55);
+    --field-border: rgba(148, 163, 184, 0.35);
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  html, body { height: 100%; }
+
+  body {
+    min-height: 100vh;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 24px;
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    color: var(--text);
+    background:
+      radial-gradient(1100px 700px at 15% -10%, rgba(30, 58, 138, 0.5), transparent 60%),
+      radial-gradient(900px 650px at 110% 115%, rgba(124, 58, 237, 0.35), transparent 55%),
+      linear-gradient(160deg, var(--bg1), var(--bg2));
+    background-attachment: fixed;
+  }
+
+  .card {
+    width: 100%;
+    max-width: 600px;
+    background: var(--card-bg);
+    border: 1px solid var(--card-border);
+    border-radius: 20px;
+    padding: 30px 30px 26px;
+    box-shadow: 0 25px 60px rgba(0, 0, 0, 0.45);
+    backdrop-filter: blur(14px);
+    -webkit-backdrop-filter: blur(14px);
+  }
+
+  header { margin-bottom: 24px; }
+
+  h1 {
+    font-size: 1.5rem;
+    font-weight: 650;
+    letter-spacing: 0.2px;
+    background: linear-gradient(90deg, var(--accent), var(--accent2));
+    -webkit-background-clip: text;
+    background-clip: text;
+    -webkit-text-fill-color: transparent;
+  }
+
+  .subtitle {
+    margin-top: 6px;
+    font-size: 0.86rem;
+    color: var(--muted);
+  }
+
+  .grid {
+    display: grid;
+    grid-template-columns: 1fr auto 1fr;
+    gap: 12px;
+    align-items: end;
+  }
+
+  .field { display: flex; flex-direction: column; gap: 6px; }
+
+  .field.wide { grid-column: 1 / -1; }
+
+  label {
+    font-size: 0.72rem;
+    font-weight: 600;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--muted);
+  }
+
+  input[type="number"], select {
+    width: 100%;
+    padding: 12px 14px;
+    font: inherit;
+    font-size: 1rem;
+    color: var(--text);
+    background: var(--field-bg);
+    border: 1px solid var(--field-border);
+    border-radius: 12px;
+    outline: none;
+    transition: border-color 0.15s ease, box-shadow 0.15s ease;
+    appearance: none;
+    -webkit-appearance: none;
+  }
+
+  select {
+    cursor: pointer;
+    background-image: linear-gradient(45deg, transparent 50%, var(--muted) 50%),
+                      linear-gradient(135deg, var(--muted) 50%, transparent 50%);
+    background-position: calc(100% - 20px) 55%, calc(100% - 14px) 55%;
+    background-size: 6px 6px;
+    background-repeat: no-repeat;
+    padding-right: 36px;
+  }
+
+  select option { background: #0f172a; color: var(--text); }
+
+  input[type="number"]:focus, select:focus {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.25);
+  }
+
+  input[type="number"]::-webkit-outer-spin-button,
+  input[type="number"]::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+  input[type="number"] { -moz-appearance: textfield; appearance: textfield; }
+
+  #swap {
+    align-self: end;
+    height: 46px;
+    width: 46px;
+    margin-bottom: 1px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 1.15rem;
+    color: var(--text);
+    background: rgba(56, 189, 248, 0.14);
+    border: 1px solid rgba(56, 189, 248, 0.45);
+    border-radius: 12px;
+    cursor: pointer;
+    transition: background 0.15s ease, transform 0.15s ease, box-shadow 0.15s ease;
+  }
+
+  #swap:hover {
+    background: rgba(56, 189, 248, 0.28);
+    box-shadow: 0 0 18px rgba(56, 189, 248, 0.35);
+    transform: rotate(180deg);
+  }
+
+  #swap:active { transform: rotate(180deg) scale(0.94); }
+
+  .result-wrap {
+    margin-top: 22px;
+    padding: 18px 20px;
+    background: rgba(56, 189, 248, 0.08);
+    border: 1px solid rgba(56, 189, 248, 0.25);
+    border-radius: 14px;
+    text-align: right;
+  }
+
+  #result {
+    font-size: 1.9rem;
+    font-weight: 700;
+    letter-spacing: 0.3px;
+    font-variant-numeric: tabular-nums;
+    color: #ffffff;
+    min-height: 1.2em;
+    overflow-wrap: anywhere;
+  }
+
+  #note {
+    margin-top: 6px;
+    font-size: 0.82rem;
+    color: var(--muted);
+    min-height: 1.1em;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .chips {
+    margin-top: 18px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+
+  .chips span { font-size: 0.78rem; color: var(--muted); margin-right: 2px; }
+
+  .chip {
+    font: inherit;
+    font-size: 0.82rem;
+    padding: 5px 12px;
+    color: var(--text);
+    background: rgba(255, 255, 255, 0.06);
+    border: 1px solid var(--field-border);
+    border-radius: 999px;
+    cursor: pointer;
+    transition: background 0.15s ease, border-color 0.15s ease;
+  }
+
+  .chip:hover { background: rgba(56, 189, 248, 0.18); border-color: var(--accent); }
+
+  footer {
+    margin-top: 20px;
+    font-size: 0.72rem;
+    color: var(--muted);
+    text-align: center;
+  }
+
+  @media (max-width: 480px) {
+    .card { padding: 22px 18px 20px; }
+    .grid { grid-template-columns: 1fr; }
+    #swap { justify-self: center; }
+    .result-wrap { text-align: left; }
+    #result { font-size: 1.55rem; }
+  }
+</style>
+</head>
+<body>
+  <main class="card">
+    <header>
+      <h1>Length Converter</h1>
+      <p class="subtitle">Convert between meters, kilometers, miles and feet — live as you type.</p>
+    </header>
+
+    <div class="grid">
+      <div class="field wide">
+        <label for="amount">Amount</label>
+        <input id="amount" type="number" inputmode="decimal" step="any" value="1" placeholder="Enter a number" autocomplete="off" />
+      </div>
+
+      <div class="field">
+        <label for="from">From</label>
+        <select id="from" aria-label="Convert from">
+          <option value="m" selected>Meters (m)</option>
+          <option value="km">Kilometers (km)</option>
+          <option value="mi">Miles (mi)</option>
+          <option value="ft">Feet (ft)</option>
+        </select>
+      </div>
+
+      <button id="swap" type="button" title="Swap units" aria-label="Swap units">&#8646;</button>
+
+      <div class="field">
+        <label for="to">To</label>
+        <select id="to" aria-label="Convert to">
+          <option value="m">Meters (m)</option>
+          <option value="km" selected>Kilometers (km)</option>
+          <option value="mi">Miles (mi)</option>
+          <option value="ft">Feet (ft)</option>
+        </select>
+      </div>
+    </div>
+
+    <div class="result-wrap">
+      <div id="result" aria-live="polite"></div>
+      <div id="note"></div>
+    </div>
+
+    <div class="chips">
+      <span>Quick set:</span>
+      <button class="chip" type="button" data-amt="1">1</button>
+      <button class="chip" type="button" data-amt="10">10</button>
+      <button class="chip" type="button" data-amt="100">100</button>
+      <button class="chip" type="button" data-amt="1000">1000</button>
+    </div>
+
+    <footer>Values shown to 4 significant digits &middot; exact conversion factors used</footer>
+  </main>
+
+<script>
+(function () {
+  "use strict";
+
+  // Exact conversion factors to meters.
+  var FACTORS = { m: 1, km: 1000, mi: 1609.344, ft: 0.3048 };
+  var NAMES = { m: "meters", km: "kilometers", mi: "miles", ft: "feet" };
+
+  var amount = document.getElementById("amount");
+  var from = document.getElementById("from");
+  var to = document.getElementById("to");
+  var result = document.getElementById("result");
+  var note = document.getElementById("note");
+  var swapBtn = document.getElementById("swap");
+
+  // Group the integer part of a plain decimal string with commas.
+  function groupIntegerPart(s) {
+    return s.replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+  }
+
+  // Format to 4 significant digits, trimming trailing zeros;
+  // falls back to exponential notation for very large/small magnitudes.
+  function fmt(x) {
+    if (!isFinite(x)) return "—";
+    if (x === 0) return "0";
+    var s = Number(x.toPrecision(4)).toString();
+    var eIdx = s.indexOf("e");
+    if (eIdx === -1) {
+      var neg = s.charAt(0) === "-";
+      var digits = neg ? s.slice(1) : s;
+      var dot = digits.indexOf(".");
+      var intPart = dot === -1 ? digits : digits.slice(0, dot);
+      var fracPart = dot === -1 ? "" : digits.slice(dot); // includes the "."
+      return (neg ? "-" : "") + groupIntegerPart(intPart) + fracPart;
+    }
+    return s.replace("e", "e"); // already 4 sig digits in exponential form
+  }
+
+  // Same formatting but with more precision, for the ratio note.
+  function fmt6(x) {
+    if (!isFinite(x)) return "—";
+    if (x === 0) return "0";
+    var s = Number(x.toPrecision(6)).toString();
+    var eIdx = s.indexOf("e");
+    if (eIdx === -1) {
+      var neg = s.charAt(0) === "-";
+      var digits = neg ? s.slice(1) : s;
+      var dot = digits.indexOf(".");
+      var intPart = dot === -1 ? digits : digits.slice(0, dot);
+      var fracPart = dot === -1 ? "" : digits.slice(dot);
+      return (neg ? "-" : "") + groupIntegerPart(intPart) + fracPart;
+    }
+    return s;
+  }
+
+  function convert(value, fromUnit, toUnit) {
+    return value * FACTORS[fromUnit] / FACTORS[toUnit];
+  }
+
+  function update() {
+    var raw = amount.value.trim();
+    if (raw === "") {
+      result.textContent = "—";
+      note.textContent = "Enter an amount to convert.";
+      return;
+    }
+    var value = Number(raw);
+    if (!isFinite(value)) {
+      result.textContent = "—";
+      note.textContent = "Please enter a valid number.";
+      return;
+    }
+    var f = from.value, t = to.value;
+    var out = convert(value, f, t);
+    result.textContent = fmt(out) + " " + t;
+    if (f === t) {
+      note.textContent = "Same unit — no conversion needed.";
+    } else {
+      note.textContent = "1 " + NAMES[f] + " = " + fmt6(convert(1, f, t)) + " " + NAMES[t];
+    }
+  }
+
+  amount.addEventListener("input", update);
+  from.addEventListener("change", update);
+  to.addEventListener("change", update);
+
+  swapBtn.addEventListener("click", function () {
+    var tmp = from.value;
+    from.value = to.value;
+    to.value = tmp;
+    update();
+  });
+
+  Array.prototype.forEach.call(document.querySelectorAll(".chip"), function (chip) {
+    chip.addEventListener("click", function () {
+      amount.value = chip.getAttribute("data-amt");
+      update();
+      amount.focus();
+    });
+  });
+
+  update();
+})();
+</script>
+</body>
+</html>

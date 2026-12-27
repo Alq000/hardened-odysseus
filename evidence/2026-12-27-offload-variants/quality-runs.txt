@@ -1,0 +1,59 @@
+== base:  (Sun Dec 27 04:48:40 UTC 2026)
+  PASS R02-http-418.r1                      31.2s  calls  1  tok   13604/  253  cache 0.0  tools 0 err 0
+  PASS R07-cern.r1                          23.4s  calls  1  tok   12655/   70  cache 0.0  tools 0 err 0
+  PASS R10-two-hop-knuth-taocp.r1           16.1s  calls  1  tok   12670/  144  cache 0.687  tools 0 err 0
+  PASS B01-example-click.r1                 25.9s  calls  3  tok   42558/  102  cache 0.8181  tools 2 err 0
+  PASS B03-wikipedia-knuth-click.r1        153.6s  calls 10  tok  226825/  964  cache 0.8058  tools 8 err 0
+  canary ok: cached 3/3, bypassed 3/3
+  PASS W01-fibonacci.r1                     26.1s  calls  3  tok   39933/  135  cache 0.8719  tools 2 err 0
+  PASS W03-sha256.r1                        21.1s  calls  2  tok   25468/  113  cache 0.769  tools 1 err 0
+  PASS W05-primes.r1                        48.9s  calls  3  tok   40270/  447  cache 0.8646  tools 2 err 0
+  PASS T02-missing-file.r1                  47.9s  calls  4  tok   53379/  407  cache 0.8968  tools 3 err 1
+  fail T04-ambiguous-booking.r1             21.4s  calls  1  tok   13167/  200  cache 0.661  tools 1 err 1
+  canary ok: cached 3/3, bypassed 3/3
+  PASS X03-error-then-success.r1            25.1s  calls  2  tok   27466/  168  cache 0.7923  tools 2 err 1
+  PASS X04-python-org-navigate.r1           96.1s  calls  5  tok   86877/  787  cache 0.7514  tools 4 err 0
+  PASS R02-http-418.r2                      25.5s  calls  1  tok   13604/  263  cache 0.6398  tools 0 err 0
+  PASS R07-cern.r2                          14.1s  calls  1  tok   12655/   85  cache 0.6878  tools 0 err 0
+  PASS R10-two-hop-knuth-taocp.r2           15.4s  calls  1  tok   12670/   99  cache 0.687  tools 0 err 0
+  canary ok: cached 3/3, bypassed 3/3
+  PASS B01-example-click.r2                 19.8s  calls  3  tok   42558/   94  cache 0.9203  tools 2 err 0
+  fail B03-wikipedia-knuth-click.r2         79.2s  calls  3  tok   70038/  473  cache 0.5592  tools 3 err 0
+  PASS W01-fibonacci.r2                     29.4s  calls  3  tok   39951/  174  cache 0.8715  tools 2 err 0
+  PASS W03-sha256.r2                        21.6s  calls  2  tok   25481/  122  cache 0.7686  tools 1 err 0
+  PASS W05-primes.r2                        65.6s  calls  5  tok   68313/  617  cache 0.8919  tools 4 err 1
+  canary ok: cached 3/3, bypassed 3/3
+  fail T02-missing-file.r2                  55.5s  calls  1  tok   13176/  788  cache 0.6606  tools 1 err 0
+  PASS T04-ambiguous-booking.r2             17.7s  calls  1  tok   13167/  142  cache 0.661  tools 0 err 0
+  PASS X03-error-then-success.r2            27.7s  calls  3  tok   41166/  183  cache 0.8457  tools 2 err 1
+  PASS X04-python-org-navigate.r2           51.3s  calls  3  tok   49262/  396  cache 0.7068  tools 2 err 0
+== frac70: EXL3_HYBRID_GPU_FRAC=0.7 (Sun Dec 27 05:13:03 UTC 2026)
+  PASS R02-http-418.r1                      63.7s  calls  3  tok   41728/  459  cache 0.3129  tools 2 err 1
+  PASS R07-cern.r1                          12.1s  calls  1  tok   12655/   68  cache 0.6878  tools 0 err 0
+  PASS R10-two-hop-knuth-taocp.r1           13.0s  calls  1  tok   12670/   78  cache 0.687  tools 0 err 0
+  PASS B01-example-click.r1                 28.4s  calls  3  tok   42598/  155  cache 0.8173  tools 2 err 0
+  PASS B03-wikipedia-knuth-click.r1        205.7s  calls 10  tok  276000/ 1157  cache 0.7174  tools 9 err 0
+  canary ok: cached 3/3, bypassed 3/3
+  fail W01-fibonacci.r1                     46.8s  calls  4  tok   53509/  255  cache 0.732  tools 3 err 1
+  PASS W03-sha256.r1                        20.1s  calls  2  tok   25468/  111  cache 0.769  tools 1 err 0
+  PASS W05-primes.r1                        34.9s  calls  3  tok   40142/  295  cache 0.8673  tools 2 err 0
+  PASS T02-missing-file.r1                  34.7s  calls  3  tok   39861/  300  cache 0.8734  tools 2 err 1
+  fail T04-ambiguous-booking.r1             23.3s  calls  1  tok   13167/  259  cache 0.661  tools 1 err 1
+  canary ok: cached 3/3, bypassed 3/3
+  PASS X03-error-then-success.r1            22.5s  calls  2  tok   27433/  164  cache 0.7932  tools 2 err 1
+  PASS X04-python-org-navigate.r1           46.8s  calls  3  tok   47652/  311  cache 0.7306  tools 2 err 0
+  PASS R02-http-418.r2                      25.9s  calls  1  tok   13604/  313  cache 0.6398  tools 0 err 0
+  PASS R07-cern.r2                          12.5s  calls  1  tok   12655/   66  cache 0.6878  tools 0 err 0
+  PASS R10-two-hop-knuth-taocp.r2           16.6s  calls  1  tok   12670/  153  cache 0.687  tools 0 err 0
+  canary ok: cached 3/3, bypassed 3/3
+  PASS B01-example-click.r2                 25.4s  calls  3  tok   42651/  203  cache 0.9183  tools 2 err 0
+  fail B03-wikipedia-knuth-click.r2        222.9s  calls 11  tok  343416/ 1062  cache 0.7414  tools 11 err 0
+  PASS W01-fibonacci.r2                     35.2s  calls  3  tok   40175/  330  cache 0.8666  tools 2 err 0
+  PASS W03-sha256.r2                        19.7s  calls  2  tok   25468/  101  cache 0.769  tools 1 err 0
+  PASS W05-primes.r2                        34.9s  calls  3  tok   40117/  297  cache 0.8679  tools 2 err 0
+  canary ok: cached 3/3, bypassed 3/3
+  PASS T02-missing-file.r2                  31.5s  calls  3  tok   39841/  281  cache 0.8739  tools 2 err 0
+  PASS T04-ambiguous-booking.r2             24.1s  calls  1  tok   13167/  303  cache 0.661  tools 1 err 0
+  PASS X03-error-then-success.r2            22.6s  calls  2  tok   27483/  173  cache 0.7918  tools 2 err 1
+  PASS X04-python-org-navigate.r2           51.0s  calls  3  tok   47754/  411  cache 0.7291  tools 2 err 0
+Dev-env failures (auth-off approval bug, not the model): A 1 runs, B 1 runs; the second row leaves them out (12 tasks).

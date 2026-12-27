@@ -515,3 +515,26 @@ def test_restore_keeps_the_old_state_and_puts_back_only_backed_up_paths(bk, tmp_
 def test_restore_rejects_odd_snapshot_names(bk):
     p, _ = run(bk, ["restore", "--target=/"])
     assert p.returncode != 0 and not restic_calls(bk)
+
+
+def _glm53_env_block():
+    """The glm53 launcher's env-passthrough block (from the titan default line to the end of the loop)."""
+    path = os.path.join(FILES, "glm53")
+    if not os.path.exists(path):
+        pytest.skip("glm53 launcher not in this tree")
+    src = open(path).read()
+    a = src.index('  export EXL3_HYBRID_GPU_FRAC=')
+    b = src.index("  done\n", a) + len("  done\n")
+    return src[a:b]
+
+
+@pytest.mark.parametrize("given,want", [(None, "0.7"), ("0.3", "0.3")])
+def test_glm53_expert_miss_split_default_and_override(given, want):
+    """12-27: titan default EXL3_HYBRID_GPU_FRAC=0.7 reaches the container; a value the user sets wins."""
+    script = _glm53_env_block() + 'printf "%s\\n" "${envs[@]}"\n'
+    e = {"PATH": "/usr/bin:/bin"}
+    if given is not None:
+        e["EXL3_HYBRID_GPU_FRAC"] = given
+    out = subprocess.run(["bash", "-c", script], env=e, capture_output=True, text=True, timeout=30).stdout.split("\n")
+    assert f"EXL3_HYBRID_GPU_FRAC={want}" in out
+    assert out.count(f"EXL3_HYBRID_GPU_FRAC={want}") == 1
