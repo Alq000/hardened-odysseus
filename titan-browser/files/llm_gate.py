@@ -11,7 +11,7 @@ PUBLIC_SOCK  (glm53.sock - Odysseus's bridge, cc-llm, the agent): only inference
              that VLLM_SERVER_DEV_MODE turns on - gets 403 and never reaches vLLM.
 CONTROL_SOCK (only the launcher has it; never mounted into Odysseus, the agent or the sandbox):
              GET /state, POST /sleep, POST /wake, POST /idle?minutes=N (0 = never).
-Auto-sleep:  after IDLE minutes without requests (and none open - streams count until they end) the gate puts vLLM
+Auto-sleep:  after IDLE minutes without requests (GETs - status polls - don't count) (and none open - streams count until they end) the gate puts vLLM
              to sleep (LEVEL 1 or 2). A request that arrives while asleep wakes it first (level 2 also reloads the
              weights) and is then forwarded; the caller just sees a slower first token.
 Cache watch: every LLM_GATE_CACHE_CHECK_MIN minutes (0 = off), when no request has been open for a minute, the gate
@@ -353,7 +353,8 @@ async def public_conn(reader, writer):
             writer.close()
             return
     S["busy"] += 1
-    S["last"] = time.monotonic()
+    if method != "GET":
+        S["last"] = time.monotonic()       # status polls (/metrics, /v1/models every few s) are not activity
     try:
         if S["asleep"] and path != "/metrics" and path != "/health":
             if not await do_wake():
@@ -396,7 +397,8 @@ async def public_conn(reader, writer):
             uw.close()                    # closing the upstream connection is what makes vLLM abort the request
     finally:
         S["busy"] -= 1
-        S["last"] = time.monotonic()
+        if method != "GET":
+            S["last"] = time.monotonic()
         try:
             writer.close()
         except OSError:

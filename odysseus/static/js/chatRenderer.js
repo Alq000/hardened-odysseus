@@ -3153,6 +3153,7 @@ export function renderAskUserCard(payload, options) {
     const description = (opt && opt.description) ? String(opt.description) : '';
     const row = document.createElement(multi ? 'label' : 'button');
     row.className = 'ask-user-option';
+    if (opt && opt.value != null) row.dataset.value = String(opt.value).toLowerCase();   // titan patch 78
     if (multi) {
       const checkbox = document.createElement('input');
       checkbox.type = 'checkbox';
@@ -3201,6 +3202,28 @@ export function renderAskUserCard(payload, options) {
     list.appendChild(row);
   });
 
+  // titan patch 78: no answer by auto_deny_at (2 min) -> click Deny (the safe option) by itself; show the time left.
+  // Long past (the server already forgot the action): just mark it, nothing to submit and nothing can run.
+  if (isToolApproval) {
+    const denyRow = list.querySelector('button[data-value="deny"]');
+    const due = Number(aq.auto_deny_at) > 0 ? Number(aq.auto_deny_at) * 1000 : Date.now() + 120000;
+    const cd = document.createElement('div');
+    cd.className = 'ask-user-option-desc titan-approval-countdown';
+    cd.style.cssText = 'margin:8px 0 10px;font-variant-numeric:tabular-nums;opacity:.85';
+    card.insertBefore(cd, list);
+    let seen = false, timer = 0;
+    const tick = () => {
+      if (card.isConnected) seen = true; else if (seen) { clearInterval(timer); return; }
+      if (card.classList.contains('ask-user-answered')) { clearInterval(timer); return; }
+      const left = Math.max(0, Math.ceil((due - Date.now()) / 1000));
+      cd.textContent = `No answer: Deny in ${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`;
+      if (left > 0 || !card.isConnected) return;
+      clearInterval(timer);
+      if (Date.now() > due + 25000 || !denyRow) _markAskUserAnswered(card, 'Denied automatically (no answer in time)');
+      else denyRow.click();
+    };
+    tick(); timer = setInterval(tick, 1000);
+  }
   const other = document.createElement('div');
   other.className = 'ask-user-other';
   const otherInput = document.createElement('input');

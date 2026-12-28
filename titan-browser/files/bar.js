@@ -336,7 +336,8 @@
     el.innerHTML = `<div style="font-weight:600;margin-bottom:4px">${esc(r.label)}?${other}</div>
       <pre style="white-space:pre-wrap;max-height:200px;overflow:auto;margin:0 0 8px;font:12px/1.4 ui-monospace,monospace;
         background:#0b0d10;border:1px solid #333;border-radius:6px;padding:6px">${esc(r.summary)}</pre>
-      <div style="display:flex;gap:6px;justify-content:flex-end">
+      <div style="display:flex;gap:6px;justify-content:flex-end;align-items:center">
+        <span data-cd style="margin-right:auto;opacity:.75;font-variant-numeric:tabular-nums"></span>
         <button data-d="deny">Deny</button><button data-d="chat">Always in this chat</button>
         <button data-d="once" style="font-weight:600">Approve once</button></div>`;
     el.querySelectorAll('button').forEach(b => {
@@ -357,9 +358,14 @@
       const res = await fetch('/__overlay/gate/pending', { cache: 'no-store', credentials: 'omit' });
       if (res.ok) {
         const ids = new Set();
-        for (const r of (await res.json()).pending) {
+        const j = await res.json(), skew = j.now ? Date.now() / 1000 - j.now : 0;   // gate's clock vs ours
+        for (const r of j.pending) {
           ids.add(r.id);
           if (!shown.has(r.id)) { const c = card(r); shown.set(r.id, c); stack.appendChild(c); }
+          // countdown to the gate's own auto-deny (gate.py denies by itself; this only shows the time left)
+          const left = Math.max(0, Math.ceil(r.at + (j.wait_s || 120) + skew - Date.now() / 1000));
+          const cd = shown.get(r.id).querySelector('[data-cd]');
+          if (cd) cd.textContent = `No answer: Deny in ${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`;
         }
         for (const [id, el] of shown) if (!ids.has(id)) { el.remove(); shown.delete(id); }   // timed out
       }
@@ -376,22 +382,96 @@
       title="Which of the agent's actions run without asking, in this chat"><span style="opacity:.7">Auto: </span>
       <span id="titan-gate-cur">off</span></button>
     <div id="titan-gate-menu" class="reasoning-effort-menu hidden" style="position:absolute;bottom:calc(100% + 6px);
-      right:0;z-index:1000;min-width:290px;padding:10px 12px;display:flex;flex-direction:column;gap:6px"></div>`;
+      right:0;z-index:1000;width:min(430px, calc(100vw - 24px));padding:10px 12px;display:flex;flex-direction:column;
+      gap:6px;overflow-y:auto;overscroll-behavior:contain"></div>`;
   const menu = wrap.querySelector('#titan-gate-menu'), cur = wrap.querySelector('#titan-gate-cur');
   let policy = null;
   function render() {
     if (!policy) return;
     const on = Object.entries(policy.auto).filter(([, v]) => v).map(([k]) => k.replace(/^(br|mail)_/, ''));
     cur.textContent = on.length ? on.join(', ') : 'off';
+    const pre = (policy.presets || {}).trusted || [];
+    const preOn = pre.length && pre.every(t => policy.auto[t]);
     menu.innerHTML = `<div style="font-weight:600">Run without asking, in this chat</div>` +
+      (pre.length ? `<button type="button" id="titan-gate-trusted" class="reasoning-effort-btn" style="justify-content:center;
+        padding:6px 10px;margin:2px 0 4px;${preOn ? 'background:var(--accent,#3b82f6);color:#fff' : ''}"
+        title="Browser clicks/typing/keys, installs in the workspace, pictures and videos. Mail stays separate. Secrets in
+any of these still always ask.">${preOn ? '✓ Trusted autonomy on (click to turn off)' : 'Allow all trusted actions'}</button>` : '') +
       Object.entries(policy.tools).map(([k, label]) => `<label style="display:flex;gap:8px;align-items:center;cursor:pointer">
         <input type="checkbox" data-t="${k}" ${policy.auto[k] ? 'checked' : ''}> ${esc(label)}</label>`).join('') +
       `<div style="font-size:11px;opacity:.65">New chats start with your latest choices. Approval cards appear
-       above the message box.</div>`;
-    menu.querySelectorAll('input').forEach(i => i.addEventListener('change', async () => {
+       above the message box.</div>` +
+      (afterWeb ? `<div style="font-weight:600;margin-top:6px;border-top:1px solid rgba(127,127,127,.25);padding-top:8px">
+        After reading web pages <span style="font-weight:400;opacity:.65">(all chats)</span></div>` +
+        AFTER_WEB.map(([k, label, tip]) => `<label title="${esc(tip)}" style="display:flex;gap:8px;align-items:center;cursor:pointer">
+          <input type="checkbox" data-w="${k}" ${afterWeb.has(k) ? 'checked' : ''}> ${esc(label)}</label>`).join('') +
+        `<div style="font-size:11px;opacity:.65">Odysseus normally asks for these once a web page is in the turn
+         (a page could try to steer the agent). Secrets in anything going out always ask.</div>` : '') +
+      (idleMin != null ? `<div style="font-weight:600;margin-top:6px;border-top:1px solid rgba(127,127,127,.25);padding-top:8px">
+        Local model <span style="font-weight:400;opacity:.65">(all chats)</span></div>
+        <label style="display:flex;gap:8px;align-items:center">Stop it after
+          <select id="titan-idle-min">${IDLE_CHOICES.concat(IDLE_CHOICES.includes(idleMin) ? [] : [idleMin])
+            .map(m => `<option value="${m}" ${m === idleMin ? 'selected' : ''}>${m ? m + ' min' : 'never'}</option>`).join('')}</select>
+          without use</label>
+        <div style="font-size:11px;opacity:.65">Stopped, it frees the RAM and the GPUs (games). It starts again when you
+         type in the chat box; a message sent before it is up waits for it. Not when another program holds the GPUs.</div>` : '');
+    menu.querySelectorAll('input[data-w]').forEach(i => i.addEventListener('change', async () => {
+      const next = new Set(afterWeb || []);
+      if (i.checked) next.add(i.dataset.w); else next.delete(i.dataset.w);
+      try {
+        await fetch('/api/auth/settings', { method: 'POST', credentials: 'same-origin',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ titan_auto_after_web: [...next].join(',') }) });
+      } catch (e) { /* */ }
+      loadAfterWeb();
+    }));
+    const sel = menu.querySelector('#titan-idle-min');
+    if (sel) sel.addEventListener('change', async () => {
+      try {
+        await fetch('/__overlay/model/idle', { method: 'POST', credentials: 'same-origin', cache: 'no-store',
+          headers: { 'Content-Type': 'application/json', 'X-Titan-Dial': '1' },
+          body: JSON.stringify({ minutes: Number(sel.value) }) });
+      } catch (e) { /* */ }
+      loadIdle();
+    });
+    const tb = menu.querySelector('#titan-gate-trusted');
+    if (tb) tb.addEventListener('click', async () => {
+      try { await post('preset', { session: chatId(), preset: 'trusted', on: !preOn }); } catch (e) { /* */ }
+      loadPolicy();
+    });
+    menu.querySelectorAll('input[data-t]').forEach(i => i.addEventListener('change', async () => {
       try { await post('policy', { session: chatId(), tool: i.dataset.t, on: i.checked }); } catch (e) { /* */ }
       loadPolicy();
     }));
+  }
+  // titan patch 73: Odysseus-side switches (setting titan_auto_after_web), shown when the setting exists
+  const AFTER_WEB = [
+    ['links', 'Open links it picks on any site', 'Plain links only: not when mail/vault/chat data is in the turn, not URLs carrying data, IPs or long queries'],
+    ['documents', 'Create and edit documents', 'Documents in Odysseus (create_document / update_document)'],
+    ['chat_search', 'Search my other chats', 'Read-only; after this, links count as "private data in the turn"'],
+    ['research', 'Start deep research', 'trigger_research'],
+    ['memory', 'Save memories', 'Riskier: a page could plant a lasting instruction in memory'],
+  ];
+  let afterWeb = null;
+  // auto-idle of the local model (model_switch.py), shown when the switcher reports it
+  const IDLE_CHOICES = [0, 5, 10, 15, 30, 60];
+  let idleMin = null;
+  async function loadIdle() {
+    try {
+      const r = await fetch('/__overlay/model/state', { cache: 'no-store', credentials: 'same-origin' });
+      const d = r.ok ? await r.json() : null;
+      idleMin = d && d.auto_idle && typeof d.auto_idle.minutes === 'number' ? d.auto_idle.minutes : null;
+    } catch (e) { idleMin = null; }
+    render();
+  }
+  async function loadAfterWeb() {
+    try {
+      const r = await fetch('/api/auth/settings', { cache: 'no-store', credentials: 'same-origin' });
+      const d = r.ok ? await r.json() : null;
+      afterWeb = d && 'titan_auto_after_web' in d
+        ? new Set(String(d.titan_auto_after_web || '').split(',').map(x => x.trim()).filter(Boolean)) : null;
+    } catch (e) { afterWeb = null; }
+    render();
   }
   async function loadPolicy() {
     try {
@@ -399,7 +479,17 @@
       if (r.ok) { policy = await r.json(); wrap.style.display = ''; render(); } else wrap.style.display = 'none';
     } catch (e) { wrap.style.display = 'none'; }
   }
-  wrap.querySelector('#titan-gate-btn').addEventListener('click', (e) => { e.stopPropagation(); menu.classList.toggle('hidden'); });
+  wrap.querySelector('#titan-gate-btn').addEventListener('click', (e) => {
+    e.stopPropagation();
+    // the menu opens upwards: never taller than the room above the button (it scrolls instead of leaving the screen)
+    menu.style.maxHeight = Math.max(160, e.currentTarget.getBoundingClientRect().top - 18) + 'px';
+    menu.style.right = '0';
+    if (menu.classList.toggle('hidden')) return;
+    loadIdle();                                      // the idle setting may have changed elsewhere
+    const r = menu.getBoundingClientRect();          // keep it inside the screen sideways too (phones)
+    if (r.left < 12) menu.style.right = (r.left - 12) + 'px';
+    else if (r.right > innerWidth - 12) menu.style.right = (r.right - innerWidth + 12) + 'px';
+  });
   menu.addEventListener('click', (e) => e.stopPropagation());
   document.addEventListener('click', () => menu.classList.add('hidden'));
   addEventListener('hashchange', loadPolicy);
@@ -414,7 +504,7 @@
   let pending = false;
   new MutationObserver(() => { if (!pending) { pending = true; requestAnimationFrame(() => { pending = false; place(); }); } })
     .observe(document.documentElement, { childList: true, subtree: true });
-  const start = () => { document.body.appendChild(stack); place(); poll(); loadPolicy(); setInterval(loadPolicy, 10000); };
+  const start = () => { document.body.appendChild(stack); place(); poll(); loadPolicy(); loadAfterWeb(); loadIdle(); setInterval(loadPolicy, 10000); };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
 })();
 

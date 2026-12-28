@@ -1,0 +1,4 @@
+(Worker_TP0 pid=41912) INFO 12-27 16:36:56 [weight_utils.py:858] Filesystem type for checkpoints: EXT4. Checkpoint size: 113.92 GiB. Available RAM: 36.30 GiB.
+(Worker_TP0 pid=41912) INFO 12-27 16:36:56 [weight_utils.py:888] Auto-prefetch is disabled because the filesystem (EXT4) is not a recognized network FS (NFS/Lustre) and the checkpoint size (113.92 GiB) exceeds 90% of available RAM (36.30 GiB).
+(Worker_TP0 pid=41912) 
+Loading safetensors checkpoint shards:   0% Completed | 0/16 [00:00<?, ?it/s]

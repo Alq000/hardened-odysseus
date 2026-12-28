@@ -1,0 +1,14 @@
+# Brain panel feed, ON DEMAND: systemd holds 127.0.0.1:8766 and starts brainfeed.service on the first connection
+# (opening the panel). brainfeed pauses while no panel is connected and exits after 60 s without one.
+# Install (user units, after review):  cp brainfeed.socket brainfeed.service ~/.config/systemd/user/
+#                                      systemctl --user daemon-reload && systemctl --user enable --now brainfeed.socket
+[Unit]
+Description=Brain panel feed (starts when the panel is opened)
+
+[Socket]
+ListenStream=127.0.0.1:8766
+# loopback only; brainfeed also refuses any socket that isn't on 127.0.0.1
+FreeBind=false
+
+[Install]
+WantedBy=sockets.target

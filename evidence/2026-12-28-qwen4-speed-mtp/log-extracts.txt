@@ -1,0 +1,13 @@
+== sp-pp2-mtp.log
+torch.OutOfMemoryError: CUDA out of memory. Tried to allocate 512.00 MiB. GPU 1 has a total capacity of 23.58 GiB of which 574.19 MiB is free. Including non-PyTorch memory, this process has 22.57 GiB memory in use. Of the allocated memory 21.68 GiB is allocate
+torch.OutOfMemoryError: CUDA out of memory. Tried to allocate 512.00 MiB. GPU 1 has a total capacity of 23.58 GiB of which 574.19 MiB is free. Including non-PyTorch memory, this process has 22.57 GiB memory in use. Of the allocated memory 21.68 GiB is allocate
+== sp-tp2-ipc.log
+RuntimeError: CUDART error: peer access is not supported between these two devices
+RuntimeError: CUDART error: peer access is not supported between these two devices
+== sp-tp2-mtp-bigkv.log
+ValueError: Cannot auto-fit max_model_len: not enough GPU memory available to serve even a single token. CUDA graph capture and warmup left no memory for the KV cache. Increase `gpu_memory_utilization`, reduce the memory CUDA graphs take (fewer or smaller capt
+ValueError: Cannot auto-fit max_model_len: not enough GPU memory available to serve even a single token. CUDA graph capture and warmup left no memory for the KV cache. Increase `gpu_memory_utilization`, reduce the memory CUDA graphs take (fewer or smaller capt
+== context limits
+sp-tp2.log: GPU KV cache size: 215,183 tokens max_model_len from 1048576 to 213312 
+sp-tp2-mtp.log: GPU KV cache size: 164,832 tokens max_model_len from 1048576 to 163200 
+sp-tp2-mtp-kv1.log: GPU KV cache size: 101,505 tokens max_model_len from 1048576 to 100096 

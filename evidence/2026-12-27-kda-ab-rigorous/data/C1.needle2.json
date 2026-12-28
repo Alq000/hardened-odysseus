@@ -1,0 +1,134 @@
+[
+ {
+  "chars": 110000,
+  "depth": 0.1,
+  "q": "the vault code for project Heron",
+  "expect": "4182-QX",
+  "answer": "4182-QX",
+  "ok": true,
+  "prompt_tokens": 24160,
+  "t0": 1798388586.1661265,
+  "t1": 1798388612.8894858
+ },
+ {
+  "chars": 110000,
+  "depth": 0.1,
+  "q": "the ferry captain's middle name",
+  "expect": "Ottoline",
+  "answer": "Ottoline",
+  "ok": true,
+  "prompt_tokens": 24154,
+  "t0": 1798388612.8897579,
+  "t1": 1798388639.2610064
+ },
+ {
+  "chars": 110000,
+  "depth": 0.5,
+  "q": "the vault code for project Heron",
+  "expect": "4182-QX",
+  "answer": "4182-QX",
+  "ok": true,
+  "prompt_tokens": 24160,
+  "t0": 1798388639.2611942,
+  "t1": 1798388665.6659465
+ },
+ {
+  "chars": 110000,
+  "depth": 0.5,
+  "q": "the ferry captain's middle name",
+  "expect": "Ottoline",
+  "answer": "Ottoline",
+  "ok": true,
+  "prompt_tokens": 24154,
+  "t0": 1798388665.6661122,
+  "t1": 1798388692.7638643
+ },
+ {
+  "chars": 110000,
+  "depth": 0.9,
+  "q": "the vault code for project Heron",
+  "expect": "4182-QX",
+  "answer": "4182-QX",
+  "ok": true,
+  "prompt_tokens": 24160,
+  "t0": 1798388692.7639985,
+  "t1": 1798388719.3538294
+ },
+ {
+  "chars": 110000,
+  "depth": 0.9,
+  "q": "the ferry captain's middle name",
+  "expect": "Ottoline",
+  "answer": "Ottoline",
+  "ok": true,
+  "prompt_tokens": 24154,
+  "t0": 1798388719.3539684,
+  "t1": 1798388745.5851333
+ },
+ {
+  "chars": 440000,
+  "depth": 0.1,
+  "q": "the vault code for project Heron",
+  "expect": "4182-QX",
+  "answer": "4182-QX",
+  "ok": true,
+  "prompt_tokens": 93967,
+  "t0": 1798388745.585941,
+  "t1": 1798388847.866449
+ },
+ {
+  "chars": 440000,
+  "depth": 0.1,
+  "q": "the ferry captain's middle name",
+  "expect": "Ottoline",
+  "answer": "Ottoline",
+  "ok": true,
+  "prompt_tokens": 93961,
+  "t0": 1798388847.8668232,
+  "t1": 1798388951.0990663
+ },
+ {
+  "chars": 440000,
+  "depth": 0.5,
+  "q": "the vault code for project Heron",
+  "expect": "4182-QX",
+  "answer": "4182-QX",
+  "ok": true,
+  "prompt_tokens": 93967,
+  "t0": 1798388951.099658,
+  "t1": 1798389054.8876486
+ },
+ {
+  "chars": 440000,
+  "depth": 0.5,
+  "q": "the ferry captain's middle name",
+  "expect": "Ottoline",
+  "answer": "Ottoline",
+  "ok": true,
+  "prompt_tokens": 93961,
+  "t0": 1798389054.887997,
+  "t1": 1798389158.2517602
+ },
+ {
+  "chars": 440000,
+  "depth": 0.9,
+  "q": "the vault code for project Heron",
+  "expect": "4182-QX",
+  "answer": "4182-QX",
+  "ok": true,
+  "prompt_tokens": 93967,
+  "t0": 1798389158.2528112,
+  "t1": 1798389259.9998763
+ },
+ {
+  "chars": 440000,
+  "depth": 0.9,
+  "q": "the ferry captain's middle name",
+  "expect": "Ottoline",
+  "answer": "Ottoline",
+  "ok": true,
+  "prompt_tokens": 93961,
+  "t0": 1798389260.000209,
+  "t1": 1798389361.720724
+ }
+]

@@ -124,6 +124,10 @@ class Model:
             # the socket's bridge runs but the server behind it doesn't answer yet: loading weights/compiling
             self.prev = None
             return {"state": "starting", "name": self.name}
+        if m.get("titan_model_parked"):
+            # model_switch's stand-in: the model was stopped after idle and starts again on the next request
+            self.prev = None
+            return {"state": "parked", "name": self.name}
         now = time.monotonic()
         gen, prm = m.get("vllm:generation_tokens_total"), m.get("vllm:prompt_tokens_total")
         gen_tps = prm_tps = None

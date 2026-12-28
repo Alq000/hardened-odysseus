@@ -1,0 +1,97 @@
+--- /tmp/brainfeed.pre-ondemand.py	2026-12-28 18:08:48.425193015 +0000
++++ service/brainfeed.py	2026-12-28 18:08:48.452204254 +0000
+@@ -1,7 +1,12 @@
+ #!/usr/bin/env python3
+ """brainfeed - the EEG service's minimal live feed for the brain panel (titan EEG project).
+ 
+-    python -I brainfeed.py --replay FILE [--channels C3,C4,...] [--start S] [--speed 1] [--port 8766]
++    python -I brainfeed.py --replay FILE [--channels C3,C4,...] [--start S] [--speed 1] [--port 8766] [--idle-exit 60]
++
++Runs only while someone watches: with no panel connected it does no work at all (the source is paused), and after
++--idle-exit seconds without a viewer it exits. Started on demand by systemd socket activation (systemd/brainfeed.socket
++listens on 127.0.0.1:8766 and starts this service on the first connection; the socket must be loopback-only or the
++service refuses it). Without socket activation it listens on 127.0.0.1:PORT itself.
+ 
+ Serves on 127.0.0.1 ONLY:  http://127.0.0.1:PORT/panel/   (the panel page, bundled assets)
+                            ws://127.0.0.1:PORT/feed        (derived values, 10x/s)
+@@ -26,6 +31,8 @@
+ import asyncio
+ import json
+ import os
++import socket
++import sys
+ import time
+ 
+ import numpy as np
+@@ -141,6 +148,15 @@
+     feat = Features(src.channels, src.sfreq)
+     feat.push(src.read(feat.n))
+     clients = set()
++    have_client = asyncio.Event()
++    # socket activation (systemd passes the listening socket as fd 3): only a loopback socket is accepted
++    sock = None
++    if os.environ.get("LISTEN_PID") == str(os.getpid()) and os.environ.get("LISTEN_FDS") == "1":
++        sock = socket.socket(fileno=3)
++        host, port = sock.getsockname()[:2]
++        if host != "127.0.0.1":
++            sys.exit(f"brainfeed: refusing a socket on {host} - loopback (127.0.0.1) only")
++        args.port = port
+     origin_ok = {f"http://127.0.0.1:{args.port}", f"http://localhost:{args.port}"}
+     # what this source can and can't supply: missing data is sent as null and must LOOK missing in the panel
+     avail = {"band_power": True, "muscle": True, "contact": src.mode == "LIVE" and hasattr(src, "impedance"),
+@@ -157,12 +173,15 @@
+         await ws.prepare(request)
+         await ws.send_str(json.dumps(hello))
+         clients.add(ws)
++        have_client.set()
+         try:
+             async for msg in ws:          # the panel sends nothing; anything else is ignored
+                 if msg.type == WSMsgType.ERROR:
+                     break
+         finally:
+             clients.discard(ws)
++            if not clients:
++                have_client.clear()
+         return ws
+ 
+     async def root(request):
+@@ -185,13 +204,28 @@
+ 
+     runner = web.AppRunner(app, access_log=None)
+     await runner.setup()
+-    await web.TCPSite(runner, "127.0.0.1", args.port).start()
++    if sock is not None:
++        await web.SockSite(runner, sock).start()
++    else:
++        await web.TCPSite(runner, "127.0.0.1", args.port).start()
+     print(f"brainfeed: http://127.0.0.1:{args.port}/panel/  ({src.mode} {src.name}, {len(src.channels)} ch, "
+-          f"{src.sfreq:g} Hz)", flush=True)
++          f"{src.sfreq:g} Hz){' [socket-activated]' if sock is not None else ''}; idle exit "
++          f"{args.idle_exit:g} s", flush=True)
+     step = 1.0 / RATE_HZ
+     t0, k = time.monotonic(), 0
+     acc = 0.0
+     while True:
++        if not clients:
++            # nobody watching: no work at all (the source is paused) until a panel connects; exit after --idle-exit s
++            print("brainfeed: no viewer - paused", flush=True)
++            try:
++                await asyncio.wait_for(have_client.wait(), timeout=args.idle_exit or None)
++            except asyncio.TimeoutError:
++                print(f"brainfeed: no viewer for {args.idle_exit:g} s - exiting", flush=True)
++                await runner.cleanup()
++                return
++            print("brainfeed: viewer connected - running", flush=True)
++            t0, k = time.monotonic(), 0                   # restart the clock: no catch-up burst after a pause
+         k += 1
+         await asyncio.sleep(max(0.0, t0 + k * step - time.monotonic()))
+         acc += src.sfreq * step * src.speed
+@@ -215,6 +249,8 @@
+     ap.add_argument("--start", type=float, default=0.0)
+     ap.add_argument("--speed", type=float, default=1.0)
+     ap.add_argument("--port", type=int, default=8766)
++    ap.add_argument("--idle-exit", type=float, default=60.0,
++                    help="exit after this many seconds without a viewer (0 = never; paused while idle either way)")
+     asyncio.run(run(ap.parse_args()))
+ 
+ 

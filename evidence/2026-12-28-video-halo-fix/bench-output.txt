@@ -1,0 +1,79 @@
+$ halo_bench.py <old h3vid_tool.py> (seed 1)
+drift6/matte           edge  15.651  ring   0.034  inner   0.002  all   0.270  halo%  18.843
+drift6/matte-real      edge  11.684  ring   0.001  inner   0.035  all   0.221  halo%  13.110
+drift6/no-matte        edge   2.218  ring   0.670  inner   0.000  all   0.169  halo%   0.442
+drift20/matte          edge  16.844  ring   2.216  inner   0.003  all   0.584  halo%  30.883
+drift20/matte-real     edge  13.607  ring   1.221  inner   0.035  all   0.428  halo%  22.225
+drift20/no-matte       edge   6.609  ring   3.406  inner   0.000  all   0.667  halo%  24.875
+
+$ halo_bench.py <new> and ablations (seed 1)
+== new
+drift6/matte           edge   4.658  ring   0.003  inner   0.000  all   0.078  halo%   2.286
+drift6/matte-real      edge   8.716  ring   0.003  inner   0.013  all   0.283  halo%   9.250
+drift6/no-matte        edge   1.602  ring   0.171  inner   0.002  all   0.082  halo%   0.416
+drift20/matte          edge   4.952  ring   0.002  inner   0.001  all   0.082  halo%   2.844
+drift20/matte-real     edge  10.352  ring   0.003  inner   0.013  all   0.295  halo%  10.389
+drift20/no-matte       edge   4.500  ring   0.435  inner   0.008  all   0.237  halo%   3.462
+== match-only
+drift6/matte           edge  15.082  ring   0.003  inner   0.002  all   0.249  halo%  18.767
+drift6/matte-real      edge  11.211  ring   0.000  inner   0.034  all   0.198  halo%  12.761
+drift6/no-matte        edge   1.602  ring   0.171  inner   0.002  all   0.082  halo%   0.416
+drift20/matte          edge  15.139  ring   0.002  inner   0.002  all   0.249  halo%  18.769
+drift20/matte-real     edge  12.153  ring   0.000  inner   0.030  all   0.244  halo%  14.121
+drift20/no-matte       edge   4.500  ring   0.435  inner   0.008  all   0.237  halo%   3.462
+
+# first try (match applied to the character too - rejected, inner error 4-13):
+== new
+drift6/matte           edge   4.278  ring   0.003  inner   4.000  all   0.251  halo%   1.362
+drift6/matte-real      edge   8.426  ring   0.004  inner   3.998  all   0.476  halo%   8.576
+drift6/no-matte        edge   2.294  ring   0.083  inner   4.000  all   0.234  halo%   0.415
+drift20/matte          edge   6.510  ring   0.002  inner  13.333  all   0.707  halo%   5.351
+drift20/matte-real     edge   9.942  ring   0.004  inner  13.328  all   0.930  halo%  11.539
+drift20/no-matte       edge   6.937  ring   0.048  inner  13.333  all   0.723  halo%   6.527
+== unmix-only
+drift6/matte           edge   4.659  ring   0.034  inner   0.000  all   0.090  halo%   2.285
+drift6/matte-real      edge   8.716  ring   0.004  inner   0.013  all   0.283  halo%   9.250
+drift6/no-matte        edge   2.218  ring   0.670  inner   0.000  all   0.169  halo%   0.442
+drift20/matte          edge   4.946  ring   2.216  inner   0.001  all   0.389  halo%  14.703
+drift20/matte-real     edge  10.352  ring   1.212  inner   0.013  all   0.406  halo%  16.756
+drift20/no-matte       edge   6.609  ring   3.406  inner   0.000  all   0.667  halo%  24.875
+== match-only
+drift6/matte           edge  14.377  ring   0.003  inner   3.999  all   0.417  halo%  18.412
+drift6/matte-real      edge  10.480  ring   0.000  inner   3.995  all   0.355  halo%  11.943
+drift6/no-matte        edge   2.294  ring   0.083  inner   4.000  all   0.234  halo%   0.415
+drift20/matte          edge  13.646  ring   0.002  inner  13.332  all   0.824  halo%  19.585
+drift20/matte-real     edge  11.009  ring   0.000  inner  13.322  all   0.781  halo%  13.811
+drift20/no-matte       edge   6.937  ring   0.048  inner  13.333  all   0.723  halo%   6.527
+
+$ seeds 2 and 3, old vs new
+== seed 2 base
+drift6/matte           edge  14.312  ring   0.029  inner   0.002  all   0.240  halo%  17.489
+drift6/matte-real      edge  10.679  ring   0.001  inner   0.033  all   0.200  halo%  11.927
+drift6/no-matte        edge   2.259  ring   0.647  inner   0.000  all   0.168  halo%   0.477
+drift20/matte          edge  15.344  ring   1.405  inner   0.002  all   0.469  halo%  24.651
+drift20/matte-real     edge  12.438  ring   0.406  inner   0.033  all   0.323  halo%  16.128
+drift20/no-matte       edge   6.564  ring   2.699  inner   0.001  all   0.588  halo%  20.438
+== seed 2 new
+drift6/matte           edge   4.493  ring   0.004  inner   0.000  all   0.074  halo%   1.912
+drift6/matte-real      edge   8.061  ring   0.003  inner   0.014  all   0.258  halo%   8.344
+drift6/no-matte        edge   1.633  ring   0.166  inner   0.002  all   0.082  halo%   0.492
+drift20/matte          edge   4.723  ring   0.003  inner   0.001  all   0.077  halo%   2.390
+drift20/matte-real     edge   9.584  ring   0.003  inner   0.014  all   0.276  halo%   9.419
+drift20/no-matte       edge   4.454  ring   0.411  inner   0.009  all   0.232  halo%   3.191
+== seed 3 base
+drift6/matte           edge  15.978  ring   0.032  inner   0.002  all   0.270  halo%  18.857
+drift6/matte-real      edge  11.995  ring   0.001  inner   0.038  all   0.224  halo%  13.335
+drift6/no-matte        edge   2.360  ring   0.634  inner   0.000  all   0.168  halo%   0.562
+drift20/matte          edge  17.078  ring   1.866  inner   0.002  all   0.561  halo%  28.934
+drift20/matte-real     edge  13.825  ring   0.893  inner   0.038  all   0.415  halo%  20.699
+drift20/no-matte       edge   6.716  ring   3.006  inner   0.000  all   0.642  halo%  22.783
+== seed 3 new
+drift6/matte           edge   5.034  ring   0.004  inner   0.000  all   0.083  halo%   2.846
+drift6/matte-real      edge   9.191  ring   0.003  inner   0.016  all   0.290  halo%   9.751
+drift6/no-matte        edge   1.717  ring   0.151  inner   0.002  all   0.081  halo%   0.551
+drift20/matte          edge   5.322  ring   0.003  inner   0.001  all   0.087  halo%   3.438
+drift20/matte-real     edge  10.748  ring   0.003  inner   0.016  all   0.302  halo%  10.770
+drift20/no-matte       edge   4.570  ring   0.388  inner   0.009  all   0.232  halo%   3.414
+
+unmix_foreground: 1920x1080 median 312 ms/frame (min 272, max 476, n=5)
+colour_drift: 1920x1080 median 243 ms/frame (min 241, max 319, n=5)

@@ -1,0 +1,62 @@
+corpus 3269395 tokens
+  tp2-mtp ctx 2000 rep 0: ttft 0.378 s, decode 214.09 tok/s
+  tp2-mtp ctx 2000 rep 1: ttft 0.327 s, decode 187.6 tok/s
+  tp2-mtp ctx 2000 rep 2: ttft 0.327 s, decode 183.38 tok/s
+tp2-mtp ctx 2000: decode median 187.6 tok/s (183.4-214.1), ttft median 0.33 s
+  tp2-mtp ctx 15000 rep 0: ttft 2.833 s, decode 182.89 tok/s
+  tp2-mtp ctx 15000 rep 1: ttft 2.814 s, decode 186.03 tok/s
+  tp2-mtp ctx 15000 rep 2: ttft 3.226 s, decode 149.8 tok/s
+tp2-mtp ctx 15000: decode median 182.9 tok/s (149.8-186.0), ttft median 2.83 s
+  tp2-mtp ctx 40000 rep 0: ttft 7.851 s, decode 171.9 tok/s
+  tp2-mtp ctx 40000 rep 1: ttft 8.036 s, decode 160.97 tok/s
+  tp2-mtp ctx 40000 rep 2: ttft 7.87 s, decode 174.7 tok/s
+tp2-mtp ctx 40000: decode median 171.9 tok/s (161.0-174.7), ttft median 7.87 s
+corpus 3269395 tokens
+Traceback (most recent call last):
+  File "/work/evals/speed/qwen4_speed.py", line 86, in <module>
+    main()
+    ~~~~^^
+  File "/work/evals/speed/qwen4_speed.py", line 70, in main
+    ch = json.loads(line[6:])["choices"]
+         ~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^
+KeyError: 'choices'
+corpus 3269395 tokens
+  tp2-ll-mtp ctx 2000 rep 0: ttft 0.588 s, decode 207.05 tok/s
+  tp2-ll-mtp ctx 2000 rep 1: ttft 0.469 s, decode 189.97 tok/s
+  tp2-ll-mtp ctx 2000 rep 2: ttft 0.477 s, decode 186.26 tok/s
+tp2-ll-mtp ctx 2000: decode median 190.0 tok/s (186.3-207.1), ttft median 0.48 s
+  tp2-ll-mtp ctx 15000 rep 0: ttft 3.694 s, decode 181.05 tok/s
+  tp2-ll-mtp ctx 15000 rep 1: ttft 3.632 s, decode 181.43 tok/s
+  tp2-ll-mtp ctx 15000 rep 2: ttft 4.116 s, decode 167.1 tok/s
+tp2-ll-mtp ctx 15000: decode median 181.1 tok/s (167.1-181.4), ttft median 3.69 s
+  tp2-ll-mtp ctx 40000 rep 0: ttft 10.718 s, decode 171.28 tok/s
+  tp2-ll-mtp ctx 40000 rep 1: ttft 10.048 s, decode 168.36 tok/s
+  tp2-ll-mtp ctx 40000 rep 2: ttft 9.937 s, decode 185.1 tok/s
+tp2-ll-mtp ctx 40000: decode median 171.3 tok/s (168.4-185.1), ttft median 10.05 s
+corpus 3269395 tokens
+  tp2-mtp-s16 ctx 2000 rep 0: ttft 0.407 s, decode 191.43 tok/s
+  tp2-mtp-s16 ctx 2000 rep 1: ttft 0.337 s, decode 199.76 tok/s
+  tp2-mtp-s16 ctx 2000 rep 2: ttft 0.369 s, decode 166.08 tok/s
+tp2-mtp-s16 ctx 2000: decode median 191.4 tok/s (166.1-199.8), ttft median 0.37 s
+  tp2-mtp-s16 ctx 15000 rep 0: ttft 2.934 s, decode 174.16 tok/s
+  tp2-mtp-s16 ctx 15000 rep 1: ttft 2.757 s, decode 183.47 tok/s
+  tp2-mtp-s16 ctx 15000 rep 2: ttft 2.941 s, decode 176.88 tok/s
+tp2-mtp-s16 ctx 15000: decode median 176.9 tok/s (174.2-183.5), ttft median 2.93 s
+  tp2-mtp-s16 ctx 40000 rep 0: ttft 7.504 s, decode 171.52 tok/s
+  tp2-mtp-s16 ctx 40000 rep 1: ttft 7.519 s, decode 177.6 tok/s
+  tp2-mtp-s16 ctx 40000 rep 2: ttft 7.464 s, decode 173.68 tok/s
+tp2-mtp-s16 ctx 40000: decode median 173.7 tok/s (171.5-177.6), ttft median 7.50 s
+corpus 3269395 tokens
+  tp2-mtp-kv1 ctx 2000 rep 0: ttft 0.426 s, decode 180.58 tok/s
+  tp2-mtp-kv1 ctx 2000 rep 1: ttft 0.383 s, decode 179.99 tok/s
+  tp2-mtp-kv1 ctx 2000 rep 2: ttft 0.373 s, decode 181.81 tok/s
+tp2-mtp-kv1 ctx 2000: decode median 180.6 tok/s (180.0-181.8), ttft median 0.38 s
+  tp2-mtp-kv1 ctx 15000 rep 0: ttft 2.924 s, decode 170.98 tok/s
+  tp2-mtp-kv1 ctx 15000 rep 1: ttft 2.968 s, decode 174.76 tok/s
+  tp2-mtp-kv1 ctx 15000 rep 2: ttft 2.824 s, decode 161.89 tok/s
+tp2-mtp-kv1 ctx 15000: decode median 171.0 tok/s (161.9-174.8), ttft median 2.92 s
+  tp2-mtp-kv1 ctx 40000 rep 0: ttft 7.646 s, decode 173.94 tok/s
+  tp2-mtp-kv1 ctx 40000 rep 1: ttft 7.676 s, decode 189.98 tok/s
+  tp2-mtp-kv1 ctx 40000 rep 2: ttft 7.687 s, decode 175.11 tok/s
+tp2-mtp-kv1 ctx 40000: decode median 175.1 tok/s (173.9-190.0), ttft median 7.68 s
+matrix done

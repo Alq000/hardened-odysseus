@@ -58,6 +58,7 @@ def test_unknown_context_window_leaves_context_out(llm, monkeypatch):
 
 def test_round_limit_offers_continue(llm, monkeypatch, ctx):
     FakeLLM.script = [{"calls": [("web_search", {"query": str(i)})]} for i in range(3)] + [{"content": "Best effort."}]
+    monkeypatch.setattr(thin, "_round_limit", lambda t: t.max_rounds)   # titan patch 76: Odysseus's limit (3)
     evs, _ = collect(make_turn(llm, monkeypatch, []), thin)            # make_turn: max_rounds=3
     ex = [e for e in evs if e.get("type") == "rounds_exhausted"]
     assert ex and ex[0]["rounds"] == 3

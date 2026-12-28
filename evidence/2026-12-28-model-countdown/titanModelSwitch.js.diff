@@ -1,0 +1,98 @@
+--- /tmp/titanModelSwitch.pre.js	2026-12-28 02:55:11.026930755 +0000
++++ odysseus/static/js/titanModelSwitch.js	2026-12-28 03:04:58.860457695 +0000
+@@ -8,6 +8,7 @@
+ (() => {
+   const BASE = '/__overlay/model/';
+   let wrap = null, status = null, keys = [], models = {}, last = null, prevServed = null, timer = null, warmedAt = 0;
++  let tick = null, gotAt = 0;          // countdown: ticks every second between polls, from the last state's eta
+ 
+   const css = `
+     .titan-msw { margin-right: 6px; }
+@@ -23,7 +24,15 @@
+       overflow: hidden; text-overflow: ellipsis;
+       color: color-mix(in srgb, var(--fg) 55%, transparent); font-variant-numeric: tabular-nums; }
+     .titan-msw-status.err { color: var(--danger, #e5484d); }
+-    @container chatbar (max-width: 520px) { .titan-msw-status { display: none; } }
++    .titan-msw-status { position: relative; padding-bottom: 3px; }
++    .titan-msw-status.titan-msw-cd { display: inline-flex; align-items: baseline; gap: 4px; text-overflow: clip; }
++    .titan-msw-status .titan-msw-lbl { min-width: 0; flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; }
++    .titan-msw-status .titan-msw-t { flex: none; }          /* the time never gets cut off; the label goes first */
++    .titan-msw-status .titan-msw-bar { position: absolute; left: 0; bottom: 0; height: 2px; border-radius: 1px;
++      background: color-mix(in srgb, var(--accent, #3b82f6) 80%, transparent); transition: width 1s linear; }
++    .titan-msw-status .titan-msw-track { position: absolute; left: 0; right: 0; bottom: 0; height: 2px; border-radius: 1px;
++      background: color-mix(in srgb, var(--fg) 12%, transparent); }
++    @container chatbar (max-width: 520px) { .titan-msw-status .titan-msw-lbl { display: none; } }
+     @container chatbar (max-width: 400px) { .titan-msw { display: none !important; } }`;
+ 
+   async function getState() {
+@@ -65,7 +74,8 @@
+     return true;
+   }
+ 
+-  const fmt = sec => sec >= 60 ? `${Math.floor(sec / 60)}:${String(Math.round(sec % 60)).padStart(2, '0')}` : `${Math.round(sec)}s`;
++  const fmt = sec => { const r = Math.round(sec);
++    return r >= 60 ? `${Math.floor(r / 60)}:${String(r % 60).padStart(2, '0')}` : `${r}s`; };
+ 
+   function render(s) {
+     const busy = s.phase === 'stopping' || s.phase === 'starting';
+@@ -90,10 +100,13 @@
+       b.disabled = busy;
+     });
+     status.classList.remove('err');
++    clearInterval(tick);
++    status.title = '';
++    status.classList.remove('titan-msw-cd');
++    gotAt = Date.now();
+     if (busy) {
+-      const left = s.eta_s != null ? Math.max(0, s.eta_s - s.elapsed_s) : null;
+-      const what = s.phase === 'stopping' ? 'stopping' : 'loading';
+-      status.textContent = `${models[s.target].label} ${what}` + (left != null ? ` · ~${fmt(left)}` : ` · ${fmt(s.elapsed_s)}`);
++      countdown(s);
++      tick = setInterval(() => countdown(s), 1000);
+     } else if (parked) {
+       status.textContent = 'idle · starts when you type';
+     } else if (s.phase === 'failed') {
+@@ -129,6 +142,43 @@
+     return busy;
+   }
+ 
++  // Approximate countdown: the switcher's estimate for the whole switch (stop + start; median of this machine's last
++  // starts, or a first estimate) minus the time since. Past the estimate it says so instead of sitting at 0.
++  let cd = null;                       // persistent nodes, so the bar's width transition stays smooth
++  function countdown(s) {
++    const label = models[s.target] ? models[s.target].label : 'Model';
++    const what = s.phase === 'stopping' ? 'switching' : 'loading';
++    const whole = s.switch_eta_s != null && s.switch_elapsed_s != null;
++    const total = whole ? s.switch_eta_s : s.eta_s;
++    const el = (whole ? s.switch_elapsed_s : s.elapsed_s) + (Date.now() - gotAt) / 1000;
++    let t, frac = null;
++    if (total == null) {
++      t = `${fmt(el)} so far`;
++    } else {
++      const left = total - el;
++      frac = Math.min(1, Math.max(0, el / total));
++      if (left > 0) t = `about ${fmt(Math.max(1, left))} left`;
++      else if (-left < Math.max(20, 0.5 * total)) t = 'almost ready…';
++      else t = `${fmt(el)} · slower than usual`;   // time first: a crowded bar cuts the end
++    }
++    if (!cd || cd.lbl.parentNode !== status) {
++      status.textContent = '';
++      cd = { lbl: document.createElement('span'), txt: document.createElement('span'),
++             track: document.createElement('span'), bar: document.createElement('span') };
++      cd.lbl.className = 'titan-msw-lbl';
++      cd.txt.className = 'titan-msw-t';
++      cd.track.className = 'titan-msw-track';
++      cd.bar.className = 'titan-msw-bar';
++      status.append(cd.lbl, cd.txt, cd.track, cd.bar);
++    }
++    status.classList.add('titan-msw-cd');
++    cd.lbl.textContent = `${label} ${what} ·`;
++    cd.txt.textContent = t;
++    cd.track.style.display = cd.bar.style.display = frac == null ? 'none' : '';
++    cd.bar.style.width = `${Math.round((frac || 0) * 100)}%`;
++    status.title = total != null ? `Estimate: about ${fmt(total)} in all (from the last starts on this machine)` : '';
++  }
++
+   function toast(msg) {
+     try { window.uiModule && window.uiModule.showToast(msg); } catch (_) {}
+   }

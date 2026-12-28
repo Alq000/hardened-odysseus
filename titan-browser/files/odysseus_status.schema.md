@@ -34,7 +34,7 @@ cause rewrites. A field is `null` when its source does not report it.
 ## `model` — the local-model slot (glm53 or qwen4)
 | field | meaning |
 |---|---|
-| `state` | `stopped` (no server), `starting` (socket there, server loading or compiling), `ready` (idle), `busy` (generating), `queued` (requests waiting, none running) |
+| `state` | `stopped` (no server), `starting` (socket there, server loading or compiling), `parked` (stopped after idle by the model switch; the next chat request starts it again), `ready` (idle), `busy` (generating), `queued` (requests waiting, none running) |
 | `slot` | `glm53` or `qwen4`, from the served model name |
 | `name` | served model id |
 | `max_model_len` | context length the server was started with |

@@ -1,0 +1,48 @@
+/usr/local/lib/python3.14/dist-packages/vllm/distributed/device_communicators/all_reduce_utils.py:246:def can_actually_p2p(
+/usr/local/lib/python3.14/dist-packages/vllm/distributed/device_communicators/all_reduce_utils.py:346:def gpu_p2p_access_check(src: int, tgt: int) -> bool:
+index, driver_version, pcie.link.gen.max, pcie.link.gen.current, pcie.link.width.max, pcie.link.width.current
+0, 620.73.04, 4, 1, 16, 16
+1, 620.73.04, 4, 1, 16, 16
+    BAR1 Memory Usage
+        Total                                          : 256 MiB
+        Used                                           : 1 MiB
+--
+    BAR1 Memory Usage
+        Total                                          : 256 MiB
+        Used                                           : 15 MiB
+	[4mGPU0	GPU1	CPU Affinity	NUMA Affinity	GPU NUMA ID[0m
+GPU0	 X 	NODE	0-47	0		N/A
+GPU1	NODE	 X 	0-47	0		N/A
+
+Legend:
+
+  X    = Self
+  SYS  = Connection traversing PCIe as well as the SMP interconnect between NUMA nodes (e.g., QPI/UPI)
+  NODE = Connection traversing PCIe as well as the interconnect between PCIe Host Bridges within a NUMA node
+  PHB  = Connection traversing PCIe as well as a PCIe Host Bridge (typically the CPU)
+  PXB  = Connection traversing multiple PCIe bridges (without traversing the PCIe Host Bridge)
+  PIX  = Connection traversing at most a single PCIe bridge
+  NV#  = Connection traversing a bonded set of # NVLinks
+ 	[4mGPU0	GPU1	[0m
+ GPU0	X	GNS	
+ GPU1	GNS	X	
+
+Legend:
+
+  X    = Self
+  OK   = Status Ok
+  CNS  = Chipset not supported
+  GNS  = GPU not supported
+  TNS  = Topology not supported
+  NS   = Not supported
+  DR   = Disabled by regkey
+  U    = Unknown
+
+[exit code 0]
+NVRM version: NVIDIA UNIX Open Kernel Module for x86_64  620.73.04  Release Build  (root@)  
+GCC version:  gcc version 16.2.1 20260810 (GCC) 
+    Product Name                                       : NVIDIA GeForce RTX 3090
+    VBIOS Version                                      : 94.02.59.00.D6
+    Board Part Number                                  : N/A
+
+[exit code 0]

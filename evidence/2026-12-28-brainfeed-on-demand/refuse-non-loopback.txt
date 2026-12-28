@@ -1,0 +1,6 @@
+--- non-loopback socket ---
+curl http_code=000
+Listening on 0.0.0.0:8768 as 3.
+Communication attempt on fd 3.
+Execing /work/eeg/.venv/bin/python (/work/eeg/.venv/bin/python -I /work/eeg/service/brainfeed.py --replay /models-cc/eeg/ds005540/sub-10/eeg/sub-10_task-emotion_run-01_eeg.edf --idle-exit 5)
+brainfeed: refusing a socket on 0.0.0.0 - loopback (127.0.0.1) only

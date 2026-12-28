@@ -1,0 +1,14 @@
+1. port held by systemd-socket-activate; brainfeed (Python) processes before any viewer: 0
+2. panel connects -> service started, hello after 2.6 s (loads the recording); type=hello
+3. frames while viewing: 30 in 3 s; processes: 1
+4. viewer gone -> paused: CPU used in 5 s while paused = 0.00 s
+5. exited after 21 s without a viewer (idle-exit 20 s); processes now: 0
+--- service log ---
+Listening on 127.0.0.1:8767 as 3.
+Communication attempt on fd 3.
+Execing /work/eeg/.venv/bin/python (/work/eeg/.venv/bin/python -I /work/eeg/service/brainfeed.py --replay /models-cc/eeg/ds005540/sub-10/eeg/sub-10_task-emotion_run-01_eeg.edf --start 1000 --idle-exit 20.0)
+brainfeed: http://127.0.0.1:8767/panel/  (REPLAY sub-10_task-emotion_run-01_eeg.edf, 64 ch, 600 Hz) [socket-activated]; idle exit 20 s
+brainfeed: no viewer - paused
+brainfeed: viewer connected - running
+brainfeed: no viewer - paused
+brainfeed: no viewer for 20 s - exiting

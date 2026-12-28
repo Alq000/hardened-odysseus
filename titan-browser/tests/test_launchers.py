@@ -278,9 +278,11 @@ def test_phone_server_binds_the_wireguard_address_only(env):
     srv = conf[conf.index("listen 10.7.0.1:7001"):]
     assert "10.7.0.1:7001" in host_map(conf) and "if ($ody_host_ok = 0) { return 421; }" in srv
     assert re.search(r"allow 10\.7\.0\.2/32;\s*deny all;", srv)
-    for loc in ("bar.js", "metrics", "vmetrics", "browser/frame", "browser/state", "gate/"):   # login everywhere
+    for loc in ("bar.js", "metrics", "vmetrics", "browser/frame", "browser/state", "gate/", "model/"):  # login everywhere
         line = next(l for l in srv.splitlines() if "location" in l and loc in l)
         assert "auth_request /__titan_auth" in line, line
+    ml = next(l for l in srv.splitlines() if "location" in l and "model/" in l)   # exactly these switcher ops
+    assert re.search(r"model/\((\?<msw_op>)?state\|switch\|warm\|idle\)\$", ml), ml
     app = next(c["argv"] for c in calls if c["tool"] == "podman" and name_of(c["argv"]) == "ody-app")
     assert "AUTH_ENABLED=true" in app and any(x.startswith("ALLOWED_ORIGINS=") and "http://10.7.0.1:7001" in x for x in app)
 

@@ -290,3 +290,19 @@ def test_ctl_restart_is_fixed(ctl):
 def test_ctl_socket_is_private(ctl):
     sock, _, _ = ctl
     assert oct(os.stat(sock).st_mode & 0o777) == "0o600"
+
+
+def test_gate_trusted_preset_one_click_not_mail(gate):
+    ask, ui, _ = gate
+    st, b = http(ui, "GET", "/policy?session=p1")
+    assert st == 200 and "mail_send" not in b["presets"]["trusted"] and "br_click" in b["presets"]["trusted"]
+    assert http(ui, "POST", "/preset", {"session": "p1", "preset": "trusted"})[0] == 403        # needs header/origin
+    assert http(ask, "POST", "/preset", {"session": "p1", "preset": "trusted"}, OK)[0] == 404   # never from the agent side
+    st, b = http(ui, "POST", "/preset", {"session": "p1", "preset": "trusted"}, OK)
+    assert st == 200 and all(b["auto"][t] for t in ("br_click", "br_type", "br_press", "ws_install", "ws_make_images",
+                                                       "ws_make_video", "ws_video")) and not b["auto"]["mail_send"]
+    for tool in ("br_type", "ws_install", "ws_video"):
+        assert http(ask, "POST", "/ask", {"tool": tool, "session": "p1", "summary": "x"})[1]["allow"] is True
+    st, b = http(ui, "POST", "/preset", {"session": "p1", "preset": "trusted", "on": False}, OK)
+    assert st == 200 and not any(b["auto"].values())
+    assert http(ui, "POST", "/preset", {"session": "p1", "preset": "everything"}, OK)[0] == 400

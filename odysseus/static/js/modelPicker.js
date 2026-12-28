@@ -755,7 +755,8 @@ async function _pick(m) {
     const sessions = _deps.getSessions();
     const current = sessions.find(x => x.id === currentSessionId);
     const pending = _deps.getPendingChat();
-    if ((current && current.model) || (pending && pending.modelId)) return;
+    const _titanCur = (current && current.model) || (pending && pending.modelId) || '';  // titan patch 74
+    if (_titanCur && !(detail.replaceModel && _titanCur === detail.replaceModel)) return;
 
     if (window.modelsModule && window.modelsModule.refreshModels) {
       try { await window.modelsModule.refreshModels(false); } catch (_) {}

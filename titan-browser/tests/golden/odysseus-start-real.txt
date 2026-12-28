@@ -20,5 +20,6 @@ nginx -e ~/.local/share/odysseus-nginx/error.log -p ~/.local/share/odysseus-ngin
 nginx -t -q -e ~/.local/share/odysseus-nginx/error.log -p ~/.local/share/odysseus-nginx -c ~/.local/share/odysseus-nginx/nginx.conf
 python3-service br_proxy.py unix ~/.local/share/odysseus-browser/proxy/proxy.sock
 python3-service gate.py ~/.local/share/odysseus-gate/ask/ask.sock ~/.local/share/odysseus-nginx/gate.sock ~/.local/share/odysseus-gate/state
+python3-service model_switch.py ~/.local/share/odysseus-nginx/model.sock ~/.local/share/odysseus-model
 python3-service odysseus_status.py $TMP/run/odysseus
 python3-service ws_mcp.py ~/.local/share/odysseus-ws/sock/ws.sock ~/.local/share/odysseus-gate/ask/ask.sock

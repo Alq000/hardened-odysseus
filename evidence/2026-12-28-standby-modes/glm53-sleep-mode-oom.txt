@@ -1,0 +1,7 @@
+# glm53 (ExLlamaV3 vLLM fork v0.1.dev20073) started with --enable-sleep-mode (plain, no file backup)
+# result: weight loading fails with CUDA OOM at layer ~16 on both GPUs; engine never comes up
+306:CUDA Error: out of memory at /workspace/csrc/cumem_allocator.cpp:163
+323:CUDA Error: out of memory at /workspace/csrc/cumem_allocator.cpp:163
+354:(Worker_TP1 pid=415) ERROR 12-28 00:23:45 [multiproc_executor.py:944] torch.OutOfMemoryError: CUDA out of memory. Tried to allocate 172.00 MiB. GPU 1 has a total capacity of 23.58 GiB of which 192.06 MiB is free. Including non-PyTorch memory, this process has 22.71 GiB memory in use. Of the allocated memory 22.02 GiB is allocated by PyTorch, with 12.08 GiB allocated in private pools (e.g., CUD
+386:(Worker_TP0 pid=403) ERROR 12-28 00:23:45 [multiproc_executor.py:944] torch.OutOfMemoryError: CUDA out of memory. Tried to allocate 186.00 MiB. GPU 0 has a total capacity of 23.58 GiB of which 89.94 MiB is free. Including non-PyTorch memory, this process has 23.38 GiB memory in use. Of the allocated memory 22.69 GiB is allocated by PyTorch, with 12.59 GiB allocated in private pools (e.g., CUDA
+510:(APIServer pid=328) RuntimeError: Engine core initialization failed. See root cause above. Failed core proc(s): {}

@@ -1,0 +1,3 @@
+overlay written to /work/.gpu-home/kda-overlay: kda.py, gdn_attn.py
+(APIServer pid=40846) [titan-hook] vllm.models.glm5next.nvidia.kda <- /work/.gpu-home/kda-overlay/kda.py
+(APIServer pid=40846) [titan-hook] vllm.v1.attention.backends.gdn_attn <- /work/.gpu-home/kda-overlay/gdn_attn.py

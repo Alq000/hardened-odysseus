@@ -1,0 +1,123 @@
+--- /tmp/titanModelSwitch.pre-idle.js	2026-12-27 23:47:05.355156037 +0000
++++ /work/odysseus/static/js/titanModelSwitch.js	2026-12-28 00:15:25.839281050 +0000
+@@ -2,17 +2,25 @@
+ // Talks to titan's model switcher (launcher nginx /__overlay/model/state|switch -> model_switch.py, a unix socket
+ // that only the launcher's nginx reaches; writes need the X-Titan-Dial header + an allowed Origin, like the gate).
+ // Hidden when the switcher isn't there (plain Odysseus, phone without it): nothing changes then.
++// Auto-idle: a model the switcher stopped after idle ("parked") shows dimmed; typing in the chat box starts it
++// (POST warm, at most every 30 s), so it is usually up by the time the message is sent. A message sent earlier
++// just waits for it (the switcher holds the request).
+ (() => {
+   const BASE = '/__overlay/model/';
+-  let wrap = null, status = null, keys = [], models = {}, last = null, prevServed = null, timer = null;
++  let wrap = null, status = null, keys = [], models = {}, last = null, prevServed = null, timer = null, warmedAt = 0;
+ 
+   const css = `
+     .titan-msw { margin-right: 6px; }
++    .chat-input-bottom > .chat-input-right:has(.titan-msw-status) { flex: 0 1 auto; min-width: 0; }
+     .titan-msw.titan-msw-none::before { opacity: 0; }
+     .titan-msw .mode-toggle-btn:disabled { cursor: progress; }
++    .titan-msw.titan-msw-parked::before { opacity: .35; }
++    .titan-msw.titan-msw-parked .mode-toggle-btn.active { outline: 1px dashed currentColor; outline-offset: -3px;
++      border-radius: 999px; }
+     .titan-msw.titan-msw-busy::before { animation: titan-msw-pulse 1.2s ease-in-out infinite; }
+     @keyframes titan-msw-pulse { 50% { opacity: .35; } }
+-    .titan-msw-status { font-size: 11px; margin-right: 6px; white-space: nowrap;
++    .titan-msw-status { font-size: 11px; margin-right: 6px; white-space: nowrap; min-width: 0; flex: 0 1 auto;
++      overflow: hidden; text-overflow: ellipsis;
+       color: color-mix(in srgb, var(--fg) 55%, transparent); font-variant-numeric: tabular-nums; }
+     .titan-msw-status.err { color: var(--danger, #e5484d); }
+     @container chatbar (max-width: 520px) { .titan-msw-status { display: none; } }
+@@ -61,11 +69,16 @@
+ 
+   function render(s) {
+     const busy = s.phase === 'stopping' || s.phase === 'starting';
+-    const shown = busy ? s.target : s.current;
++    const parked = s.phase === 'parked' && s.parked;
++    const shown = busy ? s.target : (parked ? s.parked : s.current);
+     const wasBusy = last && (last.phase === 'stopping' || last.phase === 'starting');
+-    if (busy && !wasBusy) prevServed = last && last.current ? models[last.current].served : null;
++    if (busy && !wasBusy) {
++      const prev = last && (last.current || (last.phase === 'parked' && last.parked));   // a parked model counts
++      prevServed = prev ? models[prev].served : null;
++    }
+     const i = keys.indexOf(shown);
+     wrap.classList.toggle('titan-msw-busy', busy);
++    wrap.classList.toggle('titan-msw-parked', !!parked);
+     wrap.classList.toggle('mode-right', keys.length === 2 && i === 1);
+     wrap.classList.toggle('mode-mid', keys.length === 3 && i === 1);
+     wrap.classList.toggle('mode-third', keys.length === 3 && i === 2);
+@@ -81,6 +94,8 @@
+       const left = s.eta_s != null ? Math.max(0, s.eta_s - s.elapsed_s) : null;
+       const what = s.phase === 'stopping' ? 'stopping' : 'loading';
+       status.textContent = `${models[s.target].label} ${what}` + (left != null ? ` · ~${fmt(left)}` : ` · ${fmt(s.elapsed_s)}`);
++    } else if (parked) {
++      status.textContent = 'idle · starts when you type';
+     } else if (s.phase === 'failed') {
+       status.textContent = 'switch failed';
+       status.classList.add('err');
+@@ -90,13 +105,24 @@
+       status.textContent = '';
+     }
+     const ram = s.ram ? ` · RAM free ${Math.round(s.ram.available_gb)} of ${Math.round(s.ram.total_gb)} GB` : '';
++    const idle = s.auto_idle && s.auto_idle.minutes ? ` · stops after ${s.auto_idle.minutes} min without use` : '';
+     wrap.title = (busy ? `Switching to ${models[s.target].label}` :
+-      s.current ? `Local model: ${models[s.current].label}` : 'No local model running') +
++      parked ? `${models[s.parked].label} stopped after idle - it starts again when you type or send` :
++      s.current ? `Local model: ${models[s.current].label}${idle}` : 'No local model running') +
+       (s.error ? ` - last error: ${s.error}` : '') + ram + (s.simulated ? ' (dev: simulated switch)' : '');
+     // A finished switch: chats that used the previous local model move to the new one (others are left alone).
++    // Not after a parked model woke up (same model: nothing to change). Picking a model on the welcome screen reloads
++    // the page in Odysseus, so a draft in the message box is kept across that reload (restored in start()).
+     if (wasBusy && s.phase === 'ready' && s.current) {
+       const served = models[s.current].served;
+-      document.dispatchEvent(new CustomEvent('odysseus:auto-select-model', { detail: { modelId: served, replaceModel: prevServed } }));
++      const box = document.getElementById('message');
++      if (box && box.value) {
++        sessionStorage.setItem('titan-msw-draft', box.value);
++        setTimeout(() => sessionStorage.removeItem('titan-msw-draft'), 3000);   // no reload happened
++      }
++      if (served !== prevServed) {
++        document.dispatchEvent(new CustomEvent('odysseus:auto-select-model', { detail: { modelId: served, replaceModel: prevServed } }));
++      }
+       toast(`${models[s.current].label} is ready`);
+     }
+     last = s;
+@@ -138,13 +164,37 @@
+     poll();
+   }
+ 
++  async function warm() {
++    // the switcher decides (nothing to do unless a model is parked); the view may be up to 15 s old
++    if (!last || last.phase === 'starting' || last.phase === 'stopping' || Date.now() - warmedAt < 30000) return;
++    warmedAt = Date.now();
++    try {
++      const r = await fetch(BASE + 'warm', {
++        method: 'POST', credentials: 'same-origin', cache: 'no-store',
++        headers: { 'Content-Type': 'application/json', 'X-Titan-Dial': '1' }, body: '{}',
++      });
++      const j = await r.json().catch(() => ({}));
++      if (r.status === 503) toast(j.error || 'The local model can\'t start right now');
++      if (j.nothing_to_do) return;
++    } catch (_) { /* the next poll shows the state */ }
++    poll();
++  }
++
+   async function start() {
+     let s;
+     try { s = await getState(); } catch (_) { return; }  // no switcher here: stay invisible
+     if (!build(s)) return;
++    const draft = sessionStorage.getItem('titan-msw-draft');
++    const box = document.getElementById('message');
++    if (draft && box && !box.value) {
++      box.value = draft;
++      box.dispatchEvent(new Event('input', { bubbles: true }));
++    }
++    sessionStorage.removeItem('titan-msw-draft');
+     render(s);
+     poll();
+     document.addEventListener('visibilitychange', () => { if (!document.hidden) poll(); });
++    document.addEventListener('input', e => { if (e.target && e.target.id === 'message') warm(); }, true);
+   }
+   start();
+ })();

@@ -12,7 +12,7 @@ BACKENDS = ["thin"] + [b for b, mod in (("openai_agents", "agents"), ("pydantic_
 
 
 class FakeLLM(BaseHTTPRequestHandler):
-    script, seen = [], []
+    script, seen, reject_images = [], [], False
 
     def log_message(self, *a):
         pass
@@ -20,7 +20,18 @@ class FakeLLM(BaseHTTPRequestHandler):
     def do_POST(self):
         body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
         FakeLLM.seen.append(body)
+        if FakeLLM.reject_images and '"image_url"' in json.dumps(body):   # like vLLM serving a text-only model
+            msg = b'{"error": {"message": "At most 0 image(s) may be provided in one prompt."}}'
+            self.send_response(400); self.send_header("Content-Length", str(len(msg))); self.end_headers()
+            self.wfile.write(msg)
+            return
         step = FakeLLM.script.pop(0) if FakeLLM.script else {"content": "done"}
+        if body.get("stream") is False:              # titan patch 77: plain (non-streamed) calls, e.g. the summary
+            data = json.dumps({"choices": [{"index": 0, "message": {"role": "assistant", "content": step.get("content", "")},
+                                            "finish_reason": "stop"}]}).encode()
+            self.send_response(step.get("status", 200)); self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(data))); self.end_headers(); self.wfile.write(data)
+            return
         self.send_response(200); self.send_header("Content-Type", "text/event-stream"); self.end_headers()
         def ev(delta, fin=None):
             self.wfile.write(b"data: " + json.dumps({"id": "x", "object": "chat.completion.chunk", "created": 1,
@@ -33,15 +44,15 @@ class FakeLLM(BaseHTTPRequestHandler):
                 ev({"content": w + " "})
         for i, (name, args) in enumerate(step.get("calls", [])):
             ev({"tool_calls": [{"index": i, "id": f"c{i}", "function": {"name": name, "arguments": ""}}]})
-            ev({"tool_calls": [{"index": i, "function": {"arguments": json.dumps(args)}}]})
-        ev({}, "tool_calls" if step.get("calls") else "stop")
+            ev({"tool_calls": [{"index": i, "function": {"arguments": args if isinstance(args, str) else json.dumps(args)}}]})
+        ev({}, step.get("finish") or ("tool_calls" if step.get("calls") else "stop"))
         self.wfile.write(b'data: {"id":"x","object":"chat.completion.chunk","created":1,"model":"m","choices":[],'
                          b'"usage":{"prompt_tokens":10,"completion_tokens":5,"total_tokens":15}}\n\ndata: [DONE]\n\n')
 
 
 @pytest.fixture()
 def llm():
-    FakeLLM.script, FakeLLM.seen = [], []
+    FakeLLM.script, FakeLLM.seen, FakeLLM.reject_images = [], [], False
     srv = ThreadingHTTPServer(("127.0.0.1", 0), FakeLLM)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     yield f"http://127.0.0.1:{srv.server_port}/v1/chat/completions"
@@ -116,6 +127,7 @@ def test_gate_denial_becomes_exact_approval_and_ends_turn(llm, monkeypatch, back
 def test_round_limit_forces_a_final_answer_without_tools(llm, monkeypatch):
     from src.titan_harness import thin
     FakeLLM.script = [{"calls": [("web_search", {"query": str(i)})]} for i in range(3)] + [{"content": "Best effort."}]
+    monkeypatch.setattr(thin, "_round_limit", lambda t: t.max_rounds)   # titan patch 76: Odysseus's limit (3)
     evs, _ = collect(make_turn(llm, monkeypatch, []), thin)
     assert len(FakeLLM.seen) == 4 and "tools" not in FakeLLM.seen[-1]
     assert any(e.get("data", {}).get("exhausted") for e in evs if e.get("type") == "metrics")

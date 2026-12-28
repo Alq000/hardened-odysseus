@@ -61,6 +61,7 @@ MLS="$HOME/.local/share/odysseus-mail/sock"; MAILCONF="$HOME/.config/odysseus/ag
 OAUTHCONF="$HOME/.config/odysseus/mail-oauth.env"   # OAuth client ids for YOUR mail accounts in Odysseus (see below)
 PHONECONF="$HOME/.config/odysseus/phone.env"         # phone access over WireGuard only (see 'odysseus phone-help')
 GATED="$HOME/.local/share/odysseus-gate"; GASK="$GATED/ask"; GUI_SOCK="$NGX/gate.sock"
+MSWD="$HOME/.local/share/odysseus-model"; MSW_SOCK="$NGX/model.sock"   # model_switch.py: GLM/Qwen switch button
 PORT=7001; APP_PORT=7011
 # shellcheck disable=SC2034  # upstream, for reference (update uses the clone's origin)
 REPO=https://github.com/odysseus-dev/odysseus.git
@@ -86,6 +87,7 @@ if [ "${ODY_DEV:-0}" = 1 ]; then
   BRD="$D/browser"; BRS="$BRD/sock"; BRP="$BRD/profile"; BRV="$BRD/vault"; BRX="$BRD/proxy"; NOAG="$D/no-agent"
   MLS="$D/mail/sock"; MAILCONF=/nonexistent; OAUTHCONF="$D/mail-oauth.env"
   GATED="$D/gate"; GASK="$GATED/ask"; GUI_SOCK="$NGX/gate.sock"
+  MSWD="$D/model"; MSW_SOCK="$NGX/model.sock"
   PORT=7101; APP_PORT=7111; BIND=127.0.0.2
   POD=ody-dev; CN=dev; BRN=dev-browser
   IMG=$(cat "$D/image" 2>/dev/null || cat "$HOME/.local/share/odysseus/image" 2>/dev/null || echo localhost/odysseus:9d0d372)
@@ -157,7 +159,8 @@ phone_server() {   # phone_server <wireguard ip> "<allow ...; allow ...;>" - ngi
     location = /__overlay/vmetrics { auth_request /__titan_auth; proxy_pass http://unix:$GS/glm53.sock:/metrics; proxy_connect_timeout 2s; proxy_read_timeout 5s; add_header Cache-Control "no-store"; }
     location = /__overlay/browser/frame { auth_request /__titan_auth; proxy_pass http://unix:$BRS/view.sock:/frame\$is_args\$args; proxy_connect_timeout 2s; proxy_read_timeout 10s; }
     location = /__overlay/browser/state { auth_request /__titan_auth; proxy_pass http://unix:$BRS/view.sock:/state; proxy_connect_timeout 2s; proxy_read_timeout 5s; }
-    location ~ ^/__overlay/gate/(?<gate_op>pending|decide|policy)\$ { auth_request /__titan_auth; proxy_pass http://unix:$GUI_SOCK:/\$gate_op\$is_args\$args; proxy_connect_timeout 2s; proxy_read_timeout 5s; }
+    location ~ ^/__overlay/gate/(?<gate_op>pending|decide|policy|preset)\$ { auth_request /__titan_auth; proxy_pass http://unix:$GUI_SOCK:/\$gate_op\$is_args\$args; proxy_connect_timeout 2s; proxy_read_timeout 5s; }
+    location ~ ^/__overlay/model/(?<msw_op>state|switch|warm|idle)\$ { auth_request /__titan_auth; proxy_pass http://unix:$MSW_SOCK:/\$msw_op; proxy_connect_timeout 2s; proxy_read_timeout 5s; }
     location /__overlay/ { return 404; }
     location / {
       proxy_pass http://127.0.0.1:$APP_PORT;
@@ -308,6 +311,11 @@ print(" ".join(out))' "$WG_ADDR" "$PHONE_PEERS") || die "phone access: bad PHONE
       fi
     fi
     GATE_ORIGINS="$ORIGINS" python3 -I "$SHARE/gate.py" "$GASK/ask.sock" "$GUI_SOCK" "$GATED/state" & GT=$!
+    # model switch button: the real one runs titan's glm53/qwen4 launchers; the dev one only simulates.
+    # Auto-idle: the model stops after MODEL_SWITCH_IDLE_MIN minutes without work (RAM + VRAM freed) and starts again
+    # when you type or send (default here; change it in the overlay menu, 0 = never; saved in $MSWD/settings.json)
+    MODEL_SWITCH_DRY=$DEV MODEL_SWITCH_IDLE_MIN=10 GATE_ORIGINS="$ORIGINS" \
+      python3 -I "$SHARE/model_switch.py" "$MSW_SOCK" "$MSWD" & MSW=$!
     # status export for polybar/dashboards (see $SHARE/odysseus_status.schema.md): status.json + status.sock
     if [ $DEV = 1 ]; then STOUT="$D/status"; ST_H3="$D/h3img"; else STOUT="${XDG_RUNTIME_DIR:-/tmp/odysseus-$(id -u)}/odysseus"; ST_H3="$HOME/.local/share/h3img"; fi
     STATUS_GATE_SOCK="$GUI_SOCK" STATUS_BROWSER_SOCK="$BRS/view.sock" STATUS_MODEL_SOCK="$GS/glm53.sock" \
@@ -377,8 +385,13 @@ http {
       proxy_connect_timeout 2s;
       proxy_read_timeout 5s;
     }
-    location ~ ^/__overlay/gate/(pending|decide|policy)$ {
+    location ~ ^/__overlay/gate/(pending|decide|policy|preset)$ {
       proxy_pass http://unix:$GUI_SOCK:/\$1\$is_args\$args;
+      proxy_connect_timeout 2s;
+      proxy_read_timeout 5s;
+    }
+    location ~ ^/__overlay/model/(state|switch|warm|idle)$ {
+      proxy_pass http://unix:$MSW_SOCK:/\$1;
       proxy_connect_timeout 2s;
       proxy_read_timeout 5s;
     }
@@ -404,7 +417,7 @@ $PHONE_SERVER
 NGINX
     nginx -t -q -e "$NGX/error.log" -p "$NGX" -c "$NGX/nginx.conf" || die "nginx config test failed (see $NGX/error.log)"
     nginx -e "$NGX/error.log" -p "$NGX" -c "$NGX/nginx.conf" -g 'daemon off;' & NG=$!
-    trap 'echo; echo "odysseus: stopping"; podman pod stop -t 10 "$POD" >/dev/null 2>&1; kill "$NG" "$WS" "$GT" "$SD" $MA 2>/dev/null || true; br_stop' EXIT INT TERM   # || true: under set -e a service that already exited (Ctrl+C reaches them too) skipped br_stop
+    trap 'echo; echo "odysseus: stopping"; podman pod stop -t 10 "$POD" >/dev/null 2>&1; kill "$NG" "$WS" "$GT" "$MSW" "$SD" $MA 2>/dev/null || true; br_stop' EXIT INT TERM   # || true: under set -e a service that already exited (Ctrl+C reaches them too) skipped br_stop
     br_launch        # the browser loads while the pod starts; br_wait below
 
     # dev: always a fresh pod, so its firewall (dev_fw.py) is in place before any of its containers starts
@@ -584,6 +597,7 @@ NGINX
     pkill -f "$SHARE/ws_mcp.py $WSS/ws.sock" 2>/dev/null || true
     pkill -f "$SHARE/mail_mcp.py $MLS/mail.sock" 2>/dev/null || true
     pkill -f "$SHARE/gate.py $GASK/ask.sock" 2>/dev/null || true
+    pkill -f "$SHARE/model_switch.py $MSW_SOCK" 2>/dev/null || true
     br_stop
     echo "odysseus: stopped" ;;
 

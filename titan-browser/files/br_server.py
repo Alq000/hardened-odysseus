@@ -449,6 +449,11 @@ class Browser:
                         raise ValueError(f"password {secret} belongs to {match[0]['site']}, not {host}")
                     text = match[0]["password"]
                 loc, x, y = await self.element(page, a.get("element"))
+                # 12-27 leak audit: a stored password goes only into a password field. In a text field its value
+                # would show up in the next page listing / screenshot, i.e. the model would see the password.
+                if secret and not await loc.evaluate("e => e.tagName === 'INPUT' && e.type === 'password'"):
+                    raise ValueError(f"element {a.get('element')} is not a password field - a stored password can "
+                                     "only be typed into a password field")
                 await page.mouse.click(x, y)
                 if a.get("clear", True):
                     await loc.fill("")

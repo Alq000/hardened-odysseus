@@ -1,0 +1,80 @@
+corpus 3268530 tokens
+  tp2-auto ctx 2000 rep 0: ttft 0.386 s, decode 115.45 tok/s
+  tp2-auto ctx 2000 rep 1: ttft 0.333 s, decode 114.92 tok/s
+  tp2-auto ctx 2000 rep 2: ttft 0.33 s, decode 114.96 tok/s
+tp2-auto ctx 2000: decode median 115.0 tok/s (114.9-115.5), ttft median 0.33 s
+  tp2-auto ctx 15000 rep 0: ttft 2.871 s, decode 114.55 tok/s
+  tp2-auto ctx 15000 rep 1: ttft 2.781 s, decode 114.52 tok/s
+  tp2-auto ctx 15000 rep 2: ttft 2.776 s, decode 114.49 tok/s
+tp2-auto ctx 15000: decode median 114.5 tok/s (114.5-114.5), ttft median 2.78 s
+tp2-auto ctx 40000: SKIPPED (server max_model_len 40128)
+corpus 3268530 tokens
+  tp2 ctx 2000 rep 0: ttft 0.394 s, decode 118.7 tok/s
+  tp2 ctx 2000 rep 1: ttft 0.323 s, decode 118.48 tok/s
+  tp2 ctx 2000 rep 2: ttft 0.323 s, decode 118.29 tok/s
+tp2 ctx 2000: decode median 118.5 tok/s (118.3-118.7), ttft median 0.32 s
+  tp2 ctx 15000 rep 0: ttft 2.827 s, decode 118.27 tok/s
+  tp2 ctx 15000 rep 1: ttft 2.749 s, decode 118.19 tok/s
+  tp2 ctx 15000 rep 2: ttft 2.759 s, decode 118.14 tok/s
+tp2 ctx 15000: decode median 118.2 tok/s (118.1-118.3), ttft median 2.76 s
+  tp2 ctx 40000 rep 0: ttft 7.164 s, decode 117.56 tok/s
+  tp2 ctx 40000 rep 1: ttft 7.21 s, decode 117.38 tok/s
+  tp2 ctx 40000 rep 2: ttft 7.119 s, decode 117.06 tok/s
+tp2 ctx 40000: decode median 117.4 tok/s (117.1-117.6), ttft median 7.16 s
+corpus 3268530 tokens
+Traceback (most recent call last):
+  File "/work/evals/speed/qwen4_speed.py", line 86, in <module>
+    main()
+    ~~~~^^
+  File "/work/evals/speed/qwen4_speed.py", line 70, in main
+    ch = json.loads(line[6:])["choices"]
+         ~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^
+KeyError: 'choices'
+corpus 3269383 tokens
+  pp2 ctx 2000 rep 0: ttft 0.468 s, decode 95.73 tok/s
+  pp2 ctx 2000 rep 1: ttft 0.342 s, decode 96.29 tok/s
+  pp2 ctx 2000 rep 2: ttft 0.341 s, decode 96.07 tok/s
+pp2 ctx 2000: decode median 96.1 tok/s (95.7-96.3), ttft median 0.34 s
+  pp2 ctx 15000 rep 0: ttft 1.702 s, decode 95.91 tok/s
+  pp2 ctx 15000 rep 1: ttft 1.657 s, decode 95.72 tok/s
+  pp2 ctx 15000 rep 2: ttft 1.717 s, decode 95.91 tok/s
+pp2 ctx 15000: decode median 95.9 tok/s (95.7-95.9), ttft median 1.70 s
+  pp2 ctx 40000 rep 0: ttft 4.159 s, decode 94.12 tok/s
+  pp2 ctx 40000 rep 1: ttft 4.128 s, decode 94.27 tok/s
+  pp2 ctx 40000 rep 2: ttft 4.198 s, decode 94.1 tok/s
+pp2 ctx 40000: decode median 94.1 tok/s (94.1-94.3), ttft median 4.16 s
+corpus 3269395 tokens
+Traceback (most recent call last):
+  File "/work/evals/speed/qwen4_speed.py", line 86, in <module>
+    main()
+    ~~~~^^
+  File "/work/evals/speed/qwen4_speed.py", line 70, in main
+    ch = json.loads(line[6:])["choices"]
+         ~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^
+KeyError: 'choices'
+corpus 3269395 tokens
+  tp2-ll ctx 2000 rep 0: ttft 0.564 s, decode 113.37 tok/s
+  tp2-ll ctx 2000 rep 1: ttft 0.434 s, decode 115.17 tok/s
+  tp2-ll ctx 2000 rep 2: ttft 0.447 s, decode 114.59 tok/s
+tp2-ll ctx 2000: decode median 114.6 tok/s (113.4-115.2), ttft median 0.45 s
+  tp2-ll ctx 15000 rep 0: ttft 3.51 s, decode 115.42 tok/s
+  tp2-ll ctx 15000 rep 1: ttft 3.541 s, decode 115.4 tok/s
+  tp2-ll ctx 15000 rep 2: ttft 3.452 s, decode 115.41 tok/s
+tp2-ll ctx 15000: decode median 115.4 tok/s (115.4-115.4), ttft median 3.51 s
+  tp2-ll ctx 40000 rep 0: ttft 9.291 s, decode 113.71 tok/s
+  tp2-ll ctx 40000 rep 1: ttft 9.333 s, decode 112.68 tok/s
+  tp2-ll ctx 40000 rep 2: ttft 9.434 s, decode 113.98 tok/s
+tp2-ll ctx 40000: decode median 113.7 tok/s (112.7-114.0), ttft median 9.33 s
+corpus 3269395 tokens
+Traceback (most recent call last):
+  File "/work/evals/speed/qwen4_speed.py", line 86, in <module>
+    main()
+    ~~~~^^
+  File "/work/evals/speed/qwen4_speed.py", line 70, in main
+    ch = json.loads(line[6:])["choices"]
+         ~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^
+KeyError: 'choices'
+tp2-ipc FAILED TO START (see /work/gpu-logs/sp-tp2-ipc.log)
+tp2-ipc-mtp FAILED TO START (see /work/gpu-logs/sp-tp2-ipc-mtp.log)
+tp2-mtp-bigkv FAILED TO START (see /work/gpu-logs/sp-tp2-mtp-bigkv.log)
+matrix done

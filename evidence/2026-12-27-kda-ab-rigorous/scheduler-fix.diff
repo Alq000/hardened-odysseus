@@ -1,0 +1,11 @@
+--- scheduler.py 16:11:20.996800044 +0000
++++ scheduler.py 16:59:31.145296554 +0000
+@@ -427,7 +427,7 @@
+         # aligned. Exempt: the prompt's last chunk, whose slot decode advances
+         # to the boundary. A block too wide for one chunk advances sub-block
+         # and re-aligns at the next boundary.
+-        if end < prefill_end and not use_internal_checkpoint:
++        if end < prefill_end:  # titan: middle chunks stay aligned even with internal checkpoints
+             max_prefill_tokens = self.max_num_scheduled_tokens
+             long_prefill_threshold = self.scheduler_config.long_prefill_token_threshold
+             if long_prefill_threshold > 0:

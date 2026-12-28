@@ -851,6 +851,8 @@ class ToolRunSecurityContext:
             return ToolGateDecision(True)
         if not self.external_untrusted_context_seen:
             return ToolGateDecision(True)
+        if not self.delegated_credential and self.titan_egress.auto_after_web(tool_name, content):  # titan patch 73
+            return ToolGateDecision(True)
         _titan_ok, _titan_why = (None, None) if self.delegated_credential else self.titan_egress.decide(tool_name, content)  # titan patch 70: provenance (API-token runs keep the strict policy)
         if _titan_ok is not None:
             return ToolGateDecision(_titan_ok, None if _titan_ok else f"external untrusted context blocks network_egress: {_titan_why}")

@@ -4,7 +4,7 @@
 The tools that act in the world (br_click, br_type, br_press, mail_send, ws_install, ws_make_images) ask here
 before they act:
   ask socket (br_server in the browser container, mail_mcp on titan):  POST /ask {tool, session, summary}
-      -> waits for your decision (up to 270 s) and answers {"allow": true|false, "why": ...}
+      -> waits for your decision (up to 120 s; no answer = deny) and answers {"allow": true|false, "why": ...}
   ui socket (only nginx, for the overlay in the Odysseus page):
       GET  /pending                     the open requests (cards in the overlay)
       POST /decide {id, decision}       decision = once | chat | deny   ("chat" = always for this chat)
@@ -34,7 +34,10 @@ GATED = {"br_click": "Click in the agent's browser", "br_type": "Type in the age
          "ws_make_images": "Make pictures with the image model (GLM goes offline for a few minutes)",
          "ws_make_video": "Make videos with sound with the video model (GLM goes offline for a few minutes)",
          "ws_video": "Edit or make videos / edit a picture (GLM goes offline while it renders - minutes to hours)"}
-WAIT_S = 270                     # below the MCP client's 300 s read timeout
+# One click in the Auto menu: actions that are reasonably safe to leave to the agent (user's pick, 12-27). Not mail_send.
+# ws_install is safe to include because the secret scan (patch 70) checks install commands before anything runs.
+PRESETS = {"trusted": ("br_click", "br_type", "br_press", "ws_install", "ws_make_images", "ws_make_video", "ws_video")}
+WAIT_S = 120                     # no answer in 2 min -> the safe option (deny); below the MCP client's 300 s timeout
 LOCK = threading.Condition()
 PENDING = {}                     # id -> {tool, session, summary, at, decision}
 
@@ -81,7 +84,7 @@ def ask(tool, session, summary):
         d = PENDING.pop(rid)["decision"]
         LOCK.notify_all()
     if d is None:
-        return {"allow": False, "why": "no answer within 4.5 minutes - ask the user and try again"}
+        return {"allow": False, "why": "denied automatically: no answer within 2 minutes - ask the user and try again"}
     return {"allow": d in ("once", "chat"), "why": {"once": "approved once", "chat": "approved (always in this chat)",
                                                      "deny": "denied by the user"}[d]}
 
@@ -111,6 +114,19 @@ def set_policy(session, tool, on):
         p["defaults"][tool] = bool(on)
         save(p)
         return p["chats"][str(session)[:80]]
+
+
+def set_preset(session, preset, on=True):
+    if preset not in PRESETS:
+        raise ValueError("unknown preset")
+    with LOCK:
+        p = load()
+        cur = chat_policy(p, str(session)[:80])
+        for t in PRESETS[preset]:
+            cur[t] = bool(on)
+            p["defaults"][t] = bool(on)
+        save(p)
+        return cur
 
 
 class Base(BaseHTTPRequestHandler):
@@ -156,13 +172,14 @@ class UiHandler(Base):
             with LOCK:
                 items = [{k: v for k, v in r.items() if k != "decision"} for r in PENDING.values()
                          if r["decision"] is None]
-            return self.reply(200, {"pending": sorted(items, key=lambda r: r["at"])})
+            return self.reply(200, {"pending": sorted(items, key=lambda r: r["at"]), "wait_s": WAIT_S, "now": time.time()})
         if u.path == "/policy":
             session = (parse_qs(u.query).get("session") or ["scratch"])[0][:80]
             with LOCK:
                 p = load()
                 cur = p["chats"].get(session, p["defaults"])
-            return self.reply(200, {"session": session, "tools": GATED, "auto": cur, "defaults": p["defaults"]})
+            return self.reply(200, {"session": session, "tools": GATED, "auto": cur, "defaults": p["defaults"],
+                                    "presets": {k: list(v) for k, v in PRESETS.items()}})
         self.reply(404, {"error": "not found"})
 
     def do_POST(self):
@@ -176,6 +193,9 @@ class UiHandler(Base):
             if self.path == "/policy":
                 return self.reply(200, {"auto": set_policy(b.get("session") or "scratch", str(b.get("tool")),
                                                            b.get("on"))})
+            if self.path == "/preset":
+                return self.reply(200, {"auto": set_preset(b.get("session") or "scratch", str(b.get("preset")),
+                                                           b.get("on", True))})
             self.reply(404, {"error": "not found"})
         except KeyError as e:
             self.reply(404, {"error": str(e)})

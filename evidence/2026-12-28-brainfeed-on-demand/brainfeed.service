@@ -1,0 +1,23 @@
+# Started by brainfeed.socket; exits by itself after 60 s without a viewer (systemd starts it again on the next
+# connection). EEG_DIR / RECORDING: set in ~/.config/brainfeed.env (paths on titan are yours to choose), e.g.
+#   EEG_DIR=/home/you/eeg
+#   RECORDING=/home/you/eeg-data/sub-10_task-emotion_run-01_eeg.edf
+[Unit]
+Description=Brain panel feed (derived band power only; raw EEG never leaves this process)
+Requires=brainfeed.socket
+
+[Service]
+EnvironmentFile=%h/.config/brainfeed.env
+ExecStart=/bin/sh -c 'exec "$EEG_DIR/.venv/bin/python" -I "$EEG_DIR/service/brainfeed.py" --replay "$RECORDING" --idle-exit 60'
+# not restarted on a clean idle exit; the socket brings it back on demand
+Restart=on-failure
+# hardening: the listening socket comes from systemd, so the service itself needs no network at all
+PrivateNetwork=yes
+PrivateUsers=yes
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=read-only
+PrivateTmp=yes
+RestrictAddressFamilies=AF_UNIX
+SystemCallArchitectures=native
+MemoryMax=4G

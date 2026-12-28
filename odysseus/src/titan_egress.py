@@ -66,6 +66,9 @@ _PRIVATE_SOURCES = frozenset({"active email reader", "email writing style", "cur
 _PRIVATE_MCP = frozenset({"mail_read", "mail_list"})
 _EGRESS_TOOLS = frozenset({"web_fetch"})
 _EGRESS_MCP = frozenset({"br_open"})
+# 12-27 leak audit: tools whose arguments leave the machine in other ways (an install command can name any URL, typed
+# text goes into a web page, a mail body goes to its recipient); their whole argument text gets the secret check too.
+_CONTENT_EGRESS_MCP = frozenset({"ws_install", "br_type", "mail_send"})
 # Sites where whoever wrote a page can't see who requested which URL (no per-request logs for page authors), so a
 # URL the model makes up there can't carry data to an attacker. Deliberately NOT here: echo/request-bin services
 # (httpbin), paste sites, reader proxies, link shorteners, user-hosted pages (github.io, readthedocs.io, netlify,
@@ -135,6 +138,30 @@ def find_secret(text: str) -> str | None:
         if any(f in t for f in forms for t in variants):
             return "value of a secret environment variable"
     return None
+
+
+# titan patch 73: switches for what may run without asking AFTER web content entered the turn (setting
+# titan_auto_after_web, comma list; empty = Odysseus asks as before). Secrets always ask (secret_reason runs first),
+# API-token runs keep the strict policy, and "links" never applies once private data is in the turn or the URL is
+# unusual (opaque data, long query, IP, credentials): it only drops the "site must be trusted or named by you" rule.
+AFTER_WEB_GROUPS = {
+    "links": ("web_fetch", "br_open"),
+    "research": ("trigger_research",),
+    "memory": ("manage_memory",),
+    "documents": ("create_document", "update_document"),
+    "chat_search": ("search_chats",),
+}
+
+
+def after_web_switches() -> set[str]:
+    try:
+        from src.settings import get_setting
+        raw = get_setting("titan_auto_after_web", "") or ""
+    except Exception:  # noqa: BLE001
+        raw = ""
+    if isinstance(raw, (list, tuple)):
+        raw = ",".join(map(str, raw))
+    return {g.strip() for g in str(raw).split(",") if g.strip() in AFTER_WEB_GROUPS}
 
 
 def normalize(url: str) -> str:
@@ -297,12 +324,17 @@ class EgressState:
             self._private(_short(tool_name))
 
     def secret_reason(self, tool_name: Any, content: Any) -> str | None:
-        """Checked on every call, before any approval bypass: a secret in a web_search query or a web_fetch/br_open URL"""
+        """Checked on every call, before any approval bypass: a secret in a web_search query, a web_fetch/br_open URL, or
+        anywhere in the arguments of ws_install / br_type / mail_send"""
         name = str(tool_name or "")
         if name == "web_search":
             q = content if isinstance(content, str) else json.dumps(content, default=str)
             hit = find_secret(q or "")
             return f"the search query contains a {hit}" if hit else None
+        if name.startswith("mcp__") and _short(name) in _CONTENT_EGRESS_MCP:
+            text = content if isinstance(content, str) else json.dumps(content, ensure_ascii=False, default=str)
+            hit = find_secret(text or "")
+            return f"the {_short(name)} arguments contain a {hit}" if hit else None
         if not is_egress_tool(name):
             return None
         for u in tool_urls(name, content):
@@ -310,6 +342,22 @@ class EgressState:
             if hit:
                 return f"the URL contains a {hit}"
         return None
+
+    def auto_after_web(self, tool_name: Any, content: Any) -> bool:
+        """titan patch 73: True = the user switched this kind of action to run without asking after web content."""
+        short = _short(tool_name)
+        on = after_web_switches()
+        group = next((g for g, names in AFTER_WEB_GROUPS.items() if short in names), None)
+        if group is None or group not in on:
+            return False
+        if group != "links":
+            return True
+        if short == "br_open" and not str(tool_name or "").startswith("mcp__"):
+            return False
+        urls = tool_urls(tool_name, content)
+        if not urls or self.private_seen:
+            return False
+        return all(plain_navigation_problem(normalize(u)) is None for u in urls)
 
     def decide(self, tool_name: Any, content: Any) -> tuple[bool | None, str | None]:
         """For a turn with untrusted web content: (True, None) = run without asking; (False, reason) = ask the user;

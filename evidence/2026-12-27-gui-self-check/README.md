@@ -28,3 +28,10 @@
 - No evidence that the rule helps, so it is **not** staged.
 - The ws_view_image path fix matters more: today every absolute path fails. Re-run this A/B after the promote, once
   the fix is live, if it's still interesting.
+
+## CORRECTION (2026-12-27, later)
+"Looked" in this test only means the model **called** ws_view_image. It never saw the pixels:
+- the thin loop passes tool results to the model as text only (`src/titan_harness/thin.py`: `{"role": "tool",
+  "content": outcome["text"]}`), so the model got the line "Image /work/... (W x H px)" and no image;
+- the eval server ran GLM text-only (no vision mode).
+So this A/B says nothing about visual checking. Fix and redo: BACKLOG 1.12 / 2.20.

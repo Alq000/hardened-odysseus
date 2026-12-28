@@ -1,0 +1,4 @@
+Worker_TP0 [ngram_embedding.py:492] Initialized PLE embedding language_model.model.layers.1.ple.ple_embedding.ngram_embedding: quantization_config=Fp8Config, quantization_method=Qwen4ExpPLEFp8EmbeddingMethod, weight_dtype=torch.float8_e4m3fn, weight_device=cpu, pinned=True
+Worker_TP1 [ngram_embedding.py:492] Initialized PLE embedding language_model.model.layers.1.ple.ple_embedding.ngram_embedding: quantization_config=Fp8Config, quantization_method=Qwen4ExpPLEFp8EmbeddingMethod, weight_dtype=torch.float8_e4m3fn, weight_device=cpu, pinned=True
+Worker_TP1 [model_runner.py:462] Model loading took 18.82 GiB memory and 28.898735 seconds
+Worker_TP0 [model_runner.py:462] Model loading took 18.82 GiB memory and 28.902864 seconds

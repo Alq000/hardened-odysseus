@@ -24,5 +24,6 @@ nginx -e ~/cc/dev/nginx/error.log -p ~/cc/dev/nginx -c ~/cc/dev/nginx/nginx.conf
 nginx -t -q -e ~/cc/dev/nginx/error.log -p ~/cc/dev/nginx -c ~/cc/dev/nginx/nginx.conf
 python3-service br_proxy.py unix ~/cc/dev/browser/proxy/proxy.sock
 python3-service gate.py ~/cc/dev/gate/ask/ask.sock ~/cc/dev/nginx/gate.sock ~/cc/dev/gate/state
+python3-service model_switch.py ~/cc/dev/nginx/model.sock ~/cc/dev/model
 python3-service odysseus_status.py ~/cc/dev/status
 python3-service ws_mcp.py ~/cc/dev/ws/sock/ws.sock ~/cc/dev/gate/ask/ask.sock

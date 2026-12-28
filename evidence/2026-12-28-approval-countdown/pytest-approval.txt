@@ -1,0 +1,55 @@
+/usr/local/lib/python3.14/site-packages/pytest_asyncio/plugin.py:306: PytestDeprecationWarning: The configuration option "asyncio_default_fixture_loop_scope" is unset.
+The event loop scope for asynchronous fixtures will default to the fixture scope. Future versions of pytest-asyncio will default the loop scope for asynchronous fixtures to "function" scope. Set the default fixture loop scope explicitly in order to avoid unexpected behavior in the future. Valid fixture loop scopes are: "function", "class", "module", "package", "session". Set it to "fixture-scope" to keep the current behavior.
+
+  warnings.warn(PytestDeprecationWarning(_DEFAULT_FIXTURE_LOOP_SCOPE_UNSET))
+......F..F.............................................................. [ 26%]
+........................................................................ [ 53%]
+........................................................................ [ 80%]
+......................................................                   [100%]
+=================================== FAILURES ===================================
+____________________ test_approved_ungranted_bash_runs_once ____________________
+
+tmp_path = PosixPath('/tmp/ody-main-gn25uyvw/pytest/test_approved_ungranted_bash_r0')
+
+    async def test_approved_ungranted_bash_runs_once(tmp_path):
+        authority = _authority(tmp_path, "get_workspace")
+        _, exact = _approve(authority, "bash", "printf approved-run")
+    
+        description, result = await _dispatch(authority, "bash", "printf approved-run", exact)
+    
+        assert result.get("failure_kind") != "resource_identity_denied", result
+>       assert result.get("exit_code") == 0, result
+E       AssertionError: {'error': 'bash: containment unavailable (filesystem, process_tree); command not executed', 'exit_code': 1, 'containme...sm': 'process_group', 'mode': 'enforcing', 'enforced': [], 'unenforced_required': ['filesystem', 'process_tree'], ...}}
+E       assert 1 == 0
+E        +  where 1 = <built-in method get of dict object at 0x7fa8de1c8900>('exit_code')
+E        +    where <built-in method get of dict object at 0x7fa8de1c8900> = {'error': 'bash: containment unavailable (filesystem, process_tree); command not executed', 'exit_code': 1, 'containme...sm': 'process_group', 'mode': 'enforcing', 'enforced': [], 'unenforced_required': ['filesystem', 'process_tree'], ...}}.get
+
+tests/test_exact_approval_ungranted_process.py:65: AssertionError
+______ test_approved_bash_without_a_workspace_runs_in_the_agent_workspace ______
+
+agent_workspace = '/tmp/ody-main-gn25uyvw/data/agent_workspace'
+
+    async def test_approved_bash_without_a_workspace_runs_in_the_agent_workspace(agent_workspace):
+        authority = _authority("", "get_workspace")
+        _, exact = _approve(authority, "bash", "pwd")
+    
+        description, result = await _dispatch(authority, "bash", "pwd", exact)
+    
+        assert result.get("failure_kind") != "resource_identity_denied", result
+>       assert result.get("exit_code") == 0, result
+E       AssertionError: {'error': 'bash: containment unavailable (filesystem, process_tree); command not executed', 'exit_code': 1, 'containme...sm': 'process_group', 'mode': 'enforcing', 'enforced': [], 'unenforced_required': ['filesystem', 'process_tree'], ...}}
+E       assert 1 == 0
+E        +  where 1 = <built-in method get of dict object at 0x7fa8dde45880>('exit_code')
+E        +    where <built-in method get of dict object at 0x7fa8dde45880> = {'error': 'bash: containment unavailable (filesystem, process_tree); command not executed', 'exit_code': 1, 'containme...sm': 'process_group', 'mode': 'enforcing', 'enforced': [], 'unenforced_required': ['filesystem', 'process_tree'], ...}}.get
+
+tests/test_exact_approval_ungranted_process.py:113: AssertionError
+=============================== warnings summary ===============================
+core/database.py:20
+  /work/odysseus/core/database.py:20: MovedIn20Warning: The ``declarative_base()`` function is now available as sqlalchemy.orm.declarative_base(). (deprecated since: 2.0) (Background on SQLAlchemy 2.0 at: https://sqlalche.me/e/b8d9)
+    Base = declarative_base()
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+FAILED tests/test_exact_approval_ungranted_process.py::test_approved_ungranted_bash_runs_once
+FAILED tests/test_exact_approval_ungranted_process.py::test_approved_bash_without_a_workspace_runs_in_the_agent_workspace
+2 failed, 268 passed, 1 warning in 54.90s

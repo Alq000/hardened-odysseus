@@ -1,0 +1,15 @@
+--- a/glm53	2026-12-27 23:39:17.829845817 +0000
++++ glm53	2026-12-27 23:39:28.798550723 +0000
+@@ -153 +153,3 @@
+-  rm -f "$SOCKDIR/glm53.sock" "$CTL/live"
++  rm -f "$CTL/live"
++  # the shared socket - unless the model switch holds it (its stand-in keeps requests waiting; MODEL_SWITCH_HOLD)
++  [ "${MODEL_SWITCH_HOLD:-0}" = 1 ] || rm -f "$SOCKDIR/glm53.sock"
+@@ -299,0 +302,4 @@
++  # the socket bridge. Started by the model switch (MODEL_SWITCH_HOLD=1): bind only once vLLM answers, replacing
++  # the switch's stand-in (unlink-early), so requests wait at the stand-in instead of failing while it loads.
++  SOCK_CMD="exec socat UNIX-LISTEN:/sock/glm53.sock,fork,mode=600 TCP:127.0.0.1:8000"
++  [ "${MODEL_SWITCH_HOLD:-0}" = 1 ] && SOCK_CMD="until wget -q -T 10 -O /dev/null http://127.0.0.1:8000/v1/models; do sleep 1; done; exec socat UNIX-LISTEN:/sock/glm53.sock,fork,mode=600,unlink-early TCP:127.0.0.1:8000"
+@@ -302 +308 @@
+-    socat UNIX-LISTEN:/sock/glm53.sock,fork,mode=600 TCP:127.0.0.1:8000 >/dev/null
++    sh -c "$SOCK_CMD" >/dev/null

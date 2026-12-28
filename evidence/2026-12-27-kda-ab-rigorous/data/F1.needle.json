@@ -1,0 +1,134 @@
+[
+ {
+  "chars": 110000,
+  "depth": 0.1,
+  "q": "the vault code for project Heron",
+  "expect": "4182-QX",
+  "answer": "The user asks: what is the vault code for project Heron? Looking at the context,",
+  "ok": false,
+  "prompt_tokens": 24160,
+  "t0": 1798381021.820883,
+  "t1": 1798381052.7858248
+ },
+ {
+  "chars": 110000,
+  "depth": 0.1,
+  "q": "the ferry captain's middle name",
+  "expect": "Ottoline",
+  "answer": "The user is asking a simple question: what is the ferry captain's middle name? L",
+  "ok": false,
+  "prompt_tokens": 24154,
+  "t0": 1798381052.7859614,
+  "t1": 1798381083.7957225
+ },
+ {
+  "chars": 110000,
+  "depth": 0.5,
+  "q": "the vault code for project Heron",
+  "expect": "4182-QX",
+  "answer": "The user is asking about the vault code for project Heron. Looking at the contex",
+  "ok": false,
+  "prompt_tokens": 24160,
+  "t0": 1798381083.7958627,
+  "t1": 1798381114.7829287
+ },
+ {
+  "chars": 110000,
+  "depth": 0.5,
+  "q": "the ferry captain's middle name",
+  "expect": "Ottoline",
+  "answer": "The user is asking about the ferry captain's middle name. Looking at the context",
+  "ok": false,
+  "prompt_tokens": 24154,
+  "t0": 1798381114.7830617,
+  "t1": 1798381145.691602
+ },
+ {
+  "chars": 110000,
+  "depth": 0.9,
+  "q": "the vault code for project Heron",
+  "expect": "4182-QX",
+  "answer": "The user is asking for the vault code for project Heron. Looking at the context,",
+  "ok": false,
+  "prompt_tokens": 24160,
+  "t0": 1798381145.6917486,
+  "t1": 1798381176.667042
+ },
+ {
+  "chars": 110000,
+  "depth": 0.9,
+  "q": "the ferry captain's middle name",
+  "expect": "Ottoline",
+  "answer": "The user is asking a simple question: what is the ferry captain's middle name? L",
+  "ok": true,
+  "prompt_tokens": 24154,
+  "t0": 1798381176.6671953,
+  "t1": 1798381207.6011999
+ },
+ {
+  "chars": 440000,
+  "depth": 0.1,
+  "q": "the vault code for project Heron",
+  "expect": "4182-QX",
+  "answer": "The user is asking about the vault code for project Heron. Looking through the d",
+  "ok": false,
+  "prompt_tokens": 93967,
+  "t0": 1798381207.601716,
+  "t1": 1798381312.4351068
+ },
+ {
+  "chars": 440000,
+  "depth": 0.1,
+  "q": "the ferry captain's middle name",
+  "expect": "Ottoline",
+  "answer": "The user is asking about the ferry captain's middle name. Looking at the context",
+  "ok": false,
+  "prompt_tokens": 93961,
+  "t0": 1798381312.4353647,
+  "t1": 1798381417.076723
+ },
+ {
+  "chars": 440000,
+  "depth": 0.5,
+  "q": "the vault code for project Heron",
+  "expect": "4182-QX",
+  "answer": "The user is asking for the vault code for project Heron. Looking at the context,",
+  "ok": false,
+  "prompt_tokens": 93967,
+  "t0": 1798381417.077048,
+  "t1": 1798381521.9879107
+ },
+ {
+  "chars": 440000,
+  "depth": 0.5,
+  "q": "the ferry captain's middle name",
+  "expect": "Ottoline",
+  "answer": "The user is asking about the ferry captain's middle name. Looking at the provide",
+  "ok": false,
+  "prompt_tokens": 93961,
+  "t0": 1798381521.9882257,
+  "t1": 1798381626.6004226
+ },
+ {
+  "chars": 440000,
+  "depth": 0.9,
+  "q": "the vault code for project Heron",
+  "expect": "4182-QX",
+  "answer": "The user is asking for the vault code for project Heron. Looking through the doc",
+  "ok": false,
+  "prompt_tokens": 93967,
+  "t0": 1798381626.6007721,
+  "t1": 1798381731.2067683
+ },
+ {
+  "chars": 440000,
+  "depth": 0.9,
+  "q": "the ferry captain's middle name",
+  "expect": "Ottoline",
+  "answer": "The user is asking about the ferry captain's middle name. Looking at the context",
+  "ok": false,
+  "prompt_tokens": 93961,
+  "t0": 1798381731.2070613,
+  "t1": 1798381835.954291
+ }
+]

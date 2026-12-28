@@ -35,6 +35,18 @@ def _text(content):
     return "" if content is None else str(content)
 
 
+
+def _image_blocks(result):
+    """titan patch 75: a tool result's images (MCP image content: {"data", "mimeType"}) as chat image parts."""
+    out = []
+    for img in (result.get("images") or [])[:8] if isinstance(result, dict) else []:
+        if isinstance(img, dict):
+            mime = str(img.get("mimeType") or img.get("mime_type") or "")
+            data = img.get("data")
+            if mime.startswith("image/") and isinstance(data, str) and data:
+                out.append({"type": "image_url", "image_url": {"url": f"data:{mime};base64,{data}"}})
+    return out
+
 class Turn:
     def __init__(self, **kw):
         self.kw = kw
@@ -533,9 +545,26 @@ class Turn:
         text = format_tool_result(desc, result)
         if len(text) > MAX_RESULT_CHARS:
             text = text[:MAX_RESULT_CHARS] + f"\n[... {len(text) - MAX_RESULT_CHARS} more characters cut]"
+        images = _image_blocks(result)
+        if images and not self.can_see_images():
+            # titan patch 75: the pixels can't be sent (text-only model) - say so, so it doesn't claim it looked
+            text += ("\n[You cannot see this image: the model runs without image input here. Don't say you looked at "
+                     "it; check what matters with code instead (e.g. Pillow: pixel colours, contrast, sizes).]")
+            images = []
         guarded = (f"{UNTRUSTED_CONTEXT_HEADER}\n{GUARD_OPEN}\nSource: {block.tool_type} result\n"
                    f"{_escape_guard_markers(text)}\n{GUARD_CLOSE}")
-        yield {"text": guarded, "ok": tool_result_is_successful(result), "ask_user": None}
+        yield {"text": guarded, "ok": tool_result_is_successful(result), "ask_user": None, "images": images}
+
+    def can_see_images(self):
+        """titan patch 75: Odysseus's own rule (agent_loop._allow_visual_tool_evidence_for_model): no pixels for
+        endpoints that serve the model text-only (TITAN_TEXT_ONLY_ENDPOINTS, unless glm53 runs with vision)."""
+        if not hasattr(self, "_can_see"):
+            try:
+                from src.agent_loop import _allow_visual_tool_evidence_for_model
+                self._can_see = bool(_allow_visual_tool_evidence_for_model(self.model, self.endpoint_url))
+            except Exception:  # noqa: BLE001
+                self._can_see = False
+        return self._can_see
 
     def _ui_events(self, block, result):
         """The UI events Odysseus's own loop derives from a tool result (src/agent_loop.py, after execute_tool_block):

@@ -1,0 +1,16 @@
+# menu box (getBoundingClientRect of #titan-gate-menu after clicking Auto), dev Odysseus via http://127.0.0.2:7101
+before the fix, 1400x1000: top -271  height 924  width 290  (271 px above the window, unreachable: overflow visible, no max-height)
+after  1400x1000: left 620 right 1050 top 35 bottom 653  scrolls=false
+after  1280x720 : left 560 right 990  top 12 bottom 457  scrolls=true
+after   390x844 : left 12  right 378  top 34 bottom 732  scrolls=false   (before the sideways fix: left -101)
+
+# after-web switch round trip on the dev Odysseus (bar.js -> POST /api/auth/settings, patch 73 setting)
+before: ''
+checked: true            (clicked "Start deep research")
+saved: 'research'        (GET /api/auth/settings titan_auto_after_web)
+after reload box: true
+unchecked: false
+after: ''                (left as found)
+
+# trusted button: dev runs the installed gate.py (no "presets" in /policy yet) -> button correctly hidden.
+# 4-trusted-button-simulated-policy.png: test-front-proxy-presets.py adds the presets field the new gate.py returns.

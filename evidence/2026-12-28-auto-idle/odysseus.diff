@@ -1,0 +1,16 @@
+--- a/odysseus	2026-12-27 23:47:25.487309990 +0000
++++ odysseus	2026-12-27 23:47:36.355056581 +0000
+@@ -166 +166 @@
+-    location ~ ^/__overlay/model/(?<msw_op>state|switch)\$ { auth_request /__titan_auth; proxy_pass http://unix:$MSW_SOCK:/\$msw_op; proxy_connect_timeout 2s; proxy_read_timeout 5s; }
++    location ~ ^/__overlay/model/(?<msw_op>state|switch|warm|idle)\$ { auth_request /__titan_auth; proxy_pass http://unix:$MSW_SOCK:/\$msw_op; proxy_connect_timeout 2s; proxy_read_timeout 5s; }
+@@ -320,2 +320,5 @@
+-    # model switch button: the real one runs titan's glm53/qwen4 launchers; the dev one only simulates
+-    MODEL_SWITCH_DRY=$DEV GATE_ORIGINS="$ORIGINS" python3 -I "$SHARE/model_switch.py" "$MSW_SOCK" "$MSWD" & MSW=$!
++    # model switch button: the real one runs titan's glm53/qwen4 launchers; the dev one only simulates.
++    # Auto-idle: the model stops after MODEL_SWITCH_IDLE_MIN minutes without work (RAM + VRAM freed) and starts again
++    # when you type or send (default here; change it in the overlay menu, 0 = never; saved in $MSWD/settings.json)
++    MODEL_SWITCH_DRY=$DEV MODEL_SWITCH_IDLE_MIN=10 GATE_ORIGINS="$ORIGINS" \
++      python3 -I "$SHARE/model_switch.py" "$MSW_SOCK" "$MSWD" & MSW=$!
+@@ -396 +399 @@
+-    location ~ ^/__overlay/model/(state|switch)$ {
++    location ~ ^/__overlay/model/(state|switch|warm|idle)$ {

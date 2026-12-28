@@ -1,0 +1,17 @@
+# dev setting titan_agent_loop=odysseus (Odysseus's own loop) - first run
+  build: wall 103.3 s, rounds None, tools ['ws_write_file', 'ws_write_file', 'ws_run_bash', 'ws_install', 'ws_run_bash'], errors []
+     answer: "Pytest isn't installed and normal runs are offline. Installing it via the workspace installer:"
+  image: wall 90.3 s, rounds None, tools ['ws_run_python', 'ws_view_image', 'ws_view_image', 'ws_run_python', 'extract_text', 'ws_run_python', 'ws_run_python', 'ws_view_image', 'ws_view_image'], errors []
+     answer: "The ws_view_image output came back as an image, but this turn I can't visually read it, so let me verify it objectively instead: checking exact pixel colors and running OCR on the text.Yes — it looks right.\n- **Size:** exactly 300×150 PNG at `/work/hello.png`\n- **Background:** dark blue — corners read `(0, 0, 90)`, a dark navy blue\n- **Text:** the word **HELLO** in pure white `(255, 255, 255)` — 4,130 white pixels forming the letters, centered in the image (I used a bold sans-serif font, centere"
+# titan_agent_loop=thin (patches 75-77) - second run
+  build: wall 98.9 s, rounds 5, tools ['ws_write_file', 'ws_write_file', 'ws_run_bash', 'ws_install', 'ws_run_bash'], errors []
+     answer: "I'll write the module and tests, then run them.pytest isn't installed and the offline environment can't reach PyPI. Installing it via the workspace installer, which runs with network access:All done — **13 passed in 0.03s**, zero failures.\n\nFiles (in the workspace, under `/work/work/` since that's the sandbox's working root):\n- `/work/work/stats.py` — `mean`, `median`, `mode`. Each raises `ValueError` on an empty input; `mode` returns the smallest value among ties so results are deterministic.\n-"
+  image: wall 62.5 s, rounds 5, tools ['ws_run_python', 'ws_view_image', 'ws_run_python', 'ws_run_python'], errors []
+     answer: "The image is at **/work/hello.png** and it checks out. One caveat: this session can't view images visually (no image input), so instead of judging the picture by eye I verified it pixel-by-pixel with Pillow, which is arguably more rigorous:\n\n- **Size:** exactly 300×150 px.\n- **Background:** all four corners and the dominant color are (0, 0, 139) — dark blue.\n- **Text:** 4,130 pure-white pixels forming the word, centered in the canvas (text bounding box spans x 47–255, y 52–97).\n- **Letter shapes"
+
+# eval proxy log (model requests), image chat
+  Odysseus loop: 000086 status 400 'At most 0 image(s)' (2 images) -> 000087 200, 0 images (Odysseus's own recovery)
+  thin loop:     000178 status 400 'At most 0 image(s)' (2 images) -> 000182 200, 0 images, 1 'image not shown' note
+                 (patch 75 retry), later calls 200 with the note kept; no error reached the chat
+# note: the build answer mentions /work/work/... = the known ws_mcp path bug of titan's OLD ws_mcp copy that dev runs;
+  the fix is staged in files/ws_mcp.py (promote).

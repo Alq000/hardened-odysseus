@@ -1,0 +1,27 @@
+--- a/qwen4	2026-12-27 23:39:17.831037825 +0000
++++ qwen4	2026-12-27 23:39:28.799668238 +0000
+@@ -114,7 +114,8 @@
+   podman pod kill qwen4 >/dev/null 2>&1 || true
+   podman pod rm -f qwen4 >/dev/null 2>&1 || true
+   # the shared socket only if it is ours (glm53 is not running: its pod would own it)
+-  podman pod exists glm53 2>/dev/null || rm -f "$SOCK"
++  # (and not while the model switch holds it: its stand-in keeps requests waiting; MODEL_SWITCH_HOLD)
++  [ "${MODEL_SWITCH_HOLD:-0}" = 1 ] || podman pod exists glm53 2>/dev/null || rm -f "$SOCK"
+ }
+ 
+ num() { [[ ${!1} =~ ^[0-9]+(\.[0-9]+)?$ ]] || die "$1 must be a number, got '${!1}'"; }
+@@ -172,9 +173,13 @@
+     -v "$MD:/model:ro" -v "$JIT/triton:/root/.triton" -v "$JIT/cache:/root/.cache" \
+     "$IMG" "${args[@]}" >/dev/null
+ 
++  # the socket bridge. Started by the model switch (MODEL_SWITCH_HOLD=1): bind only once vLLM answers, replacing
++  # the switch's stand-in (unlink-early), so requests wait at the stand-in instead of failing while it loads.
++  SOCK_CMD="exec socat UNIX-LISTEN:/sock/glm53.sock,fork,mode=600 TCP:127.0.0.1:8000"
++  [ "${MODEL_SWITCH_HOLD:-0}" = 1 ] && SOCK_CMD="until wget -q -T 10 -O /dev/null http://127.0.0.1:8000/v1/models; do sleep 1; done; exec socat UNIX-LISTEN:/sock/glm53.sock,fork,mode=600,unlink-early TCP:127.0.0.1:8000"
+   podman run -d --pod qwen4 --name qwen4-sock --read-only --cap-drop ALL --security-opt no-new-privileges \
+     -v "$SOCKDIR:/sock" "$BRIDGE" \
+-    socat UNIX-LISTEN:/sock/glm53.sock,fork,mode=600 TCP:127.0.0.1:8000 >/dev/null
++    sh -c "$SOCK_CMD" >/dev/null
+ 
+   trap 'say "stopping"; stop; exit 0' INT TERM
+   say "vision $([ "$VIS" = 1 ] && echo on || echo off), MTP $([ "$MTP" = 1 ] && echo on || echo off), up to $SEQS parallel requests"

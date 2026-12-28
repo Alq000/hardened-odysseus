@@ -1,0 +1,49 @@
+--- /tmp/model_switch.pre-countdown.py	2026-12-28 02:53:24.671479992 +0000
++++ titan-browser/files/model_switch.py	2026-12-28 02:54:49.999982989 +0000
+@@ -162,0 +163,7 @@
++# First estimates until this machine has its own timings (start = launcher until the model answers; measured
++# 2026-12-27/28: glm53 ~157 s normal load, qwen4 ~63 s engine + process start). Replaced by the median of the last 5
++# real starts as soon as there is one. Stopping the previous model: ~15 s until it has its own history.
++DEFAULT_START_S = {"glm53": 160.0, "qwen4": 75.0}
++DEFAULT_STOP_S = 15.0
++
++
+@@ -163,0 +171 @@
++    """Expected start time in s: median of the last measured starts, else the first estimate."""
+@@ -165 +173,6 @@
+-    return d[len(d) // 2] if d else None
++    return d[len(d) // 2] if d else DEFAULT_START_S.get(model)
++
++
++def stop_eta(model):
++    d = sorted(durations().get("stop:" + str(model), []))
++    return d[len(d) // 2] if d else DEFAULT_STOP_S
+@@ -182 +195,3 @@
+-    set_phase("stopping" if cur else "starting", target=target, error=None, eta_s=DRY_S[target] + 2)
++    total = DRY_S[target] + (2 if cur else 0)
++    set_phase("stopping" if cur else "starting", target=target, error=None, eta_s=total,
++              switch_since=time.time(), switch_eta_s=total)
+@@ -194 +209,5 @@
+-    set_phase("stopping" if cur else "starting", target=target, error=None, eta_s=eta(target))
++    # while stopping, the countdown covers the whole switch (stop + start), so it doesn't jump back up at the handover
++    start_est = eta(target)
++    total = (stop_eta(cur) + start_est) if cur and start_est is not None else start_est
++    set_phase("stopping" if cur else "starting", target=target, error=None, eta_s=total,
++              switch_since=time.time(), switch_eta_s=total)
+@@ -195,0 +215 @@
++        t_stop = time.time()
+@@ -204,0 +225 @@
++            remember_duration("stop:" + cur, time.time() - t_stop)
+@@ -259,0 +281 @@
++                     switch_since=time.time(), switch_eta_s=eta(target),
+@@ -556,0 +579,6 @@
++    # the whole switch (stop + start) for one continuous countdown; only while a switch runs
++    busy = s["phase"] in ("stopping", "starting") and s.get("switch_since")
++    s["switch_elapsed_s"] = round(time.time() - s["switch_since"], 1) if busy else None
++    s.pop("switch_since", None)
++    if not busy:
++        s["switch_eta_s"] = None
+@@ -622 +650,2 @@
+-        set_phase("starting", target=target, error=None, eta_s=eta(target))
++        set_phase("starting", target=target, error=None, eta_s=eta(target), switch_since=time.time(),
++                  switch_eta_s=eta(target))

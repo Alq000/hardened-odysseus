@@ -1,0 +1,10 @@
+$ pytest tests/test_composite_halo.py
+3 passed in 1.41s
+--- same test against the old h3vid_tool.py:
+E       AssertionError: {'edge': 16.623, 'ring': 2.169, 'inner': 0.003, 'all': 0.578, ...}
+E       assert 30.702 < 5
+E       AssertionError: {'edge': 6.574, 'ring': 2.955, 'inner': 0.001, 'all': 0.633, ...}
+E       assert 2.955 < 1.0
+2 failed, 1 passed in 1.65s
+$ pytest tests (full titan-browser suite)
+226 passed, 1 skipped in 161.80s (0:02:41)

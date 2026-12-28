@@ -348,6 +348,11 @@ VARIABLE_NOTES: dict[str, tuple[str, str, str]] = {
         "Comma-separated tool names or patterns that are offered on every agent round instead of the "
         "per-round tool retrieval, so the tool list and the prompt stay the same for the whole turn.",
     ),
+    "ODYSSEUS_APPROVAL_AUTO_DENY_S": (   # titan patch 78
+        "Agent loop and tool execution", USER,
+        "Seconds an approval card waits for an answer before it picks Deny by itself (default 120); the "
+        "server forgets the sealed action 30 s later, so a late click can never run it.",
+    ),
     "ODYSSEUS_EXTRACT_IDLE_S": (
         "Memory and skills", USER,
         "Seconds without any streaming chat before background memory extraction runs (default 90), so it "

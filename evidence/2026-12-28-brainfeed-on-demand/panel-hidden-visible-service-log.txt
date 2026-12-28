@@ -1,0 +1,10 @@
+Listening on 127.0.0.1:8766 as 3.
+Communication attempt on fd 3.
+Execing /work/eeg/.venv/bin/python (/work/eeg/.venv/bin/python -I /work/eeg/service/brainfeed.py --replay /models-cc/eeg/ds005540/sub-10/eeg/sub-10_task-emotion_run-01_eeg.edf --start 1000 --idle-exit 60)
+brainfeed: http://127.0.0.1:8766/panel/  (REPLAY sub-10_task-emotion_run-01_eeg.edf, 64 ch, 600 Hz) [socket-activated]; idle exit 60 s
+brainfeed: no viewer - paused
+brainfeed: viewer connected - running
+brainfeed: no viewer - paused
+brainfeed: viewer connected - running
+brainfeed: no viewer - paused
+brainfeed: no viewer for 60 s - exiting

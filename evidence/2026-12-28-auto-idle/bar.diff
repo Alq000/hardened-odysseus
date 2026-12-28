@@ -1,0 +1,70 @@
+--- a/bar.js	2026-12-27 23:48:12.124554159 +0000
++++ bar.js	2026-12-28 00:07:34.174772096 +0000
+@@ -483,7 +483,15 @@
+         AFTER_WEB.map(([k, label, tip]) => `<label title="${esc(tip)}" style="display:flex;gap:8px;align-items:center;cursor:pointer">
+           <input type="checkbox" data-w="${k}" ${afterWeb.has(k) ? 'checked' : ''}> ${esc(label)}</label>`).join('') +
+         `<div style="font-size:11px;opacity:.65">Odysseus normally asks for these once a web page is in the turn
+-         (a page could try to steer the agent). Secrets in anything going out always ask.</div>` : '');
++         (a page could try to steer the agent). Secrets in anything going out always ask.</div>` : '') +
++      (idleMin != null ? `<div style="font-weight:600;margin-top:6px;border-top:1px solid rgba(127,127,127,.25);padding-top:8px">
++        Local model <span style="font-weight:400;opacity:.65">(all chats)</span></div>
++        <label style="display:flex;gap:8px;align-items:center">Stop it after
++          <select id="titan-idle-min">${IDLE_CHOICES.concat(IDLE_CHOICES.includes(idleMin) ? [] : [idleMin])
++            .map(m => `<option value="${m}" ${m === idleMin ? 'selected' : ''}>${m ? m + ' min' : 'never'}</option>`).join('')}</select>
++          without use</label>
++        <div style="font-size:11px;opacity:.65">Stopped, it frees the RAM and the GPUs (games). It starts again when you
++         type in the chat box; a message sent before it is up waits for it. Not when another program holds the GPUs.</div>` : '');
+     menu.querySelectorAll('input[data-w]').forEach(i => i.addEventListener('change', async () => {
+       const next = new Set(afterWeb || []);
+       if (i.checked) next.add(i.dataset.w); else next.delete(i.dataset.w);
+@@ -494,6 +502,15 @@
+       } catch (e) { /* */ }
+       loadAfterWeb();
+     }));
++    const sel = menu.querySelector('#titan-idle-min');
++    if (sel) sel.addEventListener('change', async () => {
++      try {
++        await fetch('/__overlay/model/idle', { method: 'POST', credentials: 'same-origin', cache: 'no-store',
++          headers: { 'Content-Type': 'application/json', 'X-Titan-Dial': '1' },
++          body: JSON.stringify({ minutes: Number(sel.value) }) });
++      } catch (e) { /* */ }
++      loadIdle();
++    });
+     const tb = menu.querySelector('#titan-gate-trusted');
+     if (tb) tb.addEventListener('click', async () => {
+       try { await post('preset', { session: chatId(), preset: 'trusted', on: !preOn }); } catch (e) { /* */ }
+@@ -513,6 +530,17 @@
+     ['memory', 'Save memories', 'Riskier: a page could plant a lasting instruction in memory'],
+   ];
+   let afterWeb = null;
++  // auto-idle of the local model (model_switch.py), shown when the switcher reports it
++  const IDLE_CHOICES = [0, 5, 10, 15, 30, 60];
++  let idleMin = null;
++  async function loadIdle() {
++    try {
++      const r = await fetch('/__overlay/model/state', { cache: 'no-store', credentials: 'same-origin' });
++      const d = r.ok ? await r.json() : null;
++      idleMin = d && d.auto_idle && typeof d.auto_idle.minutes === 'number' ? d.auto_idle.minutes : null;
++    } catch (e) { idleMin = null; }
++    render();
++  }
+   async function loadAfterWeb() {
+     try {
+       const r = await fetch('/api/auth/settings', { cache: 'no-store', credentials: 'same-origin' });
+@@ -534,6 +562,7 @@
+     menu.style.maxHeight = Math.max(160, e.currentTarget.getBoundingClientRect().top - 18) + 'px';
+     menu.style.right = '0';
+     if (menu.classList.toggle('hidden')) return;
++    loadIdle();                                      // the idle setting may have changed elsewhere
+     const r = menu.getBoundingClientRect();          // keep it inside the screen sideways too (phones)
+     if (r.left < 12) menu.style.right = (r.left - 12) + 'px';
+     else if (r.right > innerWidth - 12) menu.style.right = (r.right - innerWidth + 12) + 'px';
+@@ -552,7 +581,7 @@
+   let pending = false;
+   new MutationObserver(() => { if (!pending) { pending = true; requestAnimationFrame(() => { pending = false; place(); }); } })
+     .observe(document.documentElement, { childList: true, subtree: true });
+-  const start = () => { document.body.appendChild(stack); place(); poll(); loadPolicy(); loadAfterWeb(); setInterval(loadPolicy, 10000); };
++  const start = () => { document.body.appendChild(stack); place(); poll(); loadPolicy(); loadAfterWeb(); loadIdle(); setInterval(loadPolicy, 10000); };
+   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
+ })();
+ 

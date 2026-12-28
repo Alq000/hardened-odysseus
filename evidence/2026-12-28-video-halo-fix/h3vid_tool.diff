@@ -1,0 +1,104 @@
+--- a/files/h3vid_tool.py	2026-12-28 00:28:45.695856688 +0000
++++ b/files/h3vid_tool.py	2026-12-28 00:34:07.058689033 +0000
+@@ -1020,12 +1020,54 @@
+     print(n)
+ 
+ 
++def unmix_foreground(img, alpha, short):
++    """The character's own colour where its matte is partial (hair, fur, motion blur). A rendered pixel there is
++    already a MIX: alpha * character + (1 - alpha) * the render's background; blending that over the clean plate with
++    the same alpha again leaves a fringe of the render's background around the character (the halo). Blur-Fusion
++    foreground estimation (Forte & Pitie, "Approximate Fast Foreground Colour Estimation", ICIP 2021): two passes
++    of local averages of foreground and background colour, then the residual is assigned to the foreground.
++    img: HxWx3 float 0..255, alpha: HxW float 0..1. Returns HxWx3 float 0..255."""
++    a = alpha[..., None]
++
++    def blur_fusion(F, B, r):
++        ba = cv2.blur(alpha, (r, r))[..., None]
++        bF = cv2.blur(F * a, (r, r)) / (ba + 1e-5)
++        bB = cv2.blur(B * (1 - a), (r, r)) / ((1 - ba) + 1e-5)
++        return np.clip(bF + a * (img - a * bF - (1 - a) * bB), 0, 255), bB
++    r1 = max(9, round(90 * short / 1080))                    # the paper's radii (90, 6) are for ~1080 px images
++    r2 = max(3, round(6 * short / 1080))
++    F, bB = blur_fusion(img, img, r1)
++    F, _ = blur_fusion(F, bB, r2)
++    return F
++
++
++def colour_drift(gen, base, untouched, short):
++    """How the render's colours drift from the original (the model re-draws the whole frame, a few levels brighter
++    or tinted): base - gen, measured only where both show the same untouched scene (UNTOUCHED = far from the
++    replaced person), smoothed into a slowly varying correction; the global median where no such pixel is near.
++    Pixels that differ a lot (something really changed there) are left out. Returns HxWx3 float to ADD to gen."""
++    diff = base - gen
++    sel = untouched > 0
++    if sel.sum() < 500:
++        return np.zeros_like(gen)
++    med = np.median(diff[sel], axis=0)
++    ok = (sel & (np.abs(diff - med).max(axis=2) < 40)).astype(np.float32)
++    r = max(15, int(0.25 * short)) | 1
++    num = cv2.blur(diff * ok[..., None], (r, r))
++    den = cv2.blur(ok, (r, r))[..., None]
++    field = num / np.maximum(den, 1e-6)
++    t = np.clip(den / 0.05, 0, 1)                            # trust the local estimate only with enough samples
++    return field * t + med * (1 - t)
++
++
+ def cmd_composite(spec_j):
+     """Put the result back into the original video so nothing but the replaced people changes (as other local swap
+     pipelines do: grow the person's mask, add headroom above the head, hold it a couple of frames, regenerate only
+     there). spec: {"video", "start", "count", "w", "h", "masks", "targets", "frames": [png per frame, rewritten in
+     place], "grow": fraction of the short edge, "head": fraction of the person's height, "hold": frames,
+-    "feather": fraction of the short edge}."""
++    "feather": fraction of the short edge, "match": take the render's colour drift out of its re-drawn background
++    (default true), "unmix": the character's own colour at partial matte, no render-background fringe (default
++    true)}. Both switches off = the blend before 2026-12-28."""
+     sp = load(spec_j)
+     masks = {int(k): v for k, v in sp["masks"].items()}
+     w, h, n = sp["w"], sp["h"], int(sp["count"])
+@@ -1116,6 +1158,7 @@
+     if alphas and len(alphas) < n:
+         alphas = []
+     diff_t = float(sp.get("diff", 14.0))
++    match, unmix = sp.get("match", True) is not False, sp.get("unmix", True) is not False
+     zkern = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * max(3, int(0.08 * short)) + 1,) * 2)
+     small = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5))
+     closek = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * max(2, int(0.015 * short)) + 1,) * 2)
+@@ -1200,11 +1243,18 @@
+                     core |= rd(gm[k][g2])
+         if not core.any():
+             core = person_j.copy()
++        zone = cv2.dilate(person_j | core, zkern)
++        gen_raw = gen
++        if match:
++            # the render's colour drift (the model re-draws the background a few levels lighter or tinted), measured
++            # away from the person, is taken out of the render: otherwise the re-drawn background around the
++            # character shows as a patch, and the drift alone counts as "changed" below. The character's own pixels
++            # keep the render's colours (SCAIL-2's relight LoRA lit it on purpose) - see own = ... below
++            gen = gen + colour_drift(gen, base, 1 - cv2.dilate(zone, zkern), short)
+         if mode == "diff":
+             # keep the result only where it really differs from the original near the replaced person: the new
+             # character (SAM), plus whatever changed around it (the person's old place, the object it holds);
+             # pixels the model redrew almost identically come from the original, so no halo
+-            zone = cv2.dilate(person_j | core, zkern)
+             d = cv2.GaussianBlur(np.abs(gen - base).mean(axis=2), (0, 0), 2.0)
+             changed = ((d > diff_t) & (zone > 0)).astype(np.uint8)
+             changed = cv2.morphologyEx(changed, cv2.MORPH_OPEN, small)
+@@ -1245,8 +1295,16 @@
+                 holes = thin
+             if holes.any():
+                 a = a * (1 - cv2.GaussianBlur(holes.astype(np.float32), (3, 3), 0))
++        # how much of each pixel is the character itself (its colours stay as rendered, uncorrected)
++        own = matte if matte is not None else cv2.GaussianBlur(core.astype(np.float32), (feather, feather), 0)
++        col = gen_raw * own[..., None] + gen * (1 - own[..., None])
++        if matte is not None and unmix:
++            # where the matte is partial, the character's own colour instead of the render's mixed pixel (no fringe
++            # of the render's background); s fades it in over the faintest 5 % of the matte, where col is kept
++            s = np.clip(matte / 0.05, 0, 1)[..., None]
++            col = unmix_foreground(gen_raw, matte, short) * s + col * (1 - s)
+         a = a[..., None]
+-        out = gen * a + base * (1 - a)
++        out = col * a + base * (1 - a)
+         gl = glyphs(j, orig)
+         if gl is not None:                           # burned-in text: always the original's letters, on top
+             g3 = cv2.GaussianBlur(gl.astype(np.float32), (3, 3), 0)[..., None]
